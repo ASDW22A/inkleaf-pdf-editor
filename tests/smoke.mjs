@@ -5496,21 +5496,21 @@ async function quickAccessTest() {
 
   // a ribbon button has the same entry (the reload comes up in the classic layout)
   await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
-  await win.waitForSelector('#ribbon [data-command="save"]', { state: 'visible' });
-  await win.click('#ribbon [data-command="save"]', { button: 'right' });
+  await win.waitForSelector('#ribbon [data-tool="select"]', { state: 'visible' });
+  await win.click('#ribbon [data-tool="select"]', { button: 'right' });
   const ribbonMenu = await win.locator('.menu .menu-label').allTextContents();
   check('a ribbon button has the Quick Access Toolbar entry',
     ribbonMenu.some((x) => /Quick Access Toolbar/.test(x)), JSON.stringify(ribbonMenu));
   await win.keyboard.press('Escape');
 
-  // and an ordinary button can be pinned from its own right-click menu
+  // and a rail button can be pinned from its own right-click menu
   await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
-  await win.waitForSelector('#commandbar [data-command="save"]', { state: 'visible' });
-  await win.click('#commandbar [data-command="save"]', { button: 'right' });
+  await win.waitForSelector('#rail [data-tool="select"]', { state: 'visible' });
+  await win.click('#rail [data-tool="select"]', { button: 'right' });
   const unpinned = await win.locator('.menu .menu-label').allTextContents();
-  check('right-clicking a command-bar button offers Add', unpinned.some((x) => /Add/.test(x)), JSON.stringify(unpinned));
+  check('right-clicking a rail button offers Add', unpinned.some((x) => /Add/.test(x)), JSON.stringify(unpinned));
   await win.locator('.menu .menu-item', { hasText: 'Add' }).first().click();
-  check('Add puts the button on the strip', (await win.locator('#qat [data-command="save"]').count()) === 1);
+  check('Add puts the button on the strip', (await win.locator('#qat [data-tool="select"]').count()) === 1);
   check('no errors', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
 }
