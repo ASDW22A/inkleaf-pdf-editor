@@ -5494,10 +5494,19 @@ async function quickAccessTest() {
   await win.locator('.menu .menu-item', { hasText: 'Remove' }).first().click();
   check('Remove takes the button off the strip', (await win.locator('#qat [data-command="print"]').count()) === 0);
 
-  // and a command-bar button can be added back from its own right-click menu
-  await win.click('#commandbar [data-command="print"]', { button: 'right' });
+  // and an ordinary button can be added back from its own right-click menu.
+  // The reload starts in the ribbon layout, so this is the ribbon's Print.
+  const sources = win.locator('#commandbar [data-command="print"], #ribbon [data-command="print"]');
+  let sourceClicked = false;
+  for (let i = 0; i < await sources.count(); i++) {
+    if (await sources.nth(i).isVisible()) {
+      await sources.nth(i).click({ button: 'right' });
+      sourceClicked = true;
+      break;
+    }
+  }
   const unpinned = await win.locator('.menu .menu-label').allTextContents();
-  check('right-clicking a toolbar button offers Add', unpinned.some((x) => /Add/.test(x)), JSON.stringify(unpinned));
+  check('right-clicking a button in the ribbon offers Add', sourceClicked && unpinned.some((x) => /Add/.test(x)), JSON.stringify(unpinned));
   await win.locator('.menu .menu-item', { hasText: 'Add' }).first().click();
   check('Add puts it back on the strip', (await win.locator('#qat [data-command="print"]').count()) === 1);
   check('no errors', errors.length === 0, errors.join('\n      '));
