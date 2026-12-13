@@ -5494,21 +5494,24 @@ async function quickAccessTest() {
   await win.locator('.menu .menu-item', { hasText: 'Remove' }).first().click();
   check('Remove takes the button off the strip', (await win.locator('#qat [data-command="print"]').count()) === 0);
 
-  // and an ordinary button can be added back from its own right-click menu.
-  // The reload starts in the ribbon layout, so this is the ribbon's Print.
-  const sources = win.locator('#commandbar [data-command="print"], #ribbon [data-command="print"]');
-  let sourceClicked = false;
-  for (let i = 0; i < await sources.count(); i++) {
-    if (await sources.nth(i).isVisible()) {
-      await sources.nth(i).click({ button: 'right' });
-      sourceClicked = true;
-      break;
-    }
-  }
+  // a ribbon button has the same entry
+  await win.click('#ribbon [data-command="save"]', { button: 'right' });
+  const ribbonMenu = await win.locator('.menu .menu-label').allTextContents();
+  check('a ribbon button has the Quick Access Toolbar entry',
+    ribbonMenu.some((x) => /Quick Access Toolbar/.test(x)), JSON.stringify(ribbonMenu));
+  await win.keyboard.press('Escape');
+
+  // and an ordinary button can be pinned from its own right-click menu, in the
+  // classic layout (the reload starts in the ribbon layout)
+  await win.evaluate(() => {
+    if (document.getElementById('app').classList.contains('ribbon')) void window.__inkleaf.run('toggle-ribbon');
+  });
+  await win.waitForSelector('#commandbar [data-command="save"]', { state: 'visible' });
+  await win.click('#commandbar [data-command="save"]', { button: 'right' });
   const unpinned = await win.locator('.menu .menu-label').allTextContents();
-  check('right-clicking a button in the ribbon offers Add', sourceClicked && unpinned.some((x) => /Add/.test(x)), JSON.stringify(unpinned));
+  check('right-clicking a command-bar button offers Add', unpinned.some((x) => /Add/.test(x)), JSON.stringify(unpinned));
   await win.locator('.menu .menu-item', { hasText: 'Add' }).first().click();
-  check('Add puts it back on the strip', (await win.locator('#qat [data-command="print"]').count()) === 1);
+  check('Add puts the button on the strip', (await win.locator('#qat [data-command="save"]').count()) === 1);
   check('no errors', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
 }
