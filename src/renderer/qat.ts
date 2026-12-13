@@ -153,6 +153,7 @@ function runItem(item: QatItem): void {
 
 let hostEl: HTMLElement | null = null;
 let resizeHooked = false;
+let observedWidth = -1;
 
 function makeButton(entry: Entry): HTMLButtonElement {
   const b = h('button', {
@@ -187,10 +188,19 @@ export function renderQat(target?: HTMLElement): void {
   if (!resizeHooked) {
     resizeHooked = true;
     window.addEventListener('resize', () => renderQat());
+    // The title bar is still narrow while the window boots, so measure again
+    // when its width settles, or buttons that fit would stay in the ».  
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver((entries) => {
+        const width = Math.round(entries[0].contentRect.width);
+        if (width === observedWidth) return;
+        observedWidth = width;
+        renderQat();
+      }).observe(host);
+    }
   }
   catalog();
   const visible = loadQat().map((item) => makeButton(entryFor(item)));
-  const hidden: HTMLButtonElement[] = [];
   const customize = h('button', {
     class: 'qat-btn qat-customize',
     type: 'button',
@@ -206,7 +216,20 @@ export function renderQat(target?: HTMLElement): void {
   });
 
   host.replaceChildren(...visible, customize);
-  if (host.scrollWidth > host.clientWidth) {
+  collapseIntoMore(host, visible, customize);
+}
+
+/** What does not fit goes behind ». The measuring waits one frame: at boot the
+ *  title bar can be narrower than it ends up, and a wrong width would hide
+ *  buttons that fit. */
+let measureFrame = 0;
+
+function collapseIntoMore(host: HTMLElement, visible: HTMLButtonElement[], customize: HTMLButtonElement): void {
+  cancelAnimationFrame(measureFrame);
+  measureFrame = requestAnimationFrame(() => {
+    if (!host.isConnected || host.clientWidth <= 0) return;
+    if (host.scrollWidth <= host.clientWidth) return;
+    const hidden: HTMLButtonElement[] = [];
     const more = h('button', {
       class: 'qat-btn qat-more',
       type: 'button',
@@ -234,7 +257,7 @@ export function renderQat(target?: HTMLElement): void {
         menu.append(menuEntry(t('Customize Quick Access Toolbar…'), () => openCustomize(), icon('settings-2')));
       });
     });
-  }
+  });
 }
 
 // --- a small popup, using the app's menu look ------------------------------------

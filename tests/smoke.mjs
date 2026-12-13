@@ -5470,8 +5470,16 @@ async function quickAccessTest() {
   await win.reload();
   await win.waitForFunction(() => !!window.__inkleaf?.autosave, null, { timeout: 20000 });
   await win.waitForTimeout(400);
-  const ids = await win.evaluate(() => [...document.querySelectorAll('#qat [data-command]')].map((b) => b.getAttribute('data-command')));
-  check('the seeded buttons are in the title bar', ['save', 'undo', 'redo', 'print'].every((id) => ids.includes(id)), ids.join(', '));
+  const seeded = await win.evaluate(() => {
+    const host = document.getElementById('qat');
+    return {
+      ids: [...document.querySelectorAll('#qat [data-command]')].map((b) => b.getAttribute('data-command')),
+      width: host ? `${host.clientWidth}/${host.scrollWidth}` : 'no #qat',
+      more: !!document.querySelector('#qat .qat-more'),
+    };
+  });
+  check('the seeded buttons are in the title bar', ['save', 'undo', 'redo', 'print'].every((id) => seeded.ids.includes(id)),
+    `${seeded.ids.join(', ')} (width ${seeded.width}, » shown ${seeded.more})`);
   check('a seeded button keeps its icon and tooltip',
     (await win.locator('#qat [data-command="save"] svg.icon').count()) === 1
       && /Save/.test((await win.getAttribute('#qat [data-command="save"]', 'title')) ?? ''));
