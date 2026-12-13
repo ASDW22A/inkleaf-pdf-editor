@@ -6,6 +6,19 @@
 
 ---
 
+## 🏷️ Repo notes — ASDW22A/inkleaf111 (AI: read before the handoff)
+
+This repo is a **private, standalone copy** of the Inkleaf v3.4.1 codebase — it is **not a fork** (no fork network, no "Sync fork" button, the fork `merge-upstream` API does not apply). The plan below describes the code, which is identical here; only these repo mechanics differ:
+
+1. **Upstream sync = git remote, not GitHub fork sync.** Add `git remote add upstream https://github.com/priyanshdas/inkleaf.git`, then `git fetch upstream && git merge upstream/main`. If you later write the scheduled sync workflow (`.github/workflows/sync-upstream.yml`), implement it as checkout + fetch upstream + `git merge` (with a PR fallback on conflict) — do **not** call the fork `merge-upstream` endpoint; it will 404 here.
+2. **Actions are live but metered.** This repo is private, so minutes count against the plan quota, and the Android CI job is expensive. At setup: leave **CI on**, toggle **Release**, **Deploy Inkleaf Website**, and **Flatpak** workflows **off** in the Actions tab (Pages also cannot deploy from a private repo on the Free plan). Re-enable Release only in the releases phase.
+3. **Do not push version tags (`v*`) yet.** Upstream's `release.yml` triggers on tags and would try to publish to `priyanshdas/inkleaf-releases` (hardcoded in `package.json` + the workflow) and fail. Tagged releases for this repo come later, from a fork-owned release workflow publishing to a **public** releases repo — installers and the in-app update feed cannot be served from a private repo. Until then: artifact-only builds (`--publish never`).
+4. **Identity strings unchanged.** `package.json` still carries the upstream `name`/`productName`/`appId` (`io.github.priyanshdas.inkleaf`) and publish owner `priyanshdas/inkleaf-releases` — leave them committed as-is; any publish-target change happens in-job only (see ground rules in the handoff).
+
+Everything after this section — architecture facts, both features, acceptance criteria, PR checklist — applies **unchanged**.
+
+---
+
 ## 📋 HANDOFF TO CLAUDE — read this first
 
 **Repo:** `ASDW22A/inkleaf` (fork of `priyanshdas/inkleaf`), Electron + TypeScript PDF editor, GPL-3.0. Node 22. Local app code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`. Rust core in `core/` — **do not touch it** unless a step explicitly says so.
