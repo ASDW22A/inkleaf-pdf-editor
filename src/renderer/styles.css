@@ -2963,7 +2963,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .qat-more { font-weight: 700; font-size: 15px; line-height: 1; }
 .qat-customize .icon { width: 13px; height: 13px; }
 
-.qat-customize { display: flex; flex-direction: column; gap: 10px; min-width: 340px; }
+.qat-customize-dialog { display: flex; flex-direction: column; gap: 10px; min-width: 340px; }
 .qat-customize-hint { margin: 0; color: var(--ink-2); }
 .qat-reset { align-self: flex-start; height: 30px; padding: 0 10px; }
 .qat-customize-list { max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
