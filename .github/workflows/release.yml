@@ -51,7 +51,8 @@ jobs:
       - name: Upload the installers
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: Inkleaf-Windows-${{ github.ref_name }}
+          # a tag name is safe; a branch name (workflow_dispatch) may hold a /
+          name: Inkleaf-Windows-${{ github.ref_type == 'tag' && github.ref_name || 'manual-build' }}
           path: |
             dist/Inkleaf-Setup.exe
             dist/Inkleaf-Portable.exe
