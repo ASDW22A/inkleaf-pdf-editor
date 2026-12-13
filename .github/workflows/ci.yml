@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# a new push supersedes the previous run for the same ref: cancel it instead
+# of queueing dozens of stale runs (private-repo minutes are metered)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
