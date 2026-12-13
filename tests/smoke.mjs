@@ -5494,21 +5494,31 @@ async function quickAccessTest() {
   await win.locator('.menu .menu-item', { hasText: 'Remove' }).first().click();
   check('Remove takes the button off the strip', (await win.locator('#qat [data-command="print"]').count()) === 0);
 
-  // a ribbon button is pinned from its own right-click menu. The reload leaves
-  // no document open, so this is the Open menu, which is always enabled.
+  // the reload starts with no document, so open one again: its buttons are then
+  // enabled, and a rail button is where a user pins from most often
+  await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)),
+    path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  await win.waitForSelector('#rail [data-tool="select"]', { state: 'visible' });
+  await win.click('#rail [data-tool="select"]', { button: 'right' });
+  const railMenu = await win.locator('.menu .menu-label').allTextContents();
+  check('right-clicking a rail button offers Add', railMenu.some((x) => /Add/.test(x)), JSON.stringify(railMenu));
+  await win.locator('.menu .menu-item', { hasText: 'Add' }).first().click();
+  check('Add puts the rail tool on the strip', (await win.locator('#qat [data-tool="select"]').count()) === 1);
+
+  // the ribbon has the same entry
   await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
-  await win.waitForSelector('#ribbon [data-menu="open"]', { state: 'visible' });
-  await win.click('#ribbon [data-menu="open"]', { button: 'right' });
+  await win.waitForSelector('#ribbon [data-tool="select"]', { state: 'visible' });
+  await win.click('#ribbon [data-tool="select"]', { button: 'right' });
   const ribbonMenu = await win.locator('.menu .menu-label').allTextContents();
   check('a ribbon button has the Quick Access Toolbar entry',
-    ribbonMenu.some((x) => /Add/.test(x)), JSON.stringify(ribbonMenu));
-  await win.locator('.menu .menu-item', { hasText: 'Add' }).first().click();
-  check('Add puts the button on the strip', (await win.locator('#qat [data-menu="open"]').count()) === 1);
+    ribbonMenu.some((x) => /Quick Access Toolbar/.test(x)), JSON.stringify(ribbonMenu));
+  await win.keyboard.press('Escape');
 
-  // and the strip keeps its buttons in the classic layout
+  // and the strip keeps its buttons back in the classic layout
   await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
   check('the strip keeps its buttons in the classic layout',
-    (await win.locator('#qat [data-menu="open"]').count()) === 1);
+    (await win.locator('#qat [data-tool="select"]').count()) === 1);
   check('no errors', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
 }
