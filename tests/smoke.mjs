@@ -5472,14 +5472,19 @@ async function quickAccessTest() {
   await win.waitForTimeout(400);
   const seeded = await win.evaluate(() => {
     const host = document.getElementById('qat');
+    const cs = host ? getComputedStyle(host) : null;
     return {
       ids: [...document.querySelectorAll('#qat [data-command]')].map((b) => b.getAttribute('data-command')),
       width: host ? `${host.clientWidth}/${host.scrollWidth}` : 'no #qat',
       more: !!document.querySelector('#qat .qat-more'),
+      children: host ? [...host.children].map((c) => `${c.tagName}.${c.className}:${c.getAttribute('data-command') ?? ''}`) : [],
+      box: cs ? `${cs.display} w=${cs.width} max=${cs.maxWidth} flex=${cs.flex}` : '',
+      titlebar: document.getElementById('titlebar')?.clientWidth ?? -1,
+      stored: localStorage.getItem('inkleaf.qat.v1') ?? 'null',
     };
   });
   check('the seeded buttons are in the title bar', ['save', 'undo', 'redo', 'print'].every((id) => seeded.ids.includes(id)),
-    `${seeded.ids.join(', ')} (width ${seeded.width}, » shown ${seeded.more})`);
+    `${JSON.stringify(seeded)}`);
   check('a seeded button keeps its icon and tooltip',
     (await win.locator('#qat [data-command="save"] svg.icon').count()) === 1
       && /Save/.test((await win.getAttribute('#qat [data-command="save"]', 'title')) ?? ''));
