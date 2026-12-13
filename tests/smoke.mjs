@@ -5494,18 +5494,17 @@ async function quickAccessTest() {
   await win.locator('.menu .menu-item', { hasText: 'Remove' }).first().click();
   check('Remove takes the button off the strip', (await win.locator('#qat [data-command="print"]').count()) === 0);
 
-  // a ribbon button has the same entry
+  // a ribbon button has the same entry (the reload comes up in the classic layout)
+  await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
+  await win.waitForSelector('#ribbon [data-command="save"]', { state: 'visible' });
   await win.click('#ribbon [data-command="save"]', { button: 'right' });
   const ribbonMenu = await win.locator('.menu .menu-label').allTextContents();
   check('a ribbon button has the Quick Access Toolbar entry',
     ribbonMenu.some((x) => /Quick Access Toolbar/.test(x)), JSON.stringify(ribbonMenu));
   await win.keyboard.press('Escape');
 
-  // and an ordinary button can be pinned from its own right-click menu, in the
-  // classic layout (the reload starts in the ribbon layout)
-  await win.evaluate(() => {
-    if (document.getElementById('app').classList.contains('ribbon')) void window.__inkleaf.run('toggle-ribbon');
-  });
+  // and an ordinary button can be pinned from its own right-click menu
+  await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
   await win.waitForSelector('#commandbar [data-command="save"]', { state: 'visible' });
   await win.click('#commandbar [data-command="save"]', { button: 'right' });
   const unpinned = await win.locator('.menu .menu-label').allTextContents();
