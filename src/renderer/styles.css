@@ -2930,3 +2930,58 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .keys-colour::-webkit-color-swatch-wrapper { padding: 0; }
 .keys-colour::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .keys-mark { width: auto; }
+
+/* Quick Access Toolbar (fork) */
+.qat {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 1px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 34vw;
+  margin-inline-end: 8px;
+  overflow: hidden;
+}
+.qat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--frame-ink-2);
+}
+.qat-btn:hover:not(:disabled) { background: var(--frame-hi); color: var(--frame-ink); }
+.qat-btn:disabled { opacity: 0.35; }
+.qat-btn[aria-pressed="true"] { color: var(--leaf); }
+.qat-btn .icon { width: 16px; height: 16px; }
+.qat-more { font-weight: 700; font-size: 15px; line-height: 1; }
+.qat-customize .icon { width: 13px; height: 13px; }
+
+.qat-customize { display: flex; flex-direction: column; gap: 10px; min-width: 340px; }
+.qat-customize-hint { margin: 0; color: var(--ink-2); }
+.qat-reset { align-self: flex-start; height: 30px; padding: 0 10px; }
+.qat-customize-list { max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
+.qat-customize-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.qat-customize-name { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; }
+.qat-customize-row:hover { background: var(--panel-2); }
+.qat-customize-row.pinned { cursor: default; }
+.qat-check { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.qat-customize-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qat-customize-row .qat-btn { width: 24px; height: 24px; color: var(--ink-2); }
+.qat-customize-row .qat-btn:hover:not(:disabled) { background: var(--panel-3); color: var(--ink); }
+.qat-customize-row .qat-btn .icon { width: 14px; height: 14px; }
+.qat-remove { color: var(--danger); }
