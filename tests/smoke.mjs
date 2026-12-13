@@ -5456,10 +5456,77 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace) runs just that part
+async function quickAccessTest() {
+  console.log('\nQuick Access Toolbar');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  // seed a pinned set, then reload so the title bar is drawn from it
+  await win.evaluate(() => localStorage.setItem('inkleaf.qat.v1', JSON.stringify([
+    { kind: 'command', id: 'save' },
+    { kind: 'command', id: 'undo' },
+    { kind: 'command', id: 'redo' },
+    { kind: 'command', id: 'print' },
+  ])));
+  await win.reload();
+  await win.waitForFunction(() => !!window.__inkleaf?.autosave, null, { timeout: 20000 });
+  await win.waitForTimeout(400);
+  const seeded = await win.evaluate(() => {
+    const host = document.getElementById('qat');
+    return {
+      ids: [...document.querySelectorAll('#qat [data-command]')].map((b) => b.getAttribute('data-command')),
+      width: host ? `${host.clientWidth}/${host.scrollWidth}` : 'no #qat',
+      more: !!document.querySelector('#qat .qat-more'),
+    };
+  });
+  check('the seeded buttons are in the title bar', ['save', 'undo', 'redo', 'print'].every((id) => seeded.ids.includes(id)),
+    `${seeded.ids.join(', ')} (width ${seeded.width}, » shown ${seeded.more})`);
+  const customizeBox = await win.locator('#qat .qat-customize').boundingBox();
+  check('the Customize button is an icon-width button', (customizeBox?.width ?? 0) <= 32, `width ${customizeBox?.width}`);
+  check('a seeded button keeps its icon and tooltip',
+    (await win.locator('#qat [data-command="save"] svg.icon').count()) === 1
+      && /Save/.test((await win.getAttribute('#qat [data-command="save"]', 'title')) ?? ''));
+
+  // right-clicking a pinned button offers Remove… and Customize
+  await win.click('#qat [data-command="print"]', { button: 'right' });
+  const pinned = await win.locator('.menu .menu-label').allTextContents();
+  check('right-clicking a pinned button offers Remove and Customize',
+    pinned.some((x) => /Remove/.test(x)) && pinned.some((x) => /Customize/.test(x)), JSON.stringify(pinned));
+  await win.locator('.menu .menu-item', { hasText: 'Remove' }).first().click();
+  check('Remove takes the button off the strip', (await win.locator('#qat [data-command="print"]').count()) === 0);
+
+  // the reload starts with no document, so open one again: its buttons are then
+  // enabled, and a rail button is where a user pins from most often
+  await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)),
+    path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  await win.waitForSelector('#rail [data-tool="select"]', { state: 'visible' });
+  await win.click('#rail [data-tool="select"]', { button: 'right' });
+  const railMenu = await win.locator('.menu .menu-label').allTextContents();
+  check('right-clicking a rail button offers Add', railMenu.some((x) => /Add/.test(x)), JSON.stringify(railMenu));
+  await win.locator('.menu .menu-item', { hasText: 'Add' }).first().click();
+  check('Add puts the rail tool on the strip', (await win.locator('#qat [data-tool="select"]').count()) === 1);
+
+  // the ribbon has the same entry
+  await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
+  await win.waitForSelector('#ribbon [data-tool="select"]', { state: 'visible' });
+  await win.click('#ribbon [data-tool="select"]', { button: 'right' });
+  const ribbonMenu = await win.locator('.menu .menu-label').allTextContents();
+  check('a ribbon button has the Quick Access Toolbar entry',
+    ribbonMenu.some((x) => /Quick Access Toolbar/.test(x)), JSON.stringify(ribbonMenu));
+  await win.keyboard.press('Escape');
+
+  // and the strip keeps its buttons back in the classic layout
+  await win.evaluate(() => void window.__inkleaf.run('toggle-ribbon'));
+  check('the strip keeps its buttons in the classic layout',
+    (await win.locator('#qat [data-tool="select"]').count()) === 1);
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

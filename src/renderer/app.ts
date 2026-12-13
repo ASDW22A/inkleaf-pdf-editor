@@ -38,6 +38,7 @@ import { Thumbnails } from './thumbnails';
 import type { ImageAnnot, TextAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
+import { isPinned, itemOf, openCustomize, renderQat, togglePinned, type QatItem } from './qat';
 import { createRibbon, type Ribbon } from './ribbon';
 import { confirmDialog, h, hydrateIcons, icon, imageFileToDataUrl, localizeStatic, isModalOpen, liveStatus, modal, pickImage, richText, toast, toastHook } from './ui';
 import { EnhancedView, NEUTRAL, enhancePanel, enhancedCopy, isNeutral, type Enhance } from './enhance';
@@ -2295,6 +2296,7 @@ function setLayout(useRibbon: boolean, remember: boolean) {
   updatePanelButtons();
   updateChrome();
   updateToolButtons();
+  renderQat($('#qat'));
   if (doc) requestAnimationFrame(() => viewer.layout());
 }
 
@@ -2560,7 +2562,7 @@ function updateToolButtons() {
   const tool = editor.tool;
   const shapes = $('[data-shapes]');
   if (SHAPE_TOOLS.has(tool)) shapes.dataset.tool = tool; // remembers the last shape
-  document.querySelectorAll<HTMLElement>('#rail [data-tool]').forEach((b) => {
+  document.querySelectorAll<HTMLElement>('#rail [data-tool], #qat [data-tool]').forEach((b) => {
     const pressed = b.hasAttribute('data-shapes') ? SHAPE_TOOLS.has(tool) : b.dataset.tool === tool;
     b.setAttribute('aria-pressed', String(pressed));
   });
@@ -2584,6 +2586,11 @@ $('#rail').addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
   if (target.closest('.menu')) return;
+  const qatTool = target.closest<HTMLElement>('#qat [data-tool]');
+  if (qatTool) {
+    if (!(qatTool as HTMLButtonElement).disabled) chooseTool(qatTool.dataset.tool as Tool);
+    return;
+  }
   const menuButton = target.closest<HTMLElement>('[data-menu]');
   if (menuButton) {
     const items = menus[menuButton.dataset.menu!]();
@@ -2593,6 +2600,31 @@ document.addEventListener('click', (e) => {
   }
   const button = target.closest<HTMLElement>('[data-command]');
   if (button && !(button as HTMLButtonElement).disabled) run(button.dataset.command as Command);
+});
+
+// One context menu for every toolbar button: pin it to the Quick Access
+// Toolbar, or take it off. A QAT button also offers Customize.
+document.addEventListener('contextmenu', (e) => {
+  const target = e.target as HTMLElement;
+  if (target.closest('.menu')) return;
+  const own = target.closest<HTMLElement>('#qat [data-command], #qat [data-tool], #qat [data-menu]');
+  const button = own ?? target.closest<HTMLElement>('button[data-command], button[data-tool], button[data-menu]');
+  const item = itemOf(button);
+  if (!button || !item) return;
+  e.preventDefault();
+  const pinnedItem: QatItem = item;
+  const pinned = own ? true : isPinned(pinnedItem);
+  showMenu(button, [
+    {
+      label: pinned ? t('Remove from Quick Access Toolbar') : t('Add to Quick Access Toolbar'),
+      icon: pinned ? 'x' : 'plus',
+      action: () => {
+        togglePinned(pinnedItem);
+        renderQat($('#qat'));
+      },
+    },
+    { label: t('Customize Quick Access Toolbar…'), icon: 'settings-2', action: () => openCustomize() },
+  ]);
 });
 
 const pageInput = $<HTMLInputElement>('#page-input');
