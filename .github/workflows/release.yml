@@ -1,57 +1,31 @@
-# Builds the installers for Windows and Linux (macOS is paused, see below) and publishes them to
-# the public releases repository, which is where the installed app looks
-# for updates. Runs when you push a version tag:
+# Builds the Windows installers and keeps them as downloadable workflow
+# artifacts. Nothing is published yet (no releases repo, no secrets).
+#
+# This fork ships for Windows only. Runs on version tags and on demand from
+# the Actions tab (Actions › Release › Run workflow), so a build can be tested
+# without pushing a tag:
 #
 #   git tag v3.0.0 && git push origin v3.0.0
 #
 # The Microsoft Store package is built on your own computer
 # (npm run dist:win:store) and uploaded in Partner Center.
 #
-# Secrets (Settings › Secrets and variables › Actions):
-#
-#   RELEASES_TOKEN               required. A GitHub token that can create
-#                                releases in priyanshdas/inkleaf-releases.
-#
-#   For a signed, notarised Mac app (without these, the Mac build is only
-#   ad-hoc signed and macOS warns people the first time they open it):
-#   MAC_CERTIFICATE              your "Developer ID Application" certificate,
-#                                exported as .p12 and base64-encoded
-#   MAC_CERTIFICATE_PASSWORD     the password you gave the .p12
-#   APPLE_ID                     the Apple ID email of your developer account
-#   APPLE_APP_SPECIFIC_PASSWORD  made at account.apple.com › App-Specific Passwords
-#   APPLE_TEAM_ID                the 10-character team ID from developer.apple.com
-#
-#   FLATPAK_GPG_KEY              signs the Flatpak (see flatpak.yml)
-#
-#   Optional, for a signed Windows installer:
+# Secret, optional, for a signed Windows installer:
 #   WIN_CERTIFICATE, WIN_CERTIFICATE_PASSWORD
-#
-#   For the Android app (without these, only an unsigned build is attached,
-#   which phones refuse to install, so set them before your first 3.x release):
-#   ANDROID_KEYSTORE             your upload keystore (.jks), base64-encoded
-#   ANDROID_KEYSTORE_PASSWORD    the keystore's password
-#   ANDROID_KEY_ALIAS            the key's alias inside it
-#   ANDROID_KEY_PASSWORD         the key's password (often the same)
 name: Release
 
 on:
   push:
     tags: ['v*', 'V*']
+  workflow_dispatch:
 
-# Publishing goes through RELEASES_TOKEN to another repository, so the
-# workflow's own token only needs to read this one.
+# artifact-only for now: the workflow's own token only needs to read this repo
 permissions:
   contents: read
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS is paused until the Apple Developer account and signing are
-        # ready; add macos-latest back to this list to build it again
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -60,100 +34,26 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Linux packaging tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
-
       - run: npm ci
 
-      - name: Build and publish
+      - name: Build the Windows installers
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || secrets.WIN_CERTIFICATE }}
-          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || secrets.WIN_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_LINK: ${{ secrets.WIN_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CERTIFICATE_PASSWORD }}
         run: |
           if [ -z "$CSC_LINK" ]; then
             unset CSC_LINK CSC_KEY_PASSWORD
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
-          if [ "$RUNNER_OS" = "macOS" ] && [ -z "${CSC_LINK:-}" ]; then
-            # no certificate yet: ad-hoc sign so the app still opens on Apple Silicon
-            npm run release -- -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
-          else
-            npm run release
-          fi
+          npm run dist:win
 
-  # The Flatpak, made from the .deb the Linux build has just published.
-  # Everything about it is in flatpak.yml.
-  flatpak:
-    needs: build
-    permissions:
-      actions: write
-      contents: read
-    uses: ./.github/workflows/flatpak.yml
-    with:
-      version: ${{ github.ref_name }}
-    secrets: inherit
-
-  # The Android app: an APK people can install straight from the releases page,
-  # and an app bundle (.aab) for the Play Store. Runs after the desktop builds,
-  # which create the release this attaches to.
-  android:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Upload the installers
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          node-version: 22
-          cache: npm
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - run: npm ci
-
-      - name: Android NDK and CMake for the built-in AI
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" "cmake;3.31.6" > /dev/null
-
-      - name: Build the phone app's pages
-        run: |
-          node scripts/build-mobile.mjs
-          npx cap sync android
-
-      - name: Build and sign
-        shell: bash
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          INKLEAF_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          INKLEAF_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          INKLEAF_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE" ]; then
-            echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.jks"
-            export INKLEAF_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks"
-          fi
-          cd mobile/android
-          chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          if [ -n "$KEYSTORE" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/Inkleaf-Android.apk"
-          else
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "$GITHUB_WORKSPACE/out/Inkleaf-Android-unsigned.apk"
-          fi
-          cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/Inkleaf-Android.aab"
-          rm -f "$RUNNER_TEMP/upload.jks"
-
-      - name: Attach to the release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        # the desktop builds name the release after package.json's version
-        run: gh release upload "v$(node -p "require('./package.json').version")" out/* --repo priyanshdas/inkleaf-releases --clobber
+          # a tag name is safe; a branch name (workflow_dispatch) may hold a /
+          name: Inkleaf-Windows-${{ github.ref_type == 'tag' && github.ref_name || 'manual-build' }}
+          path: |
+            dist/Inkleaf-Setup.exe
+            dist/Inkleaf-Portable.exe
+          if-no-files-found: error
