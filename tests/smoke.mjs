@@ -5481,6 +5481,7 @@ async function quickAccessTest() {
       box: cs ? `${cs.display} w=${cs.width} max=${cs.maxWidth} flex=${cs.flex}` : '',
       titlebar: document.getElementById('titlebar')?.clientWidth ?? -1,
       stored: localStorage.getItem('inkleaf.qat.v1') ?? 'null',
+      log: window.__qatLog ?? [],
     };
   });
   check('the seeded buttons are in the title bar', ['save', 'undo', 'redo', 'print'].every((id) => seeded.ids.includes(id)),

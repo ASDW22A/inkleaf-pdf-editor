@@ -216,6 +216,7 @@ export function renderQat(target?: HTMLElement): void {
   });
 
   host.replaceChildren(...visible, customize);
+  qatLog('render', host, visible.length);
   collapseIntoMore(host, visible, customize);
 }
 
@@ -224,9 +225,17 @@ export function renderQat(target?: HTMLElement): void {
  *  buttons that fit. */
 let measureFrame = 0;
 
+// TEMPORARY debug trail, until the boot-time measurement is proven.
+function qatLog(at: string, host: HTMLElement, n: number): void {
+  const g = globalThis as unknown as { __qatLog?: unknown[] };
+  g.__qatLog = g.__qatLog ?? [];
+  g.__qatLog.push({ at, w: host.clientWidth, sw: host.scrollWidth, n, kids: [...host.children].map((c) => Math.round(c.getBoundingClientRect().width)) });
+}
+
 function collapseIntoMore(host: HTMLElement, visible: HTMLButtonElement[], customize: HTMLButtonElement): void {
   cancelAnimationFrame(measureFrame);
   measureFrame = requestAnimationFrame(() => {
+    qatLog('measure', host, visible.length);
     if (!host.isConnected || host.clientWidth <= 0) return;
     if (host.scrollWidth <= host.clientWidth) return;
     const hidden: HTMLButtonElement[] = [];
