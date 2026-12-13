@@ -1,108 +1,100 @@
-# Plan for Claude — Inkleaf fork features: Quick Access Toolbar + Edit Object
+# Inkleaf2 — Windows-only fork plan (GitHub does the heavy work)
 
-> **How to use this file:** Claude (connected to this repo) — treat everything below
-> the next heading as your task specification. Work from it directly; the file
-> references below were verified against this repo at v3.4.1.
+> **For the AI agent (Freebuff/Claude/etc.): this file is your task spec. Follow it phase by phase, one PR per phase, in order.**
 
----
+## Repo facts
 
-## 🏷️ Repo notes — ASDW22A/inkleaf111 (AI: read before the handoff)
+- **This repo:** `ASDW22A/inkleaf2` — **private, standalone copy** of the Inkleaf v3.4.1 codebase (Electron + TypeScript PDF editor, GPL-3.0, Node 22). App code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`, Rust core in `core/`.
+- **Not a fork:** no fork network, no "Sync fork" button. Upstream sync is manual git (see last section).
+- **Product goal: Windows only.** No Android, macOS, Linux, or Flatpak builds — ever, unless the maintainer reverses this in writing.
+- **Execution goal: GitHub Actions does the heavy work.** The agent never runs installs/builds/tests on the maintainer's PC (see PC-LIGHT MODE below).
 
-This repo is a **private, standalone copy** of the Inkleaf v3.4.1 codebase — it is **not a fork** (no fork network, no "Sync fork" button, the fork `merge-upstream` API does not apply). The plan below describes the code, which is identical here; only these repo mechanics differ:
+## PC-LIGHT MODE (applies to every phase — hard rule)
 
-1. **Upstream sync = git remote, not GitHub fork sync.** Add `git remote add upstream https://github.com/priyanshdas/inkleaf.git`, then `git fetch upstream && git merge upstream/main`. If you later write the scheduled sync workflow (`.github/workflows/sync-upstream.yml`), implement it as checkout + fetch upstream + `git merge` (with a PR fallback on conflict) — do **not** call the fork `merge-upstream` endpoint; it will 404 here.
-2. **Actions are live but metered.** This repo is private, so minutes count against the plan quota, and the Android CI job is expensive. At setup: leave **CI on**, toggle **Release**, **Deploy Inkleaf Website**, and **Flatpak** workflows **off** in the Actions tab (Pages also cannot deploy from a private repo on the Free plan). Re-enable Release only in the releases phase.
-3. **Do not push version tags (`v*`) yet.** Upstream's `release.yml` triggers on tags and would try to publish to `priyanshdas/inkleaf-releases` (hardcoded in `package.json` + the workflow) and fail. Tagged releases for this repo come later, from a fork-owned release workflow publishing to a **public** releases repo — installers and the in-app update feed cannot be served from a private repo. Until then: artifact-only builds (`--publish never`).
-4. **Identity strings unchanged.** `package.json` still carries the upstream `name`/`productName`/`appId` (`io.github.priyanshdas.inkleaf`) and publish owner `priyanshdas/inkleaf-releases` — leave them committed as-is; any publish-target change happens in-job only (see ground rules in the handoff).
+- Do **not** run `npm install`, `npm run typecheck`, or `npm test` on this PC. No local `node_modules` needed at all if you only edit files.
+- Loop per phase: edit code → commit on the phase branch → push → open PR to `main` → poll `gh pr checks <PR> --watch` → on failure read `gh run view <run-id> --log-failed`, fix, push again. Repeat until CI is green.
+- Never commit directly to `main`. Never push version tags. Never merge your own PR.
+- Private-repo Actions minutes are metered (Free plan ≈ 2,000 min/mo). Ubuntu runners are cheapest; Windows runners cost double. Keep CI lean (Phase 0) and don't add scheduled workflows.
 
-Everything after this section — architecture facts, both features, acceptance criteria, PR checklist — applies **unchanged**.
+## Ground rules (all phases)
 
----
-
-## 📋 HANDOFF TO CLAUDE — read this first
-
-**Repo:** `ASDW22A/inkleaf` (fork of `priyanshdas/inkleaf`), Electron + TypeScript PDF editor, GPL-3.0. Node 22. Local app code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`. Rust core in `core/` — **do not touch it** unless a step explicitly says so.
-
-**Your two features, in order. Ship as two separate PRs, one branch each:** `feat/quick-access-toolbar`, then `feat/edit-object`. Never mix them in one PR.
-
-**Ground rules (breaking these breaks upstream sync later):**
-
-1. No new dependencies — use what's installed (`pdf-lib`, `pdfjs-dist`, lucide icons via `src/renderer/ui.ts`, existing `h()`/`icon()` helpers).
-2. Every new `.ts` file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
-3. All user-visible strings via `t()`/`msg()` from `src/shared/i18n.ts`; add keys to `src/renderer/i18n/strings.json` (English only — other locales fall back).
-4. Keep diffs in shared files (`app.ts`, `index.html`, `styles.css`) **small and additive** — append new CSS in a marked section at the end of `styles.css`; no reformatting. This fork must keep auto-merging upstream releases.
-5. `npm run typecheck` and `npm test` green before opening each PR. Follow `CONTRIBUTING.md`.
-
-**Key architecture facts you must reuse, not reinvent:**
-
-- Buttons everywhere carry `data-command="<AppCommand>"`, `data-menu="<name>"`, or `data-tool="<Tool>"`. Clicks are handled by **one delegated handler in `app.ts`** (`closest('[data-tool]')` etc.), and pressed/disabled state is synced by querying all `[data-command]` buttons. If your buttons use these attributes, they work for free.
-- Two layouts exist: classic (`index.html` titlebar + commandbar + rail) and Ribbon (`src/renderer/ribbon.ts`, tabs→groups→buttons). The **titlebar is present in both** — that's where Feature 1 lives.
-- Settings persist as `localStorage` keys like `inkleaf.author`, `inkleaf.shortcuts` (see `shortcuts.ts`).
-- The `Tool` union is in `src/renderer/types.ts`; adding a tool forces compile errors until you add entries in `inspector.ts` (`Record<Tool, ToolInfo>`) — that's intentional, follow it.
-- Existing text editing: `edit-text` tool → `ReplaceAnnot` (cover + replacement) → original removed at save via the Rust redact job (`exporter.ts` `redactionJobs()` → `core/src/redact.rs`). Reuse this; don't build a second text pipeline.
-- Native PDF page content is **not** made of Annots — only user-added marks are. `pdf-structure.ts` already enumerates text via `page.getOperatorList()` (pdf.js ops). That's your enumeration path for Feature 2.
+1. No new dependencies — use what's installed (`pdf-lib`, `pdfjs-dist`, lucide via `src/renderer/ui.ts`, `h()`/`icon()` helpers).
+2. New `.ts` files start with `// SPDX-License-Identifier: GPL-3.0-or-later`.
+3. All user-visible strings via `t()`/`msg()` (`src/shared/i18n.ts`); add keys to `src/renderer/i18n/strings.json` (English only).
+4. Keep diffs in shared files (`app.ts`, `index.html`, `styles.css`) small and additive — append new CSS in a marked section at the **end** of `styles.css`. No reformatting. This repo must keep merging upstream.
+5. Don't touch `core/` (Rust). Don't touch `mobile/` source — it simply never gets built (Phase 0 removes its builds, keeping upstream merges clean).
+6. Buttons everywhere carry `data-command` / `data-menu` / `data-tool` and are handled by **one delegated click handler in `app.ts`**; pressed/disabled state syncs by querying `[data-command]`. Reuse this — don't build parallel dispatch.
+7. The `Tool` union is in `src/renderer/types.ts`; adding a tool forces compile errors until `inspector.ts` (`Record<Tool, ToolInfo>`) gets its entry. Follow the compiler.
 
 ---
 
-## Feature 1 — Quick Access Toolbar (Foxit-style, top of window)
+## Phase 0 — Windows-only conversion (branch `feat/windows-only`) — do this first
 
-**UX (match Foxit):** a slim icon strip in the titlebar, left of the document tabs. Any ribbon/rail/commandbar button can be added: right-click it → *"Add to Quick Access Toolbar"* (or *Remove…* if already there). A customize view (QAT dropdown arrow → *Customize…*) lists all available commands with checkboxes, reorder (↑/↓ buttons are fine — no drag-and-drop library), remove, and *Reset to defaults*.
+Goal: the only builds this repo ever produces are Windows builds. Source code for other platforms stays on disk untouched; only build/CI/release wiring changes.
 
-**Steps:**
+1. **`.github/workflows/ci.yml`**
+   - Delete the `android` job entirely.
+   - Delete the "Phone build" step (`node scripts/build-mobile.mjs`) from the `test` job.
+   - Keep the `test` job on `ubuntu-latest` (tests are platform-independent; cheapest minutes). Keep the non-blocking `audit` job as-is.
+   - *Reuse note:* a proven "drop Android jobs" diff already exists in the sister repo `ASDW22A/inkleaf111`, branch `feat/quick-access-toolbar`, commit `502b996` ("ci: drop the Android app jobs"). If that local clone is available (`E:\0pencode\inkleaf111`), you may fetch and cherry-pick it; otherwise redo it — it's small.
+2. **Delete `.github/workflows/flatpak.yml` and `.github/workflows/pages.yml`** (files removed on this branch — intentional divergence; deliberate, documented).
+3. **`.github/workflows/release.yml` → Windows-only, artifact-first**
+   - Matrix: `os: [windows-latest]` only. Remove the `flatpak` job and the `android` job. Remove all macOS branches/logic.
+   - **Artifact-only for now:** build with `electron-builder --win --publish never` (via the existing `dist:win` script with the publish override removed), then `actions/upload-artifact` the installer(s) (`Inkleaf-Setup.exe`, `Inkleaf-Portable.exe`). No publishing, no secrets, no `RELEASES_TOKEN` yet.
+   - Still triggers on `v*` tags **plus** `workflow_dispatch` (so builds can be tested without tagging). **Do not push any tag yourself.**
+   - Do not edit `package.json`'s committed `build.publish` block (it points at upstream's releases repo; version bumps would conflict forever). The publish-target change happens in-job with `jq` in the later releases phase.
+4. Leave `dist:mac`, `dist:linux`, `android:*` scripts in `package.json` unused — workflows are the gate, not scripts.
+5. Disable the now-deleted workflows in the Actions tab is unnecessary once files are gone; the maintainer handles repo-settings toggles.
 
-1. **New file `src/renderer/qat.ts`** exporting: `loadQat(): QatItem[]`, `saveQat(items)`, `renderQat(host)`, `togglePinned(item)`, `isPinned(item)`, `openCustomize()`. `QatItem = { kind: 'command'|'tool'|'menu', id: string }`, persisted under `localStorage['inkleaf.qat.v1']` as JSON.
-2. **Catalog:** build it by scanning the live DOM for `[data-command]`, `[data-tool]`, `[data-menu]` buttons after the ribbon renders; dedupe by kind+id; label/icon from the source button (clone its `<i data-icon>` + `title`). No hand-maintained list — future upstream buttons appear automatically. Dynamic menu contents are out of scope for v1.
-3. **Defaults** (only when no stored setting exists): Save, Undo, Redo, Print. Foxit-parity, nothing clever.
-4. **`index.html`:** add `<div id="qat" class="qat"></div>` inside `#titlebar`, after `#brand`, before `#tabs`. QAT buttons get the same `data-*` attributes as their source — rendering is just cloning attribute + icon; clicks flow through the existing `app.ts` delegated handler untouched.
-5. **`app.ts`:** call `renderQat()` on startup and after any pin/unpin; add ONE `contextmenu` listener (delegated, same pattern as the click handler) that, when the target is a `[data-command]/[data-tool]/[data-menu]` button, opens the existing menu helper from `ui.ts` with *Add/Remove from Quick Access Toolbar*. Exclude QAT's own buttons from the context menu (right-click there = Remove + Customize).
-6. **Overflow:** when the strip doesn't fit, extra items collapse into a `»` dropdown reusing `ui.ts` menu. Keep it simple: measure `host.scrollWidth > host.clientWidth`.
-7. **Classic layout:** QAT sits in the titlebar so it works in both layouts with zero extra code. Do not modify `ribbon.ts` button definitions.
-8. **`styles.css`:** append a `/* Quick Access Toolbar (fork) */` section — icon buttons matching `.cmd` sizing, pinned-state not needed (icon-only, tooltip = source button's `title`).
+**Acceptance:** PR CI green end-to-end; run summary shows **only** ubuntu-test job (+ audit); no android/flatpak/pages/release jobs anywhere; a manual `workflow_dispatch` of Release produces a downloadable Windows installer artifact; `mobile/` and `core/` untouched in the diff.
 
-**Acceptance:** right-click Save in ribbon → Add → appears in titlebar immediately → click works → restart app → still there → remove via right-click → Reset restores defaults → works identically in classic layout → `typecheck` + `npm test` pass. Add a smoke case in `tests/smoke.mjs` seeding `inkleaf.qat.v1` and asserting the buttons render.
+## Phase 1 — Quick Access Toolbar (branch `feat/quick-access-toolbar`)
 
----
+Foxit-style customizable icon strip in the titlebar (present in both classic and Ribbon layouts), left of the document tabs:
 
-## Feature 2 — Edit Object (Foxit PDF Editor-style)
+- Any toolbar/ribbon/rail button can be pinned: right-click → *"Add to Quick Access Toolbar"* / *"Remove…"*. QAT dropdown → *"Customize…"*: checkboxes for all commands, ↑/↓ reorder, Remove, **Reset to defaults** (defaults: Save, Undo, Redo, Print). Overflow collapses into a `»` dropdown.
+- **New file `src/renderer/qat.ts`:** `loadQat/saveQat/renderQat/togglePinned/isPinned/openCustomize`. Items `{ kind: 'command'|'tool'|'menu', id: string }` persisted as JSON in `localStorage['inkleaf.qat.v1']` (pattern: `inkleaf.shortcuts` in `shortcuts.ts`).
+- **Catalog from the live DOM:** scan `[data-command]` / `[data-tool]` / `[data-menu]` after ribbon render, dedupe by kind+id, clone icon + `title` from the source button. No hand-maintained list.
+- **`index.html`:** `<div id="qat" class="qat"></div>` in `#titlebar` after `#brand`, before `#tabs`. QAT buttons reuse the same `data-*` attributes → existing `app.ts` delegated handler works untouched. Don't modify `ribbon.ts` button definitions.
+- **`app.ts`:** `renderQat()` on startup + after pin/unpin; ONE delegated `contextmenu` listener (same pattern as the click handler) opening the existing `ui.ts` menu helper. Right-click on a QAT button = Remove + Customize.
+- **`styles.css`:** append `/* Quick Access Toolbar (fork) */` section at end of file.
+- *Reuse note:* a working implementation already exists in `ASDW22A/inkleaf111` PR #1, branch `feat/quick-access-toolbar`, commit `33c880c`. Cherry-pick it from the local ink111 clone if available (verify it still matches this spec), else implement fresh.
+- Smoke test in `tests/smoke.mjs`: seed `inkleaf.qat.v1`, assert QAT buttons render in titlebar.
 
-**UX (match Foxit):** a new *Edit Object* tool. On pages it selects **native PDF objects** (not your marks): text blocks, images, vector shapes, shading fills — with a filter dropdown: **All / Text / Images / Shapes / Shading** (multi-toggle chips in the Inspector + a ribbon group). Click to select (bounding box + handles like existing Annot selection), Tab/Shift+Tab cycles objects, Esc deselects. Right-side Inspector shows per-type properties and actions.
+**Acceptance:** pin/unpin via right-click works immediately and persists across restart; Customize dialog reorders/removes/resets; identical behavior in classic + Ribbon layouts; CI green incl. new smoke case.
 
-**Phasing — do E1 first, PR it, then E2/E3 as follow-ups. Do not attempt all at once.**
+## Phase 2 — Edit Object, Phase E1 only (branch `feat/edit-object`)
 
-### E1 — Enumerate + select + safe operations (shippable alone)
+Foxit-style tool that selects **native PDF objects** (not user marks): text blocks, images, vector shapes, shading fills. Filter chips (Inspector + ribbon group): **All / Text / Images / Shapes / Shading**. Click to select (bbox + handles), Tab/Shift+Tab cycles, Esc deselects.
 
-1. **New file `src/renderer/object-scan.ts`:** `scanPageObjects(page): PageObject[]` using `page.getOperatorList()` (pattern already in `pdf-structure.ts: pieces()`). Track the graphics-state stack (`save`/`restore`/`transform` ops) to maintain the CTM; convert pdf.js coordinates to page points by reusing the viewport-transform helpers in `viewer.ts`/`render.ts` — find them, don't invent new math.
-   - `PageObject = { kind: 'text'|'image'|'shape'|'shading', box: Box, opIndex: number, subtype?: string }`
-   - **Text:** group `showText` ops via existing `text-finder.ts` (`textRuns`, `runAt`) into line boxes.
-   - **Image:** `paintImageXObjectWithTransform` (transform arg gives the box directly) + `paintInlineImageXObject` (flag `inline: true`, select-only in E1).
-   - **Shape:** path-construction ops (`rectangle`, `moveTo`, `lineTo`, `curveTo`, `closePath`) terminated by a paint op (`fill`, `stroke`, `fillStroke`, `eoFill`…): bbox from path points × CTM.
-   - **Shading:** `shFill` op → bbox = current clipping path if any, else page box flagged `approx: true`.
-   - Top-level page content stream only. Objects inside Form XObjects/patterns are **listed as detected-but-unavailable** (greyed, tooltip "inside a group") — Foxit has the same limitation.
-2. **Plumbing (compiler will force each step):** add `'object'` to `Tool` in `types.ts` → `inspector.ts` TOOLS entry (*"Edit Object — click a text block, image, shape or shading to select it"*) → rail button in `index.html` (`data-tool="object"`, icon: pick an existing lucide name in `ui.ts`, e.g. `box-select`) → shortcut in `shortcuts.ts` (note: `O` is taken by Ellipse — pick an unused letter and verify against the registry) → pointer handling in `editor.ts` following the existing `Drag` union pattern (new drag kind `object-move` only in E2; E1 needs click-hit-test only) → selection overlay drawn in `render.ts` reusing existing selected-Annot handle styles.
-3. **E1 operations — reuse existing machinery, no content-stream surgery yet:**
-   - **Text →** hand off to the existing `edit-text` flow (`ReplaceAnnot` + redact-on-save). Zero new export code.
-   - **Delete (image/shape/shading) →** create a redact-style job so the object is *actually removed from the file* on save: mirror `exporter.ts` `redactionJobs()` — new `objectJobs()` producing Rust `RedactJob`s (box) consumed by the same core redact path. This is true deletion, not a white cover. (Foxit deletes the object; a whiteout ≠ delete.)
-   - **Replace image →** pdf-lib: re-embed replacement image and swap into the XObject at export, keeping the scanned box. New job type alongside `redactionJobs()` in `exporter.ts`; re-derive objects from pdf-lib's content-stream op order at export and match by `opIndex + kind`.
-   - **Properties panel (read-only in E1):** type, x/y/width/height, image dimensions/colourspace when known. Actions shown: Replace (images), Delete (all), Edit text (text).
-4. **Identity warning (critical):** `opIndex` is session-ephemeral. Convert every user action into an Annot/job **immediately**; never persist `opIndex` in the document; re-scan after save/reload. If enumeration order can differ between pdf.js and pdf-lib on some file, fail safe: skip the op and tell the user (toast), never corrupt the file.
+Do **E1 only** (enumerate + select + safe ops). Move/resize/recolor content-stream surgery (E2/E3) is a later, separate decision — not now.
 
-### E2 — Move / resize native images & shapes
+1. **New `src/renderer/object-scan.ts`:** `scanPageObjects(page): PageObject[]` via `page.getOperatorList()` (pattern in `pdf-structure.ts: pieces()`). Track CTM through save/restore/transform ops; convert to page points reusing viewport-transform helpers in `viewer.ts`/`render.ts` — find them, don't invent math.
+   - `PageObject = { kind: 'text'|'image'|'shape'|'shading', box, opIndex, subtype? }`
+   - Text: group via `text-finder.ts` (`textRuns`, `runAt`) into line boxes. Image: `paintImageXObjectWithTransform` (+ inline images flagged select-only). Shape: path ops terminated by a paint op → bbox from path points × CTM. Shading: `shFill` → clip-path bbox or page box flagged `approx`.
+   - Top-level content stream only; objects nested in Form XObjects/patterns show as detected-but-unavailable (greyed) — Foxit parity.
+2. **Plumbing (compiler forces each):** `'object'` in `Tool` (`types.ts`) → `inspector.ts` TOOLS entry → rail button `data-tool="object"` in `index.html` (existing lucide icon from `ui.ts`) → unused-letter shortcut in `shortcuts.ts` (`O` is taken by Ellipse — check the registry) → click hit-test in `editor.ts` (existing `Drag` union pattern) → selection overlay in `render.ts` reusing selected-Annot handle styles.
+3. **E1 operations — reuse existing machinery:**
+   - **Text →** existing `edit-text` flow (`ReplaceAnnot` + redact-on-save). Zero new export code.
+   - **Delete (image/shape/shading) →** a redact-style job so the object is *actually removed* on save: mirror `exporter.ts` `redactionJobs()` → new `objectJobs()` → same Rust core redact path. True deletion, not a white cover.
+   - **Replace image →** pdf-lib swap into the XObject at export, keeping the scanned box (new job type beside `redactionJobs()`; match by `opIndex + kind` re-derived from pdf-lib op order).
+   - **Inspector:** read-only properties (type, x/y/w/h, image dims/colourspace) + actions Replace (images), Delete (all), Edit text (text).
+4. **Identity warning:** `opIndex` is session-ephemeral. Convert every action to an Annot/job **immediately**; never persist `opIndex`; re-scan after save/reload. If pdf.js vs pdf-lib enumeration ever disagrees, fail safe with a toast — never corrupt the file.
 
-Rewrite the matching operators in the content stream via pdf-lib (`PDFContentStream.getOperators()` + `replaceOps`, already used in `exporter.ts` via `pushOperators`): images = adjust the `cm` before the paint op; shapes = transform path coordinates by the CTM-relative delta. Only enable when the object came from a top-level stream with a pure translate/scale delta (no rotation/skew) — grey out otherwise with a reason tooltip. Every E2 op needs a round-trip test before it ships.
+**Acceptance:** fixture PDF (text line + embedded image + filled rectangle + shading fill, built via `tests/fixtures-src/` + `tests/make_fixtures.py` pattern) → filters isolate each kind → correct bbox selection → text edits via existing flow → delete verifiably removes the XObject after save (check with qpdf/pypdf; other objects untouched) → replace image keeps placement → undo still works for Annot ops → CI green with new smoke cases.
 
-### E3 — Recolor & opacity (shapes/shading)
+## Later phase — public Windows releases (maintainer-gated, do not start unprompted)
 
-Rewrite the colour-setting ops (`setFillRGBColor` etc.) preceding the path, and shading-dict endpoint colours for `shFill`. Deferred until E1/E2 are proven — this is the easiest place to silently corrupt a file, so it goes last and behind per-object availability checks.
+Create **public** repo `ASDW22A/inkleaf2-releases` (installers/update feed can't be served from a private repo) → fine-grained `RELEASES_TOKEN` secret (Contents RW on that repo only) → in Phase 0's `release.yml`, add the in-job `jq` publish patch (`owner=ASDW22A`, `repo=inkleaf2-releases`) and switch back to `--publish always` on tags. Unsigned builds until/unless signing certs exist (upstream workflow already handles their absence).
 
-**Acceptance (E1):** fixture PDF containing a text line, an embedded image, a filled rectangle, and a shading fill → filter chips isolate each kind → click selects exactly that object with correct bbox → text edits via existing flow → delete removes the image from the saved file (verify with `qpdf`/`pypdf` that the XObject is gone, other objects byte-identical) → replace image keeps placement → undo (Ctrl+Z) still works for Annot-based ops → `typecheck` + `npm test` + new smoke cases pass. Add the fixture via `tests/fixtures-src/` + `tests/make_fixtures.py` pattern.
+## Upstream sync
 
----
+`git remote add upstream https://github.com/priyanshdas/inkleaf.git` → `git fetch upstream && git merge upstream/main` on a branch → PR → CI green → merge. Expected intentional divergences (keep them on conflict): deleted `flatpak.yml`/`pages.yml`, Windows-only `ci.yml`/`release.yml`, fork-only files (`qat.ts`, `object-scan.ts`, `PLAN.md`). Everything else should merge clean.
 
-## PR checklist (both)
+## PR checklist (every phase)
 
-- [ ] Branch `feat/…` off `main`; small, additive diffs in shared files; fork-only CSS section appended, not interleaved
-- [ ] New files have SPDX headers; no new dependencies; `core/` untouched
-- [ ] All strings in `strings.json`; icons only from the existing lucide set
-- [ ] `npm run typecheck` clean; `npm test` green; new smoke coverage for the feature
-- [ ] Manual QA on Windows: both layouts (Feature 1), save → reopen → resave round-trip (Feature 2)
-- [ ] PR description states: what upstream files were touched and why the diff is merge-safe
+- [ ] Correct `feat/<phase>` branch; never direct-to-`main`; no tags pushed
+- [ ] PC-LIGHT: nothing heavy ran locally; CI green via PR checks (link the run in the PR body)
+- [ ] No new dependencies; `core/` and `mobile/` source untouched; SPDX headers; i18n keys added
+- [ ] PR body: files changed + why each upstream-file diff is merge-safe, CI run link, deviations from this plan (if any)
+- [ ] Stop after opening the PR. **Do not merge it yourself.**
