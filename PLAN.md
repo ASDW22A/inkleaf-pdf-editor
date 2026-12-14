@@ -1,13 +1,19 @@
-# Inkleaf2 — Windows-only fork plan (GitHub does the heavy work)
+# Inkleaf4 — Windows-only fork plan (GitHub does the heavy work)
 
 > **For the AI agent (Freebuff/Claude/etc.): this file is your task spec. Follow it phase by phase, one PR per phase, in order.**
 
 ## Repo facts
 
-- **This repo:** `ASDW22A/inkleaf2` — **private, standalone copy** of the Inkleaf v3.4.1 codebase (Electron + TypeScript PDF editor, GPL-3.0, Node 22). App code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`, Rust core in `core/`.
+- **This repo:** `ASDW22A/inkleaf4` — **private copy of `ASDW22A/inkleaf2`**, taken on 2026-12-14 from `inkleaf2@c9957d9` with its git history. `inkleaf2` is itself a private, standalone copy of the Inkleaf v3.4.1 codebase (Electron + TypeScript PDF editor, GPL-3.0, Node 22). App code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`, Rust core in `core/`.
 - **Not a fork:** no fork network, no "Sync fork" button. Upstream sync is manual git (see last section).
 - **Product goal: Windows only.** No Android, macOS, Linux, or Flatpak builds — ever, unless the maintainer reverses this in writing.
 - **Execution goal: GitHub Actions does the heavy work.** The agent never runs installs/builds/tests on the maintainer's PC (see PC-LIGHT MODE below).
+
+### Phase status in this copy
+
+- **Phase 0, Phase 1 and Phase 2 are already implemented.** They landed in `inkleaf2` as PRs #1-#3 before this copy was taken: Windows-only `ci.yml` and `release.yml` (with `flatpak.yml` and `pages.yml` deleted), the Quick Access Toolbar in `src/renderer/qat.ts` wired into `#qat` with its smoke cases, and the Edit object tool in `src/renderer/object-scan.ts` with the `objects.pdf` fixtures.
+- **Not started:** *Later phase — public Windows releases*. It needs a public releases repo and a `RELEASES_TOKEN` secret, and it stays maintainer-gated.
+- The unmerged `feat/inline-image-delete` branch (PR #4 in `inkleaf2`) came across with the copy.
 
 ## PC-LIGHT MODE (applies to every phase — hard rule)
 
