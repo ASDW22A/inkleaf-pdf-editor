@@ -9,7 +9,7 @@ import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, S
 import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { measureText } from './fonts';
-import { h, icon, toast } from './ui';
+import { h, icon, pickImage, toast } from './ui';
 import { OBJECT_FILTERS } from './object-tool';
 import type { ObjectSelection } from './object-tool';
 
@@ -556,6 +556,12 @@ export class Inspector {
       list.append(this.actionButton('pencil', msg('Edit text'), () => editor.editSelectedText(), { hint: t('Dbl-click') }));
     }
     if (a.type === 'image') {
+      list.append(this.actionButton('image-up', msg('Replace picture…'), () => {
+        if (!editor.selection) return;
+        void pickImage().then((dataUrl) => {
+          if (dataUrl) void editor.replaceSelectedImage(dataUrl);
+        });
+      }));
       list.append(this.actionButton('rotate-cw', msg('Rotate 90°'), () => {
         if (!doc || !editor.selection) return;
         // turn clockwise on screen, keeping the image centred in place

@@ -476,8 +476,26 @@ export class Editor extends EventTarget {
     return true;
   }
 
-  nudge(dxPx: number, dyPx: number) {
+  /**
+   * Swaps the picture in the selected image mark for another one, leaving the
+   * box exactly where it was, so a replaced picture keeps its place on the page.
+   */
+  async replaceSelectedImage(dataUrl: string): Promise<boolean> {
     const doc = this.doc;
+    const at = this.selection;
+    if (!doc || !at) return false;
+    const annot = doc.annots(at.pageId).find((a) => a.id === at.id);
+    if (!annot || annot.type !== 'image') return false;
+    const asset = await doc.addAsset(dataUrl);
+    // a turned picture no longer says its own shape through the box, so keep the ratio
+    const ratio = annot.angle % 90 !== 0 ? asset.width / asset.height : undefined;
+    doc.updateAnnot(at.pageId, { ...annot, asset: asset.id, ratio });
+    doc.commit();
+    this.select(at);
+    return true;
+  }
+
+  nudge(dxPx: number, dyPx: number) {    const doc = this.doc;
     const a = this.selectedAnnot();
     const view = this.selection && this.viewer.views.get(this.selection.pageId);
     if (!doc || !a || a.type === 'other' || !view?.viewport) return;
