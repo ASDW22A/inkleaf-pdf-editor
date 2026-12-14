@@ -1,0 +1,64 @@
+# Cuts a release when the version changes.
+#
+# The app's version lives in package.json, and this fork follows upstream's
+# version: the weekly sync merges upstream's "Release X.Y.Z" commit, which
+# bumps package.json. As soon as that lands on main, this tags the commit
+# `vX.Y.Z` - the same tag name upstream uses - and starts the Windows
+# installer build in release.yml.
+#
+# It is idempotent: a version that already has a tag is left alone, so it is
+# safe on every push to main and can be run by hand from the Actions tab.
+name: Release tag
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  # needed to ask for the installer build: a tag pushed with the workflow's own
+  # token does not start another workflow by itself
+  actions: write
+
+# never two at once: the second would find the tag the first just made
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tag this version, if it has no tag yet
+        id: tag
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version package.json)
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          tag="v${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" > /dev/null 2>&1; then
+            echo "Tag ${tag} already exists: nothing to release."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "${tag}" -m "InkLeaf PDF ${version}"
+          git push origin "${tag}"
+          echo "Tagged ${tag}."
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Start the Windows installer build for it
+        if: steps.tag.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref "$TAG"
+          echo "Started the Release build for $TAG."
