@@ -1994,7 +1994,7 @@ async function textMarkTest() {
   await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
   await win.mouse.up();
   await win.waitForSelector('.copy-bar', { timeout: 3000 });
-  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 3);
+  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 4);
   await win.click('.copy-bar-mark[aria-label="Underline"]');
   let found = await marks();
   check('Underline marks the selected words', found.length === 1 && found[0].kind === 'underline' && found[0].lines.length === 1, JSON.stringify(found));
@@ -2006,6 +2006,19 @@ async function textMarkTest() {
   }, { l: line });
   check('the mark follows the words, not a box drawn by hand', Math.abs(found[0].lines[0].x - box.x0) < 3 && Math.abs(found[0].lines[0].x + found[0].lines[0].w - box.x1) < 3);
   check('and the selection is let go', (await win.evaluate(() => String(window.getSelection()))) === '');
+
+  // the same words can be marked squiggly: a wavy line under them
+  await win.mouse.move(line.left - 20, line.y);
+  await win.mouse.down();
+  await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForSelector('.copy-bar', { timeout: 3000 });
+  await win.click('.copy-bar-mark[aria-label="Squiggly"]');
+  const squiggle = (await marks()).find((m) => m.kind === 'squiggly');
+  check('Squiggly marks the selected words', !!squiggle && squiggle.lines.length === 1, JSON.stringify(squiggle));
+  await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, squiggle.id);
+  await win.keyboard.press('Delete');
+  check('and a squiggly mark can be deleted', (await marks()).length === 1);
 
   // the Highlight tool dragged across two lines highlights each line
   await win.click('#rail [data-tool="highlight"]');

@@ -68,6 +68,7 @@ export const MARK_NAMES: Record<MarkupKind, string> = {
   highlight: msg('Highlight'),
   underline: msg('Underline'),
   strike: msg('Strike out'),
+  squiggly: msg('Squiggly'),
 };
 
 const isMac = /Mac/.test(navigator.platform);

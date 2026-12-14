@@ -65,6 +65,7 @@ const MARKUP_KINDS: { label: string; value: MarkupKind; icon: string }[] = [
   { label: msg('Highlight'), value: 'highlight', icon: 'highlighter' },
   { label: msg('Underline'), value: 'underline', icon: 'underline' },
   { label: msg('Strike out'), value: 'strike', icon: 'strikethrough' },
+  { label: msg('Squiggly'), value: 'squiggly', icon: 'waves' },
 ];
 
 const FIELD_KINDS: { label: string; value: FieldKind }[] = [

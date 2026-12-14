@@ -65,8 +65,8 @@ export interface HighlightAnnot extends Base, Box {
   color: string;
 }
 
-/** How a text mark shows: a highlight over the words, a line under them, or a line through them. */
-export type MarkupKind = 'highlight' | 'underline' | 'strike';
+/** How a text mark shows: a highlight over the words, a line under them, a line through them, or a wavy line under them. */
+export type MarkupKind = 'highlight' | 'underline' | 'strike' | 'squiggly';
 
 /**
  * A mark on the PDF's own words, made by selecting them: it follows the

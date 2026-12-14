@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { measureText } from './fonts';
-import type { Annot, Box, ImageAnnot, InkAnnot, InkStroke, ReplaceAnnot, TextAnnot } from './types';
+import type { Annot, Box, ImageAnnot, InkAnnot, InkStroke, MarkupKind, ReplaceAnnot, TextAnnot } from './types';
 
 export type Point = [number, number];
 
@@ -213,6 +213,32 @@ export function markupStroke(line: Box, kind: 'underline' | 'strike', angle: num
     to: [mx + (rx * along) / 2, my + (ry * along) / 2],
     width: Math.max(0.6, across * 0.07),
   };
+}
+
+/**
+ * The path a text mark is drawn along, in user space: two points for an
+ * underline or a strike-out, a zigzag for a squiggly underline. Draw it as a
+ * polyline so the screen and the saved PDF use the same points.
+ */
+export function markupPath(line: Box, kind: MarkupKind, angle: number): { points: Point[]; width: number } {
+  const stroke = markupStroke(line, kind === 'squiggly' ? 'underline' : kind, angle);
+  if (kind !== 'squiggly') return { points: [stroke.from, stroke.to], width: stroke.width };
+  const [ax, ay] = stroke.from;
+  const [bx, by] = stroke.to;
+  const length = Math.hypot(bx - ax, by - ay);
+  if (length < 1) return { points: [stroke.from, stroke.to], width: stroke.width };
+  // the waves are as tall as the line is thick, and never finer than 2 points
+  const amplitude = Math.max(0.7, stroke.width * 1.4);
+  const steps = Math.max(4, Math.round(length / Math.max(2, amplitude * 1.6)));
+  const nx = -(by - ay) / length, ny = (bx - ax) / length;
+  const points: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    // the two ends sit on the line, so the mark starts and stops where the words do
+    const off = i === 0 || i === steps ? 0 : (i % 2 ? amplitude : -amplitude);
+    points.push([ax + (bx - ax) * t + nx * off, ay + (by - ay) * t + ny * off]);
+  }
+  return { points, width: Math.max(0.5, stroke.width * 0.85) };
 }
 
 // --- moving & resizing -------------------------------------------------------

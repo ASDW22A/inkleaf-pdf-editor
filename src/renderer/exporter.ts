@@ -44,7 +44,7 @@ import {
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
-import { annotBounds, frameToUser, imageLocalSize, inkStrokes, markupStroke, Point, pressedWidth, rotateVec, spotOnPage, tints } from './geometry';
+import { annotBounds, frameToUser, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, rotateVec, spotOnPage, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -510,8 +510,10 @@ class Writer {
             page.drawRectangle({ x: l.x, y: l.y, width: l.w, height: l.h, color: color(a.color), blendMode: BlendMode.Multiply });
             continue;
           }
-          const s = markupStroke(l, a.kind, a.angle);
-          page.drawLine({ start: { x: s.from[0], y: s.from[1] }, end: { x: s.to[0], y: s.to[1] }, thickness: s.width, color: color(a.color) });
+          const s = markupPath(l, a.kind, a.angle);
+          for (let i = 1; i < s.points.length; i++) {
+            page.drawLine({ start: { x: s.points[i - 1][0], y: s.points[i - 1][1] }, end: { x: s.points[i][0], y: s.points[i][1] }, thickness: s.width, color: color(a.color) });
+          }
         }
         break;
       case 'whiteout':
