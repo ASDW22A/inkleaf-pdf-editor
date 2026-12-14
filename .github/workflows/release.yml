@@ -79,6 +79,29 @@ jobs:
               --title "inkleaf v${version} -fork4" \
               --notes "Built from $GITHUB_SHA."
           fi
+
+          # what the tag points at now (a tag can be an annotated object, so
+          # unwrap it), and the commit this build was made from
+          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}")
+          tagged=$(printf '%s' "$ref" | jq -r '.object.sha')
+          if [ "$(printf '%s' "$ref" | jq -r '.object.type')" = "tag" ]; then
+            tagged=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tagged}" --jq '.object.sha')
+          fi
+
+          # publish only when the release and the binaries describe the same
+          # commit: overwriting a release with a build from another commit is
+          # how a release stops matching its own source
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::warning::${tag} points at ${tagged}, this build is ${GITHUB_SHA}: the installers stay run artifacts."
+            {
+              printf '**Not published to the release.**\n\n'
+              printf '`%s` points at `%s`, but this build is from `%s`.\n\n' "$tag" "$tagged" "$GITHUB_SHA"
+              printf 'The installers are attached to this run as artifacts only, and the release was left as it was. '
+              printf 'Cut a release for this commit (push to main bumps the version, or move the tag) and build again to publish it.\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           gh release upload "$tag" dist/Inkleaf-Setup.exe dist/Inkleaf-Portable.exe --clobber
           echo "Attached both installers to ${tag}."
           echo "https://github.com/${{ github.repository }}/releases/tag/${tag}" >> "$GITHUB_STEP_SUMMARY"
