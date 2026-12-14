@@ -2,7 +2,8 @@
 import type { EditorDoc } from './document';
 import { decorTexts } from './decor';
 import { AnnotationMode, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
-import { drawAnnot, drawAnnots, drawSelection, Transform } from './render';
+import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
+import type { ObjectSelection } from './object-tool';
 import { annotBounds, tints } from './geometry';
 import type { Annot, PageRef } from './types';
 
@@ -237,6 +238,8 @@ export interface ViewerHooks {
   hidden(): Set<string>;
   coverOnly(): Set<string>;
   selected(): string | null;
+  /** The native PDF object the Edit object tool picked, if it is on this page. */
+  objectSelection(): ObjectSelection | null;
   /** Lets forms.ts lay out its fields after a page renders. */
   afterRender(view: PageView): void;
 }
@@ -776,6 +779,8 @@ export class Viewer extends EventTarget {
       coverOnly: this.hooks.coverOnly(),
     });
     if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio);
+    const picked = live ? null : this.hooks.objectSelection();
+    if (picked && picked.pageId === view.ref.id) drawObjectSelection(marks, transform, picked.box, view.pixelRatio, picked.unavailable);
   }
 
   /**

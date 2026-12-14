@@ -86,6 +86,7 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   hidden: () => editor.hidden(),
   coverOnly: () => editor.coverOnly(),
   selected: () => editor.selectedId(),
+  objectSelection: () => editor.objectSelection,
   afterRender: (view) => {
     forms.layout(view);
     findBar.layout(view);
@@ -1527,6 +1528,16 @@ async function run(command: Command) {
     case 'remove-decor': return doc!.setDecor(NO_DECOR);
     case 'images-to-pdf': return tool(t('Couldn’t make a PDF from those pictures'), () => imagesToPdf(toolHost));
     case 'toggle-ribbon': return setLayout(!usingRibbon(), true);
+    case 'object-filter-all':
+    case 'object-filter-text':
+    case 'object-filter-image':
+    case 'object-filter-shape':
+    case 'object-filter-shading': {
+      const filter = command.slice('object-filter-'.length) as 'all' | 'text' | 'image' | 'shape' | 'shading';
+      if (editor.tool !== 'object') editor.setTool('object');
+      editor.setObjectFilter(filter);
+      return;
+    }
     case 'combine-files': {
       const files = await api.pickPdfs(t('Choose the PDFs to combine'));
       if (files.length) await combineFiles({ name: files.length > 1 ? t('Combined.pdf') : files[0].name, files: files.map((f) => ({ ...f, path: null })) });
@@ -2314,7 +2325,8 @@ function updateRibbon() {
     b.disabled = disabled;
     const on = command === `mode-${viewer.mode}` || (command === 'reading-rtl' && viewer.rtl) || command === `theme-${currentTheme}`
       || (command === 'toggle-sidebar' && !$('#app').classList.contains('sidebar-hidden'))
-      || (command === 'toggle-inspector' && !$('#app').classList.contains('inspector-hidden'));
+      || (command === 'toggle-inspector' && !$('#app').classList.contains('inspector-hidden'))
+      || (command.startsWith('object-filter-') && !!doc && editor.tool === 'object' && command === `object-filter-${editor.objectFilter}`);
     if (on) b.setAttribute('aria-pressed', 'true');
     else b.removeAttribute('aria-pressed');
   });
@@ -2577,6 +2589,8 @@ function chooseTool(tool: Tool) {
 }
 
 editor.addEventListener('toolchange', updateToolButtons);
+// the ribbon's object-filter chips follow the filter the inspector shows
+editor.addEventListener('objectfilter', updateRibbon);
 
 $('#rail').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');

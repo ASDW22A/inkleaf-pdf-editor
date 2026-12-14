@@ -10,6 +10,10 @@ import { lineWidth } from './fonts';
 import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
+import { scanPageObjects } from './object-scan';
+import type { PageObject } from './object-scan';
+import { objectAt, stepObject } from './object-tool';
+import type { ObjectFilter, ObjectSelection } from './object-tool';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
@@ -66,6 +70,10 @@ const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, se
 export class Editor extends EventTarget {
   tool: Tool = 'select';
   selection: Selection | null = null;
+  /** What the Edit object tool has picked, of the page's own PDF objects. */
+  objectSelection: ObjectSelection | null = null;
+  /** Which kinds of native object the Edit object tool can pick. */
+  objectFilter: ObjectFilter = 'all';
   styles: ToolStyles = loadStyles();
   placement: Placement | null = null;
   readonly text: TextEditor;
@@ -85,6 +93,8 @@ export class Editor extends EventTarget {
   private clipboard: { annot: Annot; pasteCount: number } | null = null;
   private hoverOutline: HTMLDivElement | null = null;
   private ghost: HTMLImageElement | null = null;
+  /** Scanned native objects for each page, cleared whenever a pick could change them. */
+  private objectCache = new Map<string, PageObject[]>();
 
   constructor(private viewer: Viewer, private getDoc: () => EditorDoc | null) {
     super();
@@ -185,6 +195,8 @@ export class Editor extends EventTarget {
     if (this.text.active) this.text.finish();
     if (tool !== 'image' && tool !== 'sign') this.cancelPlacement();
     if (tool !== 'select') this.select(null);
+    if (tool !== 'object' && this.objectSelection) this.setObjectSelection(null);
+    if (tool === 'object') this.objectCache.clear();
     this.tool = tool;
     this.viewer.container.dataset.tool = tool;
     this.viewer.setTextSelectable(tool === 'select' || tool === 'highlight');
@@ -248,6 +260,112 @@ export class Editor extends EventTarget {
     this.styles = structuredClone(DEFAULT_STYLES);
     saveStyles(this.styles);
     this.dispatchEvent(new CustomEvent('stylechange'));
+  }
+
+  // --- the page's own objects (Edit object, E1) -----------------------------------
+
+  /** The picked object, when it is on this page (the viewer draws its box). */
+  objectSelectionFor(pageId: string): ObjectSelection | null {
+    return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
+  }
+
+  /** Narrows what the Edit object tool can pick (All / Text / Images / Shapes / Shading). */
+  setObjectFilter(filter: ObjectFilter) {
+    if (this.objectFilter === filter) return;
+    this.objectFilter = filter;
+    this.setObjectSelection(null);
+    this.dispatchEvent(new CustomEvent('objectfilter'));
+  }
+
+  private setObjectSelection(selection: ObjectSelection | null) {
+    const before = this.objectSelection?.pageId;
+    this.objectSelection = selection;
+    const pages = [before, selection?.pageId].filter((p): p is string => !!p);
+    this.viewer.redraw([...new Set(pages)]);
+    this.dispatchEvent(new CustomEvent('selectionchange'));
+  }
+
+  private scanObjects(view: PageView): Promise<PageObject[]> {
+    const pageId = view.ref.id;
+    const cached = this.objectCache.get(pageId);
+    if (cached) return Promise.resolve(cached);
+    if (!view.pdfPage) return Promise.resolve([]);
+    return scanPageObjects(view.pdfPage).then((objects) => {
+      this.objectCache.set(pageId, objects);
+      return objects;
+    });
+  }
+
+  /** Picks the smallest object under the pointer, of the kinds the filter shows. */
+  private pickObject(view: PageView, ux: number, uy: number) {
+    this.scanObjects(view).then((objects) => {
+      if (this.tool !== 'object') return;
+      const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
+      this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable } : null);
+    });
+  }
+
+  /** Tab / Shift+Tab: the next object of the shown kinds on the picked page. */
+  private cycleObject(view: PageView, delta: 1 | -1) {
+    this.scanObjects(view).then((objects) => {
+      if (this.tool !== 'object') return;
+      const from = this.objectSelection?.pageId === view.ref.id ? this.objectSelection : null;
+      const next = stepObject(objects, this.objectFilter, from, delta);
+      this.setObjectSelection(next ? { pageId: view.ref.id, kind: next.kind, box: next.box, unavailable: !!next.unavailable } : null);
+    });
+  }
+
+  /**
+   * Deletes the picked native object for real: an invisible redaction box over
+   * it makes the save strip what is underneath out of the file (see
+   * exporter.ts redactionJobs). An ordinary annotation, so undo works.
+   */
+  deleteObject(): boolean {
+    const sel = this.objectSelection;
+    const doc = this.doc;
+    if (!sel || !doc) return false;
+    const box = sel.box;
+    doc.addAnnot(sel.pageId, {
+      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
+    });
+    doc.commit();
+    this.objectCache.delete(sel.pageId);
+    this.setObjectSelection(null);
+    return true;
+  }
+
+  /**
+   * Puts a new picture in the picked image's place: the old object is removed
+   * on save (the same redaction box) and the picture keeps the scanned box.
+   */
+  replaceObjectImage(assetId: string): boolean {
+    const sel = this.objectSelection;
+    const doc = this.doc;
+    const asset = doc?.assets.get(assetId);
+    const view = sel && this.viewer.views.get(sel.pageId);
+    if (!sel || !doc || !asset || !view) return false;
+    const box = sel.box;
+    const annot: ImageAnnot = {
+      id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h, angle: doc.displayRotation(view.ref), asset: asset.id,
+    };
+    doc.addAnnot(sel.pageId, annot);
+    doc.commit();
+    this.objectCache.delete(sel.pageId);
+    this.setObjectSelection(null);
+    this.setTool('select');
+    this.select({ pageId: sel.pageId, id: annot.id });
+    return true;
+  }
+
+  /** Edits the words of the picked text object through the usual Edit text flow. */
+  editObjectText(): boolean {
+    const sel = this.objectSelection;
+    const view = sel && this.viewer.views.get(sel.pageId);
+    if (!sel || !view || sel.kind !== 'text') return false;
+    const [ux, uy] = [sel.box.x + sel.box.w / 2, sel.box.y + sel.box.h / 2];
+    this.setObjectSelection(null);
+    this.startEditTextAt(view, ux, uy);
+    return true;
   }
 
   editSelectedText() {
@@ -665,27 +783,13 @@ export class Editor extends EventTarget {
           return;
         }
         this.select(null);
-        textRuns(view).then(async (runs) => {
-          const run = runAt(runs, ux, uy, this.tolerance());
-          if (!run || this.tool !== 'edit-text') return;
-          this.clearHover();
-          const annot = replacementFor(this.viewer, view, run);
-          // Keep the line's own font when it's embedded and safe to reuse.
-          // Usually it's already loaded from hovering; don't keep the click
-          // waiting long if it isn't.
-          const lookup = originalFamily(doc, view, run);
-          const family = await within(lookup, 700, null);
-          if (this.tool !== 'edit-text' || this.text.active) return;
-          if (family) annot.family = family.key;
-          doc.addAnnot(pageId, annot);
-          this.text.start(view, annot, { isNew: true, selectAll: true });
-          if (!family) {
-            // arrived late: switch over if the user is still in that box
-            lookup.then((late) => {
-              if (late && this.text.isEditing(annot.id)) this.text.restyle({ family: late.key });
-            });
-          }
-        });
+        this.startEditTextAt(view, ux, uy);
+        return;
+      }
+
+      case 'object': {
+        e.preventDefault();
+        this.pickObject(view, ux, uy);
         return;
       }
 
@@ -750,6 +854,37 @@ export class Editor extends EventTarget {
           capture();
         }
     }
+  }
+
+  /**
+   * Opens the line of the PDF's own text nearest a point, as a replacement, and
+   * starts typing in it. Shared by the Edit text tool and the Edit object tool.
+   */
+  private startEditTextAt(view: PageView, ux: number, uy: number) {
+    const doc = this.doc;
+    if (!doc) return;
+    const pageId = view.ref.id;
+    textRuns(view).then(async (runs) => {
+      const run = runAt(runs, ux, uy, this.tolerance());
+      if (!run || (this.tool !== 'edit-text' && this.tool !== 'object')) return;
+      this.clearHover();
+      const annot = replacementFor(this.viewer, view, run);
+      // Keep the line's own font when it's embedded and safe to reuse.
+      // Usually it's already loaded from hovering; don't keep the click
+      // waiting long if it isn't.
+      const lookup = originalFamily(doc, view, run);
+      const family = await within(lookup, 700, null);
+      if ((this.tool !== 'edit-text' && this.tool !== 'object') || this.text.active) return;
+      if (family) annot.family = family.key;
+      doc.addAnnot(pageId, annot);
+      this.text.start(view, annot, { isNew: true, selectAll: true });
+      if (!family) {
+        // arrived late: switch over if the user is still in that box
+        lookup.then((late) => {
+          if (late && this.text.isEditing(annot.id)) this.text.restyle({ family: late.key });
+        });
+      }
+    });
   }
 
   /** Starts a press on a text box: dragging moves it, a click edits it. */
@@ -1213,14 +1348,25 @@ export class Editor extends EventTarget {
 
     if (e.key === 'Escape') {
       if (this.placement) this.setTool('select');
+      else if (this.objectSelection) this.setObjectSelection(null);
       else if (this.selection) this.select(null);
       else if (this.tool !== 'select') this.setTool('select');
       return;
     }
 
-    if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection) {
+    if (e.key === 'Tab' && this.tool === 'object' && !mod) {
+      const pageId = this.objectSelection?.pageId ?? this.viewer.currentPageId ?? this.doc?.pages[0]?.id;
+      const view = pageId ? this.viewer.views.get(pageId) : null;
+      if (!view) return;
       e.preventDefault();
-      this.deleteSelected();
+      this.cycleObject(view, e.shiftKey ? -1 : 1);
+      return;
+    }
+
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (this.selection || this.objectSelection)) {
+      e.preventDefault();
+      if (this.objectSelection) this.deleteObject();
+      else this.deleteSelected();
       return;
     }
 

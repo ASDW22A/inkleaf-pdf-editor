@@ -13,7 +13,8 @@
 
 - Do **not** run `npm install`, `npm run typecheck`, or `npm test` on this PC. No local `node_modules` needed at all if you only edit files.
 - Loop per phase: edit code → commit on the phase branch → push → open PR to `main` → poll `gh pr checks <PR> --watch` → on failure read `gh run view <run-id> --log-failed`, fix, push again. Repeat until CI is green.
-- Never commit directly to `main`. Never push version tags. Never merge your own PR.
+- **Work `feat/<phase>` branch → PR → CI green → merge → delete branch, all with `gh`.** You open the PR and you merge it. Never push version tags. Never commit feature work straight to `main` (docs like this file may go direct).
+- **The maintainer has no GitHub experience.** Never tell him to open GitHub, click a button, create a PR, approve, merge, re-run a check or copy anything into a web form. Anything that needs doing in the repo, you do with `gh` (authed as `ASDW22A`) and then tell him it's done. He reads results, he does not operate GitHub.
 - Private-repo Actions minutes are metered (Free plan ≈ 2,000 min/mo). Ubuntu runners are cheapest; Windows runners cost double. Keep CI lean (Phase 0) and don't add scheduled workflows.
 
 ## Ground rules (all phases)
@@ -97,4 +98,4 @@ Create **public** repo `ASDW22A/inkleaf2-releases` (installers/update feed can't
 - [ ] PC-LIGHT: nothing heavy ran locally; CI green via PR checks (link the run in the PR body)
 - [ ] No new dependencies; `core/` and `mobile/` source untouched; SPDX headers; i18n keys added
 - [ ] PR body: files changed + why each upstream-file diff is merge-safe, CI run link, deviations from this plan (if any)
-- [ ] Stop after opening the PR. **Do not merge it yourself.**
+- [ ] Merge it yourself once every check is green (`gh pr merge <n> --merge --delete-branch`), then confirm `main` is green. Report the merged commit.

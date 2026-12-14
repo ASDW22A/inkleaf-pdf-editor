@@ -3452,11 +3452,36 @@ async function narrowPanelTest() {
   const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { ribbon: true });
   await waitForPages(win);
   await win.setViewportSize({ width: 1000, height: 800 });
+  // The panel slides in over 160ms (styles.css). Measuring the slide is what
+  // made this check flaky on a busy machine — a slow renderer leaves the
+  // transform partway across — and the animation isn't what's under test.
+  // Turn it off (the same thing the reduced-motion rule does) and assert the
+  // settled layout: open means the panel is over the page, closed means not.
+  await win.addStyleTag({ content: '#inspector{transition:none !important}' });
   await win.waitForTimeout(300);
+  // The panel is placed against the workspace's right edge, so anything wider
+  // than the window in #app widens the whole column and carries the panel off
+  // with it. Report the widths so the culprit is named when that happens.
+  const layout = await win.evaluate(() => {
+    const size = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.width)}`; };
+    const app = document.getElementById('app');
+    return {
+      win: innerWidth, doc: document.documentElement.scrollWidth,
+      app: size(app),
+      kids: [...app.children].map((el) => `${el.id || el.className}|${size(el)}|sw${el.scrollWidth}`),
+      titlebarPadEnd: getComputedStyle(document.getElementById('titlebar')).paddingRight,
+    };
+  });
+  console.log('  layout', JSON.stringify(layout));
   const panel = () => win.evaluate(() => {
     const r = document.getElementById('inspector').getBoundingClientRect();
-    return { over: document.getElementById('app').classList.contains('inspector-over'), onScreen: r.left < innerWidth - 50 && r.width > 200 };
+    return {
+      over: document.getElementById('app').classList.contains('inspector-over'),
+      onScreen: r.left < innerWidth - 50 && r.width > 200,
+      left: Math.round(r.left), width: Math.round(r.width), inner: innerWidth,
+    };
   });
+  const panelIn = async () => (await panel()).onScreen;
   check('the panel starts closed, leaving the page room', !(await panel()).onScreen);
 
   // draw a rectangle: the panel slides in with its colour, thickness and fill
@@ -3491,8 +3516,7 @@ async function narrowPanelTest() {
   });
   check('the panel has a button to open it', button);
   await win.evaluate(() => window.__inkleaf.run('toggle-inspector'));
-  await win.waitForTimeout(300);
-  check('the button opens it', (await panel()).onScreen);
+  check('the button opens it', await panelIn());
   await win.evaluate(() => window.__inkleaf.editor.select(null));
   check('opened from the button, it stays open', (await panel()).over);
 
@@ -5523,10 +5547,118 @@ async function quickAccessTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat) runs just that part
+// --- Edit object (Phase 2, E1) ------------------------------------------------
+
+async function objectToolTest() {
+  console.log('\nEdit object on objects.pdf');
+  const { app, win, errors } = await launch(path.join(fixtures, 'objects.pdf'));
+  await waitForPages(win);
+
+  // the tool's own letter
+  await win.keyboard.press('g');
+  check('G picks the Edit object tool', (await win.evaluate(() => window.__inkleaf.editor.tool)) === 'object');
+
+  // filter chips: All / Text / Images / Shapes / Shading, in the inspector
+  const chips = win.locator('#inspector .chips .chip');
+  check('the inspector shows five filter chips', (await chips.count()) === 5, `count ${await chips.count()}`);
+  await chips.nth(2).click();
+  check('Images narrows the filter', (await win.evaluate(() => window.__inkleaf.editor.objectFilter)) === 'image');
+
+  // a click inside the picture picks it, and its box is the picture's
+  let p = await at(win, 0, 400, 700);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  let picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
+  check('a click picks the image', picked.kind === 'image', JSON.stringify(picked));
+  check('the picked box is where the picture is',
+    Math.abs(picked.box.x - 310) < 3 && Math.abs(picked.box.w - 180) < 3, JSON.stringify(picked.box));
+
+  // the filter keeps other kinds out, and each kind is picked on its own
+  await chips.nth(1).click();
+  p = await at(win, 0, 100, 786);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForTimeout(200);
+  picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
+  check('Text picks the words, not the picture behind them', picked?.kind === 'text', JSON.stringify(picked));
+
+  await chips.nth(3).click();
+  p = await at(win, 0, 150, 680);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForTimeout(200);
+  picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
+  check('Shapes picks the filled rectangle', picked?.kind === 'shape', JSON.stringify(picked));
+
+  await chips.nth(4).click();
+  p = await at(win, 0, 200, 500);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForTimeout(200);
+  picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
+  check('Shading picks the shading fill', picked?.kind === 'shading', JSON.stringify(picked));
+
+  // Tab walks the objects of the shown kind, Esc lets go
+  await chips.nth(0).click();
+  await win.keyboard.press('Tab');
+  await win.waitForTimeout(200);
+  check('Tab picks an object when nothing is picked', !!(await win.evaluate(() => window.__inkleaf.editor.objectSelection)));
+  await win.keyboard.press('Escape');
+  check('Esc deselects the object', (await win.evaluate(() => window.__inkleaf.editor.objectSelection)) === null);
+
+  // Delete: an invisible redaction box over the object, undone like any mark
+  await chips.nth(2).click();
+  p = await at(win, 0, 400, 700);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  await win.keyboard.press('Delete');
+  const deleted = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    return doc.annots(doc.pages[0].id).filter((a) => a.type === 'redact' && a.objectDelete).length;
+  });
+  check('Delete adds one object-delete job for the picked object', deleted === 1, `count ${deleted}`);
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  const afterUndo = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    return doc.annots(doc.pages[0].id).length;
+  });
+  check('undo takes the deletion away', afterUndo === 0, `count ${afterUndo}`);
+
+  // the pick survives a save, and the page's other objects are left alone
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  await win.keyboard.press('Delete');
+  const savedFile = path.join(out, 'objects-deleted.pdf');
+  await save(win, savedFile);
+  check('the saved file keeps its page and its words',
+    pageCount(savedFile) === 1 && text(savedFile).includes('Native objects to pick'), text(savedFile).slice(0, 200));
+
+  // Replace keeps the scanned box: the picture lands where the old one was
+  await chips.nth(2).click();
+  p = await at(win, 0, 400, 700);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  const before = await win.evaluate(() => window.__inkleaf.editor.objectSelection.box);
+  const swapped = await win.evaluate(async () => {
+    const { editor, getDoc } = window.__inkleaf;
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const asset = await getDoc().addAsset(png);
+    return editor.replaceObjectImage(asset.id);
+  });
+  const placed = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const imgs = doc.annots(doc.pages[0].id).filter((a) => a.type === 'image');
+    return imgs.length ? imgs[imgs.length - 1] : null;
+  });
+  check('Replace puts the new picture in the old box',
+    swapped && placed && Math.abs(placed.x - before.x) < 0.5 && Math.abs(placed.w - before.w) < 0.5,
+    JSON.stringify({ before, placed }));
+
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }
