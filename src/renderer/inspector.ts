@@ -33,6 +33,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across words to highlight them line by line, or drag a box anywhere else. To underline or strike out words, select them with the Select tool.') },
   rect: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
   cloud: { title: msg('Cloud'), icon: 'cloud', hint: msg('Drag around an area to put a cloud outline round it.') },
+  polygon: { title: msg('Polygon'), icon: 'pentagon', hint: msg('Click to place each corner, then click the first corner again or press Enter to close it. Escape cancels.') },
   ellipse: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
   line: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
   arrow: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
@@ -48,7 +49,8 @@ const TOOLS: Record<Tool, ToolInfo> = {
 };
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {
-  ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'), cloud: msg('Cloud'),
+  ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'),
+  cloud: msg('Cloud'), poly: msg('Polygon'),
   highlight: msg('Highlight'), markup: msg('Text mark'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
   replace: msg('Edited text'), image: msg('Image'), note: msg('Comment'), stamp: msg('Stamp'), field: msg('Form field'),
   other: msg('Mark from another app'),
@@ -80,6 +82,7 @@ const SHAPES: { tool: Tool; label: string; icon: string }[] = [
   { tool: 'line', label: msg('Line'), icon: 'minus' },
   { tool: 'arrow', label: msg('Arrow'), icon: 'move-up-right' },
   { tool: 'cloud', label: msg('Cloud'), icon: 'cloud' },
+  { tool: 'polygon', label: msg('Polygon'), icon: 'pentagon' },
 ];
 
 const WIDTHS = [0.5, 1, 2, 4, 8];
@@ -97,7 +100,8 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'ellipse': return 'shape';
     case 'cloud': return 'shape';
     case 'line':
-    case 'arrow': return 'line';
+    case 'arrow':
+    case 'polygon': return 'line';
     case 'text':
     case 'edit-text': return 'text';
     case 'whiteout': return 'whiteout';
@@ -638,6 +642,7 @@ function toolFor(type: Annot['type']): Tool {
     case 'arrow': return 'arrow';
     case 'ellipse': return 'ellipse';
     case 'cloud': return 'cloud';
+    case 'poly': return 'polygon';
     case 'note': return 'note';
     case 'stamp': return 'stamp';
     case 'field': return 'field';

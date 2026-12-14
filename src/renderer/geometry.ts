@@ -138,6 +138,8 @@ export function annotBounds(a: Annot): Box {
       const pad = a.type === 'arrow' ? Math.max(a.width * 3, 8) : a.width / 2;
       return unionBox([[a.x1, a.y1], [a.x2, a.y2]], pad);
     }
+    case 'poly':
+      return unionBox(a.points, a.width / 2);
     case 'text':
     case 'replace':
       return textBounds(a);
@@ -162,6 +164,18 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
     case 'line':
     case 'arrow':
       return distToSegment(x, y, a.x1, a.y1, a.x2, a.y2) <= a.width / 2 + tol;
+    case 'poly': {
+      const edge = a.width / 2 + tol;
+      for (let i = 1; i < a.points.length; i++) {
+        const [x0, y0] = a.points[i - 1], [x1, y1] = a.points[i];
+        if (distToSegment(x, y, x0, y0, x1, y1) <= edge) return true;
+      }
+      if (a.closed && a.points.length > 2) {
+        const [x0, y0] = a.points[a.points.length - 1], [x1, y1] = a.points[0];
+        return distToSegment(x, y, x0, y0, x1, y1) <= edge;
+      }
+      return false;
+    }
     case 'rect': {
       if (a.fill) return boxContains(a, x, y, tol);
       const edge = a.width / 2 + tol;
@@ -287,6 +301,8 @@ export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
     case 'line':
     case 'arrow':
       return { ...a, x1: a.x1 + dx, y1: a.y1 + dy, x2: a.x2 + dx, y2: a.y2 + dy };
+    case 'poly':
+      return { ...a, points: a.points.map(([x, y]): [number, number] => [x + dx, y + dy]) };
     case 'markup':
       return { ...a, x: a.x + dx, y: a.y + dy, lines: a.lines.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })) };
     // a replacement's cover stays where the original text was; only the new

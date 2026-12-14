@@ -2019,6 +2019,15 @@ async function textMarkTest() {
   await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, squiggle.id);
   await win.keyboard.press('Delete');
   check('and a squiggly mark can be deleted', (await marks()).length === 1);
+  // the Polygon tool places corners, then closes on the first one
+  await win.evaluate(() => window.__inkleaf.editor.setTool('polygon'));
+  const polyPage = await win.locator('.page').first().boundingBox();
+  for (const [dx, dy] of [[40, 40], [200, 50], [120, 150]]) await win.mouse.click(polyPage.x + dx, polyPage.y + dy);
+  await win.mouse.click(polyPage.x + 40, polyPage.y + 40);
+  const polys = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'poly').map((a) => ({ n: a.points.length, closed: a.closed })); });
+  check('the Polygon tool places corners and closes on the first', polys.length === 1 && polys[0].n === 3 && polys[0].closed === true, JSON.stringify(polys));
+  await win.keyboard.press('Delete');
+  check('and the polygon can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'poly').length; })) === 0);
 
   // the Highlight tool dragged across two lines highlights each line
   await win.click('#rail [data-tool="highlight"]');

@@ -392,6 +392,18 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       }
       break;
     }
+    case 'poly': {
+      if (!a.points.length) break;
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = a.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      a.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      if (a.closed) ctx.closePath();
+      ctx.stroke();
+      break;
+    }
   }
   ctx.restore();
 }

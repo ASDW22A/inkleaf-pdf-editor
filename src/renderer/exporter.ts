@@ -509,6 +509,15 @@ class Writer {
         }
         break;
       }
+      case 'poly': {
+        const pts = a.points;
+        const last = a.closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < last; i++) {
+          const from = pts[i], to = pts[(i + 1) % pts.length];
+          page.drawLine({ start: { x: from[0], y: from[1] }, end: { x: to[0], y: to[1] }, thickness: a.width, color: color(a.color) });
+        }
+        break;
+      }
       case 'highlight':
         page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color), blendMode: BlendMode.Multiply });
         break;
