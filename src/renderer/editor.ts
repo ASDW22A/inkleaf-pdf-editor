@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
-import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
+import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, unionBox, withStrokes } from './geometry';
 import { turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
-import { originalFamily, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
-import { lineWidth } from './fonts';
+import { breakLines, lineText, originalFamily, paragraphOf, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
+import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
@@ -104,6 +104,7 @@ export class Editor extends EventTarget {
     // After Esc the box stays selected, so it can be dragged or restyled
     // straight away without hunting for it again.
     this.text.onFinished = ({ pageId, id, kept, byKey }) => {
+      if (kept) void this.reflowAfterEdit(pageId, id);
       if (kept && byKey) this.select({ pageId, id });
       this.dispatchEvent(new CustomEvent('selectionchange'));
     };
@@ -119,6 +120,69 @@ export class Editor extends EventTarget {
       return this.markSelectedText('highlight');
     });
     onShadeSelection(() => this.shadeSelectedText());
+  }
+
+  /**
+   * After a line of the page's own words is edited: when the new words no
+   * longer fit the line, the paragraph is broken again and its lines are laid
+   * out where the old ones were. A line the paragraph no longer needs is
+   * covered, so its old words come out of the file with the rest.
+   *
+   * The paragraph may grow only into space that is empty on the page. Words
+   * below it belong to the file, and moving them is a different job, so a
+   * paragraph that needs more room than there is stays a single-line edit.
+   */
+  private async reflowAfterEdit(pageId: string, annotId: string) {
+    const doc = this.doc;
+    const view = this.viewer.views.get(pageId);
+    const annot = doc?.annots(pageId).find((a) => a.id === annotId);
+    if (!doc || !view?.viewport || !annot || annot.type !== 'replace') return;
+    if (!annot.text.trim() || annot.text === annot.original) return;
+    const runs = await textRuns(view).catch(() => []);
+    const [bx, by] = rotateVec(0, annot.size * BASELINE, annot.angle);
+    const run = runAt(runs, annot.x + bx + 1, annot.y + by, this.tolerance());
+    if (!run) return;
+    const paragraph = paragraphOf(runs, run);
+    const at = paragraph.findIndex((line) => line.includes(run));
+    if (at < 0) return;
+
+    const style = { ...annot, text: '' };
+    // it still fits the line it was on: nothing to reflow
+    const wasOn = unionBox(paragraph[at].map((r) => runBox(r)));
+    if (measureText({ ...style, text: annot.text }).width <= wasOn.w) return;
+    // the paragraph's own width: the widest line it already has
+    const width = Math.max(...paragraph.map((line) => unionBox(line.map((r) => runBox(r))).w));
+    if (!(width > 0)) return;
+    // the edited line's words give way to the new ones; the rest stay as they are
+    const words = paragraph.map((line, i) => (i === at ? annot.text.trim() : lineText(line))).filter((t) => t);
+    const lines = breakLines(words.join(' '), style, width);
+    if (!lines.length || (lines.length === paragraph.length && lines.every((t, i) => t === lineText(paragraph[i])))) return;
+
+    // room for the lines the paragraph didn't have
+    const leading = annot.size * LINE_HEIGHT;
+    const lastBaseline = Math.min(...paragraph.map((line) => line[0].y));
+    const extra = Math.max(0, lines.length - paragraph.length);
+    if (extra) {
+      const below = runs.filter((r) => Math.abs(r.angle - run.angle) < 1 && r.y < lastBaseline - annot.size * 0.5)
+        .map((r) => runBox(r));
+      const top = below.length ? Math.max(...below.map((b) => b.y + b.h)) : 0;
+      if (lastBaseline - extra * leading - annot.size * 0.24 < top + 1) return;
+    }
+
+    doc.removeAnnot(pageId, annot.id);
+    for (let i = 0; i < lines.length; i++) {
+      const line = paragraph[i];
+      const first = line?.[0];
+      const x = first ? first.x : paragraph[0][0].x;
+      const y = first ? first.y : lastBaseline - (i - paragraph.length + 1) * leading;
+      const angle = first ? first.angle : annot.angle;
+      const [dx, dy] = rotateVec(0, annot.size * BASELINE, angle);
+      const cover = line ? unionBox(line.map((r) => runBox(r))) : { x, y: y - annot.size * 0.24, w: width, h: annot.size * 1.14 };
+      const text = lines[i] ?? '';
+      doc.addAnnot(pageId, { ...annot, id: newId('r'), x: x + dx, y: y + dy, angle, text, cover: { ...cover, color: annot.cover.color } });
+    }
+    doc.commit();
+    clearPageText();
   }
 
   /**

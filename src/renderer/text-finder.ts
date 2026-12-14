@@ -2,9 +2,9 @@
 import { core } from './core';
 import { documentFont, Family } from './custom-fonts';
 import type { EditorDoc } from './document';
-import { BASELINE } from './fonts';
+import { BASELINE, measureText } from './fonts';
 import { newId, rotateVec, unionBox } from './geometry';
-import type { Box, FontFamily, ReplaceAnnot } from './types';
+import type { Box, FontFamily, ReplaceAnnot, TextStyle } from './types';
 import type { PDFPageProxy } from './pdf';
 import type { PageView, Viewer } from './viewer';
 
@@ -192,6 +192,85 @@ export function replacementFor(viewer: Viewer, view: PageView, run: TextRun): Re
     color: ink,
     cover: { ...cover, color: background },
   };
+}
+
+/**
+ * The paragraph a line belongs to: its own line, and the lines above and
+ * below that line up with it in the same column, stopping at a blank gap, a
+ * change of size, or a line that doesn't overlap it. Lines come back top to
+ * bottom, each with its runs left to right.
+ *
+ * Worked in the clicked run's own frame, so a turned page groups the same way
+ * an upright one does.
+ */
+export function paragraphOf(runs: readonly TextRun[], run: TextRun): TextRun[][] {
+  const frame = (r: TextRun) => {
+    const [x0, y] = rotateVec(r.x - run.x, r.y - run.y, -run.angle);
+    const [x1] = rotateVec(r.x + r.width - run.x, r.y - run.y, -run.angle);
+    return { x0: Math.min(x0, x1), x1: Math.max(x0, x1), y, r };
+  };
+  const parts = runs
+    .filter((r) => Math.abs(r.angle - run.angle) < 1 && Math.abs(r.size - run.size) < 0.6)
+    .map(frame);
+  if (!parts.length) return [[run]];
+
+  // one entry per line, top to bottom
+  const lines: { y: number; parts: typeof parts }[] = [];
+  for (const p of [...parts].sort((a, b) => b.y - a.y)) {
+    const line = lines.find((l) => Math.abs(l.y - p.y) < p.r.size * 0.5);
+    if (line) line.parts.push(p);
+    else lines.push({ y: p.y, parts: [p] });
+  }
+  const at = lines.findIndex((l) => l.parts.some((p) => p.r === run));
+  if (at < 0) return [[run]];
+
+  const column = { left: Math.min(...lines[at].parts.map((p) => p.x0)), right: Math.max(...lines[at].parts.map((p) => p.x1)) };
+  const joins = (line: { y: number; parts: typeof parts }, previous: number) => {
+    const size = line.parts[0].r.size;
+    if (Math.abs(previous - line.y) > size * 1.8) return false;
+    return line.parts.some((p) => p.x0 < column.right && p.x1 > column.left);
+  };
+  let first = at;
+  let last = at;
+  while (first > 0 && joins(lines[first - 1], lines[first].y)) first--;
+  while (last < lines.length - 1 && joins(lines[last + 1], lines[last].y)) last++;
+
+  return lines.slice(first, last + 1).map((l) => l.parts.sort((a, b) => a.x0 - b.x0).map((p) => p.r));
+}
+
+/** The words of one line, in reading order. */
+export function lineText(line: readonly TextRun[]): string {
+  let out = '';
+  for (const r of line) {
+    const next = r.str;
+    if (out && next && !/\s$/.test(out) && !/^\s/.test(next)) out += ' ';
+    out += next;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Breaks a paragraph's words into lines no wider than `width`, measuring them
+ * the way they will be drawn. Returns the text of each line; a word longer
+ * than the line is left on a line of its own rather than cut.
+ */
+export function breakLines(text: string, style: TextStyle & { text: string }, width: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const fits = (candidate: string) => measureText({ ...style, text: candidate }).width <= width;
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (!line || fits(candidate)) {
+      line = candidate;
+      continue;
+    }
+    lines.push(line);
+    line = word;
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
 const familyLookups = new WeakMap<TextRun, Promise<Family | null>>();
