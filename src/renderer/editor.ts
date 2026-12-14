@@ -146,8 +146,12 @@ export class Editor extends EventTarget {
     if (!doc || !view?.viewport || !annot || annot.type !== 'replace') return;
     if (!annot.text.trim() || annot.text === annot.original) return;
     const runs = await textRuns(view).catch(() => []);
-    const [bx, by] = rotateVec(0, annot.size * BASELINE, annot.angle);
-    const run = runAt(runs, annot.x + bx + 1, annot.y + by, this.tolerance());
+    // the run this box was made from: its cover is that run's own box
+    const cover = annot.cover;
+    const run = runs.find((r) => {
+      const b = runBox(r);
+      return Math.abs(b.x - cover.x) < 1.5 && Math.abs(b.y - cover.y) < 1.5 && Math.abs(b.w - cover.w) < 3 && Math.abs(b.h - cover.h) < 3;
+    });
     if (!run) return;
     const paragraph = paragraphOf(runs, run);
     const at = paragraph.findIndex((line) => line.includes(run));
