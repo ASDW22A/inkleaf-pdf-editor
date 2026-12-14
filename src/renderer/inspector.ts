@@ -333,6 +333,7 @@ export class Inspector {
             v.size as number, (size) => this.apply('eraser', { size }))) : null,
         ].filter((x): x is HTMLElement => !!x);
       }
+      case 'shade':
       case 'whiteout': {
         // White-out lays a solid box; Shading lays a see-through one. Both are
         // the same annotation, so the panel follows whichever tool is in hand.
