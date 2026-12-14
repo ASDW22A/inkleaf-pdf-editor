@@ -3565,6 +3565,25 @@ async function imageAngleTest() {
     editor.select({ pageId, id: 'pic' });
   });
   await win.waitForTimeout(300);
+  // the picture can be swapped for another, keeping its box where it is
+  const swapped = await win.evaluate(async () => {
+    const { getDoc, editor } = window.__inkleaf;
+    const doc = getDoc();
+    const pageId = doc.pages[0].id;
+    const before = doc.annots(pageId).find((a) => a.id === 'pic');
+    const c = document.createElement('canvas');
+    c.width = 60; c.height = 90;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0a0'; g.fillRect(0, 0, 60, 90);
+    const ok = await editor.replaceSelectedImage(c.toDataURL('image/png'));
+    const after = doc.annots(pageId).find((a) => a.id === 'pic');
+    return {
+      ok, changed: before.asset !== after.asset,
+      box: [after.x, after.y, after.w, after.h], was: [before.x, before.y, before.w, before.h],
+    };
+  });
+  check('a placed picture can be swapped for another', swapped.ok && swapped.changed, JSON.stringify(swapped));
+  check('and it keeps its place on the page', JSON.stringify(swapped.box) === JSON.stringify(swapped.was), JSON.stringify(swapped));
   const box = win.locator('#inspector input[type="number"][title="Angle in degrees, clockwise"]');
   check('a selected picture has an angle box', await box.count() === 1);
   await box.fill('12');
