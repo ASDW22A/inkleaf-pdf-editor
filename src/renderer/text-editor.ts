@@ -45,7 +45,7 @@ export class TextEditor {
 
   private current(): Editable | null {
     const a = this.getDoc()?.annots(this.pageId).find((x) => x.id === this.annotId);
-    return a && (a.type === 'text' || a.type === 'replace') ? a : null;
+    return a && (a.type === 'text' || a.type === 'replace' || a.type === 'callout') ? a : null;
   }
 
   start(view: PageView, annot: Editable, options: { isNew?: boolean; selectAll?: boolean; onDone?: () => void } = {}) {

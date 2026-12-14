@@ -110,7 +110,7 @@ export class Editor extends EventTarget {
     this.text.onStarted = () => this.dispatchEvent(new CustomEvent('selectionchange'));
     this.text.onStyleKey = (name) => {
       const a = this.activeAnnot()?.annot;
-      if (a && (a.type === 'text' || a.type === 'replace')) this.applyStyle('text', { [name]: !a[name] });
+      if (a && (a.type === 'text' || a.type === 'replace' || a.type === 'callout')) this.applyStyle('text', { [name]: !a[name] });
     };
     this.attach();
     onTextMarks((kind) => this.markSelectedText(kind), () => {
