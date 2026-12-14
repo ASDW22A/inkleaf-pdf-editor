@@ -240,7 +240,8 @@ const NOTO_PACKAGES = [
 ];
 
 /** Languages OCR can read without downloading anything. Each adds 1–3 MB to the app. */
-const OCR_LANGUAGES = ['eng', 'hin', 'ben', 'ita'];
+// models that ship: everything else is downloaded when it's first picked
+const OCR_LANGUAGES = ['eng'];
 
 // --- TypeScript ------------------------------------------------------------
 
