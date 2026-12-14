@@ -111,6 +111,7 @@ const TABS: Tab[] = [
         small: [
           { label: msg('Comment'), icon: 'message-square', tool: 'note', key: 'N' },
           { label: msg('Stamp'), icon: 'stamp', tool: 'stamp', key: 'K' },
+          { label: msg('Callout'), icon: 'message-square', tool: 'callout', key: 'U' },
           { label: msg('Form fields'), icon: 'text-cursor', command: 'form-builder' },
         ],
       },

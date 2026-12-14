@@ -29,6 +29,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   'edit-text': { title: msg('Edit text'), icon: 'text-cursor-input', hint: msg('Click a line of text in the PDF to change it. The old words are removed from the file when you save.') },
   object: { title: msg('Edit object'), icon: 'layers', hint: msg('Select a native PDF object — text, an image, a shape or a shading.') },
   text: { title: msg('Add text'), icon: 'type', hint: msg('Click anywhere on a page to start typing.') },
+  callout: { title: msg('Callout'), icon: 'message-square', hint: msg('Click the spot the callout is about, then type. The pointer runs from the box to that spot.') },
   pen: { title: msg('Draw'), icon: 'pen-line', hint: msg('Draw freehand on the page.') },
   highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across words to highlight them line by line, or drag a box anywhere else. To underline or strike out words, select them with the Select tool.') },
   rect: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
@@ -50,7 +51,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {
   ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'),
-  cloud: msg('Cloud'), poly: msg('Polygon'),
+  cloud: msg('Cloud'), poly: msg('Polygon'), callout: msg('Callout'),
   highlight: msg('Highlight'), markup: msg('Text mark'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
   replace: msg('Edited text'), image: msg('Image'), note: msg('Comment'), stamp: msg('Stamp'), field: msg('Form field'),
   other: msg('Mark from another app'),
@@ -103,7 +104,8 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'arrow':
     case 'polygon': return 'line';
     case 'text':
-    case 'edit-text': return 'text';
+    case 'edit-text':
+    case 'callout': return 'text';
     case 'whiteout': return 'whiteout';
     case 'redact': return 'redact';
     case 'note': return 'note';
@@ -561,7 +563,7 @@ export class Inspector {
     const editor = this.editor;
     const doc = this.getDoc();
     const list = h('div', { class: 'insp-actions' });
-    if (a.type === 'text' || a.type === 'replace') {
+    if (a.type === 'text' || a.type === 'replace' || a.type === 'callout') {
       list.append(this.actionButton('pencil', msg('Edit text'), () => editor.editSelectedText(), { hint: t('Dbl-click') }));
     }
     if (a.type === 'image') {
@@ -633,6 +635,7 @@ function toolFor(type: Annot['type']): Tool {
     case 'ink': return 'pen';
     case 'replace': return 'edit-text';
     case 'text': return 'text';
+    case 'callout': return 'callout';
     case 'highlight':
     case 'markup': return 'highlight';
     case 'whiteout': return 'whiteout';

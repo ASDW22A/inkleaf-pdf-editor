@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
-import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, tints, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -356,6 +356,22 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       ctx.fillRect(a.x, a.y, a.w, a.h);
       ctx.restore();
       break;
+    case 'callout': {
+      // the pointer first, then the words on top of it
+      const b = textBounds(a);
+      const [ex, ey] = nearestCorner(b, a.tip);
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(a.tip[0], a.tip[1]);
+      ctx.stroke();
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.angle * RAD);
+      ctx.scale(1, -1);
+      drawTextBlock(ctx, a);
+      break;
+    }
     case 'text':
     case 'replace':
       if (a.type === 'replace') {

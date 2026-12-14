@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { measureText } from './fonts';
-import type { Annot, Box, ImageAnnot, InkAnnot, InkStroke, MarkupKind, ReplaceAnnot, TextAnnot } from './types';
+import type { Annot, Box, CalloutAnnot, ImageAnnot, InkAnnot, InkStroke, MarkupKind, ReplaceAnnot, TextAnnot } from './types';
 
 export type Point = [number, number];
 
@@ -46,13 +46,13 @@ export function userToFrame(f: Frame, ux: number, uy: number): Point {
 }
 
 /** The text block in its own frame, including any background padding. */
-function textFrameBox(a: TextAnnot | ReplaceAnnot) {
+function textFrameBox(a: TextAnnot | ReplaceAnnot | CalloutAnnot) {
   const { width, height } = measureText(a);
   const pad = a.background ? a.size * 0.18 : 0;
   return { x0: -pad, y0: -pad, x1: width + pad, y1: height + pad };
 }
 
-export function textBounds(a: TextAnnot | ReplaceAnnot): Box {
+export function textBounds(a: TextAnnot | ReplaceAnnot | CalloutAnnot): Box {
   const b = textFrameBox(a);
   return unionBox([
     frameToUser(a, b.x0, b.y0),
@@ -142,6 +142,7 @@ export function annotBounds(a: Annot): Box {
       return unionBox(a.points, a.width / 2);
     case 'text':
     case 'replace':
+    case 'callout':
       return textBounds(a);
     default:
       return { x: a.x, y: a.y, w: a.w, h: a.h };
@@ -193,7 +194,8 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
       return Math.abs(r - 1) * Math.min(rx, ry) <= a.width / 2 + tol;
     }
     case 'text':
-    case 'replace': {
+    case 'replace':
+    case 'callout': {
       const b = textFrameBox(a);
       const [lx, ly] = userToFrame(a, x, y);
       return lx >= b.x0 - tol && lx <= b.x1 + tol && ly >= b.y0 - tol && ly <= b.y1 + tol;
@@ -290,6 +292,20 @@ export function cloudPath(b: Box, bump = 14): Point[] {
   edge(b.x + b.w, b.y, b.x, b.y, 0, -1);
   edge(b.x, b.y, b.x, b.y + b.h, -1, 0);
   return points;
+}
+
+/** The corner of a box nearest a point: where a callout's pointer starts. */
+export function nearestCorner(b: Box, p: Point): Point {
+  const xs = [b.x, b.x + b.w], ys = [b.y, b.y + b.h];
+  let best: Point = [xs[0], ys[0]];
+  let bestD = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const d = Math.hypot(x - p[0], y - p[1]);
+      if (d < bestD) { bestD = d; best = [x, y]; }
+    }
+  }
+  return best;
 }
 
 // --- moving & resizing -------------------------------------------------------
