@@ -2027,8 +2027,8 @@ async function textMarkTest() {
   await win.mouse.up();
   await win.waitForSelector('.copy-bar', { timeout: 3000 });
   await win.click('.copy-bar-mark[aria-label="Shade"]');
-  const shades = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').map((a) => ({ id: a.id, w: Math.round(a.w), h: Math.round(a.h), o: a.opacity ?? 1 })); });
-  check('Shade puts a see-through box over the selected words', shades.length === 1 && shades[0].o < 1 && shades[0].w > 10 && shades[0].h > 4, JSON.stringify(shades));
+  const shadeBoxes = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').map((a) => ({ id: a.id, w: Math.round(a.w), h: Math.round(a.h), o: a.opacity ?? 1 })); });
+  check('Shade puts a see-through box over the selected words', shadeBoxes.length === 1 && shadeBoxes[0].o < 1 && shadeBoxes[0].w > 10 && shadeBoxes[0].h > 4, JSON.stringify(shadeBoxes));
   await win.keyboard.press('Delete');
   check('and the shading can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').length; })) === 0);
   // the Polygon tool places corners, then closes on the first one
