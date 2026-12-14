@@ -1,11 +1,10 @@
 # Builds the Windows installers and keeps them as downloadable workflow
 # artifacts. Nothing is published yet (no releases repo, no secrets).
 #
-# This fork ships for Windows only. Runs on version tags and on demand from
-# the Actions tab (Actions › Release › Run workflow), so a build can be tested
-# without pushing a tag:
-#
-#   git tag v3.0.0 && git push origin v3.0.0
+# This fork ships for Windows only, and the installers are built when the
+# maintainer asks for one: Actions › Release › Run workflow, with the tag or
+# branch to build. Nothing starts this by itself, because a Windows runner
+# costs double minutes and he would rather choose when to spend them.
 #
 # The Microsoft Store package is built on your own computer
 # (npm run dist:win:store) and uploaded in Partner Center.
@@ -15,8 +14,7 @@
 name: Release
 
 on:
-  push:
-    tags: ['v*', 'V*']
+  # on demand only
   workflow_dispatch:
 
 # artifact-only for now: the workflow's own token only needs to read this repo
