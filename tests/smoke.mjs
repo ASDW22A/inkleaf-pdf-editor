@@ -2236,6 +2236,22 @@ function ownStreams(file) {
   return { qdf, own: (qdf.match(/\/InkLeafMarks true/g) ?? []).length };
 }
 
+/** The text marks a saved file carries as real PDF annotations: kind, quads, whose. */
+function textMarkAnnots(file) {
+  return py(`
+import sys, pikepdf
+pdf = pikepdf.open(sys.argv[1])
+found = []
+for page in pdf.pages:
+    for a in page.get('/Annots', []):
+        sub = str(a.get('/Subtype', ''))
+        if sub in ('/Underline', '/Highlight', '/StrikeOut', '/Squiggly'):
+            ours = 'ours' if a.get('/InkLeaf') is not None else 'theirs'
+            found.append(sub + ':' + str(len(a.get('/QuadPoints', []))) + ':' + ours)
+print(','.join(sorted(found)))
+`, file);
+}
+
 /** InkLeaf's own marks stay editable after saving, closing and opening again (issue #42). */
 async function ownMarksTest() {
   console.log('InkLeaf’s marks, editable after reopening');
@@ -2283,6 +2299,8 @@ async function ownMarksTest() {
   // the watermark is on all three pages, so each has its marks' stream
   check('the marks are drawn in a labelled stream of their own on each page', qpdf.own === 3, String(qpdf.own));
   check('and described on the page', /\/PieceInfo/.test(qpdf.qdf));
+  check('a text mark is saved as a real PDF annotation, one quadrilateral per line',
+    textMarkAnnots(first) === '/Underline:8:ours', textMarkAnnots(first));
   check('the replaced words are not kept anywhere in the file', !qpdf.qdf.includes('INV-2041') && !execFileSync('pdftotext', [first, '-']).toString().includes('INV-2041'));
   check('nor is text that was under a redaction box', !qpdf.qdf.includes('Secret under') && !execFileSync('pdftotext', [first, '-']).toString().includes('Secret'));
 
@@ -2295,6 +2313,7 @@ async function ownMarksTest() {
   check('pictures come back as pictures', back.images[0] === 40, JSON.stringify(back.images));
   check('the watermark comes back as a watermark', back.decor === 'DRAFT');
   check('a redaction stays for good: it doesn’t come back as a box to remove', !back.types.includes('redact'));
+  check('our own text mark is not picked up a second time as another app’s', !back.types.includes('other'), JSON.stringify(back.types));
   check('opening isn’t an edit', back.dirty === false);
 
   // change them: move the rectangle, delete the drawing
@@ -2310,6 +2329,8 @@ async function ownMarksTest() {
   await quit(app, win);
   qpdf = ownStreams(second);
   check('the old drawing is replaced, not added to', qpdf.own === 3, String(qpdf.own));
+  check('and saving again replaces the annotation instead of adding a second one',
+    textMarkAnnots(second) === '/Underline:8:ours', textMarkAnnots(second));
   ({ app, win, errors } = await launch(second));
   await waitForPages(win);
   await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).length >= 6; }, null, { timeout: 8000 }).catch(() => {});
@@ -5130,6 +5151,70 @@ async function shortcutsTest() {
 }
 
 /** Double-click with Select starts a text box (#47); text boxes wrap at the page edge and can be made narrower or wider (#48). */
+/** Editing a line so it no longer fits re-breaks the paragraph it belongs to. */
+async function reflowTest() {
+  console.log('\nParagraph reflow');
+  const file = path.join(out, 'reflow.pdf');
+  py(`
+import pikepdf, sys
+pdf = pikepdf.new()
+font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica))
+def page(body):
+    return pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, 595, 842],
+        Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)), Contents=pdf.make_stream(body.encode())))
+# a three-line paragraph, then a block well below it
+para = 'BT /F1 12 Tf 17 TL 72 720 Td (The quick brown fox jumps over the lazy dog and keeps) Tj T* (running down the lane until the sun goes in behind the) Tj T* (hill and everything goes quiet for a while) Tj ET'
+pdf.pages.append(page(para + ' BT /F1 12 Tf 72 640 Td (NEXT BLOCK) Tj ET'))
+# a one-line paragraph with the next block right under it: no room to reflow into
+tight = 'BT /F1 12 Tf 72 500 Td (A single line with no room under it at all) Tj ET BT /F1 12 Tf 72 470 Td (RIGHT UNDER IT) Tj ET'
+pdf.pages.append(page(tight))
+pdf.save(sys.argv[1])
+`, file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const replaces = (page = 0) => win.evaluate((index) => {
+    const d = window.__inkleaf.getDoc();
+    return d.annots(d.pages[index].id).filter((a) => a.type === 'replace').map((a) => ({ text: a.text, x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.cover.w) }));
+  }, page);
+
+  // make the paragraph's first line much longer than the line it is on
+  await win.click('#rail [data-tool="edit-text"]');
+  const p = await at(win, 0, 100, 724);
+  await win.mouse.move(p.x, p.y);
+  await win.waitForTimeout(200);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForSelector('.text-editor', { timeout: 4000 });
+  await win.fill('.text-editor', 'A different opening line, written out at some length so that it needs more than the one line it replaces');
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(600);
+  const lines = await replaces();
+  // the edited line's new words, then the paragraph's other lines as they were
+  const wanted = 'A different opening line, written out at some length so that it needs more than the one line it replaces '
+    + 'running down the lane until the sun goes in behind the hill and everything goes quiet for a while';
+  check('a line that no longer fits is re-broken across the paragraph', lines.length >= 2, JSON.stringify(lines));
+  check('the words run on in order, nothing lost',
+    lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim() === wanted,
+    JSON.stringify(lines.map((l) => l.text)));
+  check('and the lines stay inside the paragraph’s width', lines.every((l) => l.w <= 460), JSON.stringify(lines.map((l) => l.w)));
+  check('the block below is left alone', !lines.some((l) => l.y < 660), JSON.stringify(lines.map((l) => l.y)));
+  await win.click('#rail [data-tool="select"]');
+
+  // the same edit where the next block is one line under: nothing moves, nothing overlaps
+  await win.click('#rail [data-tool="edit-text"]');
+  const q = await at(win, 1, 100, 504);
+  await win.mouse.move(q.x, q.y);
+  await win.waitForTimeout(200);
+  await win.mouse.click(q.x, q.y);
+  await win.waitForSelector('.text-editor', { timeout: 4000 });
+  await win.fill('.text-editor', 'A single line with no room under it at all, now made much longer than the space it has');
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(600);
+  const tight = await replaces(1);
+  check('with no room to grow, the paragraph is left as one line', tight.length === 1, JSON.stringify(tight));
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 async function textBoxWrapTest() {
   console.log('\nDouble-click for a text box, and text boxes that wrap');
   const file = path.join(out, 'wrap-blank.pdf');
@@ -5747,7 +5832,7 @@ async function objectToolTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

@@ -27,6 +27,7 @@ import {
   PDFFont,
   PDFImage,
   PDFOptionList,
+  PDFContext,
   PDFPage,
   PDFRadioGroup,
   PDFTextField,
@@ -47,7 +48,7 @@ import type { Face } from './custom-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
-import type { Annot, Box, FieldAnnot, InkStroke, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
 
@@ -529,16 +530,8 @@ class Writer {
         page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color), blendMode: BlendMode.Multiply });
         break;
       case 'markup':
-        for (const l of a.lines) {
-          if (a.kind === 'highlight') {
-            page.drawRectangle({ x: l.x, y: l.y, width: l.w, height: l.h, color: color(a.color), blendMode: BlendMode.Multiply });
-            continue;
-          }
-          const s = markupPath(l, a.kind, a.angle);
-          for (let i = 1; i < s.points.length; i++) {
-            page.drawLine({ start: { x: s.points[i - 1][0], y: s.points[i - 1][1] }, end: { x: s.points[i][0], y: s.points[i][1] }, thickness: s.width, color: color(a.color) });
-          }
-        }
+        // drawn by the reader: a text mark is a real PDF annotation
+        // (replaceMarkup), so drawing it here too would show it twice
         break;
       case 'whiteout':
       case 'redact':
@@ -706,6 +699,7 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
   newDrawing(page);
 
   replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id));
+  replaceMarkup(page, kept.filter((a): a is MarkupAnnot => a.type === 'markup'));
   removeFromPage(page, doc.deletedOthersOn(ref.id));
 }
 
@@ -784,6 +778,96 @@ function replaceNotes(page: PDFPage, notes: NoteAnnot[], adopted: boolean) {
       F: 4 | 16 | 8, // print, no zoom, no rotate: an icon that stays icon-sized
       Open: false,
     });
+    dict.set(PDFName.of('M'), when);
+    dict.set(PDFName.of('CreationDate'), when);
+    page.node.addAnnot(ctx.register(dict));
+  }
+}
+
+/**
+ * A mark on the page's own words becomes a standard PDF annotation -
+ * /Highlight, /Underline, /StrikeOut or /Squiggly - with one quadrilateral
+ * for each line of it, so Acrobat, Foxit and the rest list it in their
+ * comments panel and can edit or delete it there.
+ *
+ * It carries InkLeaf's own key and a name that says so, which is how a saved
+ * file tells these apart from another app's marks: this app's are read back
+ * from its description of the page (own-marks.ts), so they must not be picked
+ * up a second time as somebody else's.
+ */
+const INKLEAF_ANNOT = PDFName.of('InkLeaf');
+const MARKUP_SUBTYPE: Record<MarkupAnnot['kind'], string> = {
+  highlight: 'Highlight',
+  underline: 'Underline',
+  strike: 'StrikeOut',
+  squiggly: 'Squiggly',
+};
+
+/**
+ * How the mark looks, as an appearance stream: readers that draw a mark from
+ * its quadrilaterals alone are fine without one, and the ones that insist on
+ * an appearance (and PDF/A, which requires one) get the same drawing here.
+ */
+function markupAppearance(ctx: PDFContext, m: MarkupAnnot): PDFRawStream {
+  const [r, g, b] = hexColour(m.color).map((v) => v.toFixed(3));
+  const local = (x: number, y: number) => `${(x - m.x).toFixed(2)} ${(y - m.y).toFixed(2)}`;
+  const ops: string[] = ['q', '/GS0 gs'];
+  if (m.kind === 'highlight') {
+    // the words have to stay readable: the fill goes on at about half strength
+    ops.push(`${r} ${g} ${b} rg`);
+    for (const l of m.lines) ops.push(`${local(l.x, l.y)} ${l.w.toFixed(2)} ${l.h.toFixed(2)} re f`);
+  } else {
+    for (const l of m.lines) {
+      const path = markupPath(l, m.kind, m.angle);
+      if (path.points.length < 2) continue;
+      ops.push(`${r} ${g} ${b} RG ${path.width.toFixed(2)} w 1 J 1 j`);
+      ops.push(path.points.map((p, i) => `${local(p[0], p[1])} ${i ? 'l' : 'm'}`).join(' '));
+      ops.push('S');
+    }
+  }
+  ops.push('Q');
+  const alpha = ctx.obj({ Type: 'ExtGState', ca: m.kind === 'highlight' ? 0.5 : 1, CA: m.kind === 'highlight' ? 0.5 : 1 });
+  const stream = ctx.stream(ops.join('\n'), {
+    Type: 'XObject',
+    Subtype: 'Form',
+    FormType: 1,
+    BBox: [0, 0, m.w, m.h],
+    Resources: { ExtGState: { GS0: ctx.register(alpha) } },
+  });
+  return stream;
+}
+
+function replaceMarkup(page: PDFPage, marks: readonly MarkupAnnot[]) {
+  const ctx = page.doc.context;
+  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (list) {
+    // the ones written last time make way for these, so saving twice never
+    // leaves two of the same mark in the file
+    for (let i = list.size() - 1; i >= 0; i--) {
+      const dict = list.lookupMaybe(i, PDFDict);
+      if (dict?.get(INKLEAF_ANNOT)) list.remove(i);
+    }
+  }
+  for (const m of marks) {
+    // a quadrilateral is upper-left, upper-right, lower-left, lower-right
+    const quads: number[] = [];
+    for (const l of m.lines) {
+      quads.push(l.x, l.y + l.h, l.x + l.w, l.y + l.h, l.x, l.y, l.x + l.w, l.y);
+    }
+    if (quads.length < 8 || m.w < 0.5 || m.h < 0.5) continue;
+    const when = PDFString.fromDate(new Date());
+    const dict = ctx.obj({
+      Type: 'Annot',
+      Subtype: MARKUP_SUBTYPE[m.kind],
+      Rect: [m.x, m.y, m.x + m.w, m.y + m.h],
+      QuadPoints: quads,
+      C: hexColour(m.color),
+      F: 4, // print
+      NM: PDFHexString.fromText(`InkLeaf ${m.id}`),
+      T: PDFHexString.fromText('InkLeaf PDF'),
+      InkLeaf: true,
+    });
+    dict.set(PDFName.of('AP'), ctx.obj({ N: ctx.register(markupAppearance(ctx, m)) }));
     dict.set(PDFName.of('M'), when);
     dict.set(PDFName.of('CreationDate'), when);
     page.node.addAnnot(ctx.register(dict));

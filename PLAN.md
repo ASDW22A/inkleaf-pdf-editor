@@ -18,10 +18,11 @@
 ## PC-LIGHT MODE (applies to every phase — hard rule)
 
 - Do **not** run `npm install`, `npm run typecheck`, or `npm test` on this PC. No local `node_modules` needed at all if you only edit files.
+- The sandbox the agent works in is not this PC, and since 2026-12-14 it may run `npm ci`, `npm run build` and `npm run typecheck` there before a push so a type error never costs a CI run. The end-to-end suite stays CI-only.
 - Loop per phase: edit code → commit on the phase branch → push → open PR to `main` → poll `gh pr checks <PR> --watch` → on failure read `gh run view <run-id> --log-failed`, fix, push again. Repeat until CI is green.
 - **Work `feat/<phase>` branch → PR → CI green → merge → delete branch, all with `gh`.** You open the PR and you merge it. Never push version tags. Never commit feature work straight to `main` (docs like this file may go direct).
 - **The maintainer has no GitHub experience.** Never tell him to open GitHub, click a button, create a PR, approve, merge, re-run a check or copy anything into a web form. Anything that needs doing in the repo, you do with `gh` (authed as `ASDW22A`) and then tell him it's done. He reads results, he does not operate GitHub.
-- Private-repo Actions minutes are metered (Free plan ≈ 2,000 min/mo). Ubuntu runners are cheapest; Windows runners cost double. Keep CI lean (Phase 0) and don't add scheduled workflows.
+- Private-repo Actions minutes are metered (Free plan ≈ 2,000 min/mo). Ubuntu runners are cheapest; Windows runners cost double. Keep CI lean (Phase 0). Scheduled workflows: only the two the maintainer asked for, the weekly upstream sync and the weekly dependency audit.
 
 ## Ground rules (all phases)
 
@@ -96,7 +97,14 @@ Create **public** repo `ASDW22A/inkleaf2-releases` (installers/update feed can't
 
 ## Upstream sync
 
-`git remote add upstream https://github.com/priyanshdas/inkleaf.git` → `git fetch upstream && git merge upstream/main` on a branch → PR → CI green → merge. Expected intentional divergences (keep them on conflict): deleted `flatpak.yml`/`pages.yml`, Windows-only `ci.yml`/`release.yml`, fork-only files (`qat.ts`, `object-scan.ts`, `PLAN.md`). Everything else should merge clean.
+Automated weekly since 2026-12-14: `.github/workflows/upstream-sync.yml` runs every Monday 04:17 UTC (or on demand from the Actions tab), merges `priyanshdas/inkleaf` into the `upstream-sync` branch with the Windows-only exclusions applied, and opens one rolling PR. It never writes `main`. A conflict outside the excluded paths aborts the run and leaves everything untouched.
+
+When upstream bumps its version, `.github/workflows/release-tag.yml` cuts `inkleaf v<version> -fork4` on `main` with the tag `v<version>-fork4` and starts the Windows installer build. Expected intentional divergences (keep them on conflict): deleted `flatpak.yml`/`pages.yml`, Windows-only `ci.yml`/`release.yml`, fork-only files (`qat.ts`, `object-scan.ts`, `PLAN.md`). Everything else should merge clean.
+
+## Additions after the phases
+
+- **Text marks are real PDF annotations.** Highlight, underline, strike-out and squiggle are written as `/Highlight`, `/Underline`, `/StrikeOut` and `/Squiggly` with one quadrilateral per line and an appearance stream, so other readers list and edit them. InkLeaf's own description of the page still holds them, and a saved file's annotation is matched against that description on opening so a mark is never picked up twice.
+- **Paragraph reflow.** When an edited line's new words are wider than the line, the paragraph is broken again at its own width and its lines are laid out where the old ones were; the words below the paragraph are not moved, and a paragraph may grow only into empty space. One column, same size, left-aligned text; anything else keeps the single-line edit.
 
 ## PR checklist (every phase)
 
