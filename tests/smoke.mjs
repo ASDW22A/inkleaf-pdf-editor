@@ -3455,8 +3455,25 @@ async function narrowPanelTest() {
   await win.waitForTimeout(300);
   const panel = () => win.evaluate(() => {
     const r = document.getElementById('inspector').getBoundingClientRect();
-    return { over: document.getElementById('app').classList.contains('inspector-over'), onScreen: r.left < innerWidth - 50 && r.width > 200 };
+    return {
+      over: document.getElementById('app').classList.contains('inspector-over'),
+      onScreen: r.left < innerWidth - 50 && r.width > 200,
+      left: Math.round(r.left), width: Math.round(r.width), inner: innerWidth,
+    };
   });
+  // the panel slides in over 160ms (styles.css) and a busy machine can take a
+  // moment longer: wait for it to settle rather than for a fixed time
+  const panelIn = async (timeout = 3000) => {
+    try {
+      await win.waitForFunction(() => {
+        const r = document.getElementById('inspector').getBoundingClientRect();
+        return document.getElementById('app').classList.contains('inspector-over') && r.left < innerWidth - 50 && r.width > 200;
+      }, null, { timeout });
+      return true;
+    } catch {
+      return false;
+    }
+  };
   check('the panel starts closed, leaving the page room', !(await panel()).onScreen);
 
   // draw a rectangle: the panel slides in with its colour, thickness and fill
@@ -3466,9 +3483,7 @@ async function narrowPanelTest() {
   await win.mouse.down();
   await win.mouse.move(page.x + 220, page.y + 180, { steps: 5 });
   await win.mouse.up();
-  await win.waitForTimeout(400);
-  const opened = await panel();
-  check('selecting a shape opens the panel over the page', opened.over && opened.onScreen, JSON.stringify(opened));
+  check('selecting a shape opens the panel over the page', await panelIn(), JSON.stringify(await panel()));
   const labels = await win.$$eval('#inspector h3', (hs) => hs.map((h) => h.textContent));
   check('its colour, thickness and fill can be set', ['Outline', 'Thickness', 'Fill'].every((l) => labels.includes(l)), labels.join(', '));
   await win.click('#inspector .swatch[title="#2b7bd6"]');
@@ -3491,8 +3506,7 @@ async function narrowPanelTest() {
   });
   check('the panel has a button to open it', button);
   await win.evaluate(() => window.__inkleaf.run('toggle-inspector'));
-  await win.waitForTimeout(300);
-  check('the button opens it', (await panel()).onScreen);
+  check('the button opens it', await panelIn());
   await win.evaluate(() => window.__inkleaf.editor.select(null));
   check('opened from the button, it stays open', (await panel()).over);
 
