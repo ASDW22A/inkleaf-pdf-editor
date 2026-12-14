@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { scriptsOf } from './xfa/scripting';
 import { t } from '../shared/i18n';
-import { newId } from './geometry';
+import { annotBounds, newId } from './geometry';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
 import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
@@ -152,7 +152,11 @@ export class EditorDoc extends EventTarget {
       const mine = (own?.pages.get(page.index) ?? []).map((a): Annot => (
         a.type === 'image' ? { ...a, id: newId('img'), asset: assetFor.get(a.asset) ?? a.asset } : { ...a, id: newId('mk') }
       ));
-      const theirs = others.get(page.index) ?? [];
+      // a text mark is saved as a real PDF annotation too (exporter.ts), so it
+      // comes back as somebody's annotation as well; the description above
+      // already has it, and picking it up twice would double every highlight
+      const mineBoxes = (own?.pages.get(page.index) ?? []).filter((a) => a.type === 'markup').map(annotBounds);
+      const theirs = (others.get(page.index) ?? []).filter((t) => !mineBoxes.some((b) => sameBox(b, t)));
       if (own) this.adoptedMarks.add(page.id);
       if (theirs.length) this.othersFound.set(page.id, theirs);
       if (!mine.length && !theirs.length) continue;
@@ -597,4 +601,9 @@ export function parsePdfDate(text: string | null | undefined): number | null {
   let ms = Date.UTC(+y, +mo - 1, +d, +hh, +mi, +ss);
   if (sign === '+' || sign === '-') ms -= (sign === '+' ? 1 : -1) * (+oh * 60 + +om) * 60000;
   return Number.isFinite(ms) ? ms : null;
+}
+
+/** Two boxes in the same place, to a fraction of a point. */
+function sameBox(a: Box, b: Box): boolean {
+  return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
 }

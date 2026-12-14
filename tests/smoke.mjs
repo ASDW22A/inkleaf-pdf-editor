@@ -2236,6 +2236,22 @@ function ownStreams(file) {
   return { qdf, own: (qdf.match(/\/InkLeafMarks true/g) ?? []).length };
 }
 
+/** The text marks a saved file carries as real PDF annotations: kind, quads, whose. */
+function textMarkAnnots(file) {
+  return py(`
+import sys, pikepdf
+pdf = pikepdf.open(sys.argv[1])
+found = []
+for page in pdf.pages:
+    for a in page.get('/Annots', []):
+        sub = str(a.get('/Subtype', ''))
+        if sub in ('/Underline', '/Highlight', '/StrikeOut', '/Squiggly'):
+            ours = 'ours' if a.get('/InkLeaf') is not None else 'theirs'
+            found.append(sub + ':' + str(len(a.get('/QuadPoints', []))) + ':' + ours)
+print(','.join(sorted(found)))
+`, file);
+}
+
 /** InkLeaf's own marks stay editable after saving, closing and opening again (issue #42). */
 async function ownMarksTest() {
   console.log('InkLeaf’s marks, editable after reopening');
@@ -2283,6 +2299,8 @@ async function ownMarksTest() {
   // the watermark is on all three pages, so each has its marks' stream
   check('the marks are drawn in a labelled stream of their own on each page', qpdf.own === 3, String(qpdf.own));
   check('and described on the page', /\/PieceInfo/.test(qpdf.qdf));
+  check('a text mark is saved as a real PDF annotation, one quadrilateral per line',
+    textMarkAnnots(first) === '/Underline:8:ours', textMarkAnnots(first));
   check('the replaced words are not kept anywhere in the file', !qpdf.qdf.includes('INV-2041') && !execFileSync('pdftotext', [first, '-']).toString().includes('INV-2041'));
   check('nor is text that was under a redaction box', !qpdf.qdf.includes('Secret under') && !execFileSync('pdftotext', [first, '-']).toString().includes('Secret'));
 
@@ -2295,6 +2313,7 @@ async function ownMarksTest() {
   check('pictures come back as pictures', back.images[0] === 40, JSON.stringify(back.images));
   check('the watermark comes back as a watermark', back.decor === 'DRAFT');
   check('a redaction stays for good: it doesn’t come back as a box to remove', !back.types.includes('redact'));
+  check('our own text mark is not picked up a second time as another app’s', !back.types.includes('other'), JSON.stringify(back.types));
   check('opening isn’t an edit', back.dirty === false);
 
   // change them: move the rectangle, delete the drawing
@@ -2310,6 +2329,8 @@ async function ownMarksTest() {
   await quit(app, win);
   qpdf = ownStreams(second);
   check('the old drawing is replaced, not added to', qpdf.own === 3, String(qpdf.own));
+  check('and saving again replaces the annotation instead of adding a second one',
+    textMarkAnnots(second) === '/Underline:8:ours', textMarkAnnots(second));
   ({ app, win, errors } = await launch(second));
   await waitForPages(win);
   await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).length >= 6; }, null, { timeout: 8000 }).catch(() => {});
