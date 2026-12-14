@@ -241,6 +241,9 @@ export function markupPath(line: Box, kind: MarkupKind, angle: number): { points
     points.push([ax + (bx - ax) * t + nx * off, ay + (by - ay) * t + ny * off]);
   }
   return { points, width: Math.max(0.5, stroke.width * 0.85) };
+}
+
+/**
  * The outline of a cloud mark around a box: scallops all the way round, in
  * user space, drawn as a closed polyline so the screen and the saved PDF use
  * the same points.
