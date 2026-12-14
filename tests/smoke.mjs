@@ -3452,6 +3452,12 @@ async function narrowPanelTest() {
   const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { ribbon: true });
   await waitForPages(win);
   await win.setViewportSize({ width: 1000, height: 800 });
+  // The panel slides in over 160ms (styles.css). Measuring the slide is what
+  // made this check flaky on a busy machine — a slow renderer leaves the
+  // transform partway across — and the animation isn't what's under test.
+  // Turn it off (the same thing the reduced-motion rule does) and assert the
+  // settled layout: open means the panel is over the page, closed means not.
+  await win.addStyleTag({ content: '#inspector{transition:none !important}' });
   await win.waitForTimeout(300);
   const panel = () => win.evaluate(() => {
     const r = document.getElementById('inspector').getBoundingClientRect();
@@ -3461,19 +3467,7 @@ async function narrowPanelTest() {
       left: Math.round(r.left), width: Math.round(r.width), inner: innerWidth,
     };
   });
-  // the panel slides in over 160ms (styles.css) and a busy machine can take a
-  // moment longer: wait for it to settle rather than for a fixed time
-  const panelIn = async (timeout = 3000) => {
-    try {
-      await win.waitForFunction(() => {
-        const r = document.getElementById('inspector').getBoundingClientRect();
-        return document.getElementById('app').classList.contains('inspector-over') && r.left < innerWidth - 50 && r.width > 200;
-      }, null, { timeout });
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const panelIn = async () => (await panel()).onScreen;
   check('the panel starts closed, leaving the page room', !(await panel()).onScreen);
 
   // draw a rectangle: the panel slides in with its colour, thickness and fill
@@ -3483,7 +3477,9 @@ async function narrowPanelTest() {
   await win.mouse.down();
   await win.mouse.move(page.x + 220, page.y + 180, { steps: 5 });
   await win.mouse.up();
-  check('selecting a shape opens the panel over the page', await panelIn(), JSON.stringify(await panel()));
+  await win.waitForTimeout(400);
+  const opened = await panel();
+  check('selecting a shape opens the panel over the page', opened.over && opened.onScreen, JSON.stringify(opened));
   const labels = await win.$$eval('#inspector h3', (hs) => hs.map((h) => h.textContent));
   check('its colour, thickness and fill can be set', ['Outline', 'Thickness', 'Fill'].every((l) => labels.includes(l)), labels.join(', '));
   await win.click('#inspector .swatch[title="#2b7bd6"]');
