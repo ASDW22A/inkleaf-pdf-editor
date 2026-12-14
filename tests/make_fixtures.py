@@ -504,7 +504,8 @@ State.rawValue = list[0];</script></event></field>
 
 def objects(path):
     """One page holding each kind of native object the Edit object tool picks:
-    a line of text, an embedded picture, a filled rectangle and a shading fill."""
+    a line of text, an embedded picture, a filled rectangle, a shading fill
+    and an inline picture."""
     import io
     from PIL import Image
     from reportlab.lib import colors
@@ -532,6 +533,8 @@ def objects(path):
     c.clipPath(clip, stroke=0, fill=0)
     c.linearGradient(72, 420, 372, 560, (colors.HexColor("#e8f0ff"), colors.HexColor("#9abcff")))
     c.restoreState()
+    buf.seek(0)
+    c.drawInlineImage(ImageReader(buf), 72, 300, width=120, height=90)
     c.showPage()
     c.save()
 

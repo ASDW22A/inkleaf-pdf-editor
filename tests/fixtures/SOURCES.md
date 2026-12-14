@@ -3,7 +3,8 @@
 Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
 
 - `objects.pdf`: one page with a line of text, an embedded picture, a filled
-  rectangle and a shading fill, for the Edit object tests. `tests/fixtures-src/objects.mjs`
+  rectangle, a shading fill and an inline picture (BI ... EI in the content
+  stream), for the Edit object tests. `tests/fixtures-src/objects.mjs`
   writes it without any dependency (`node tests/fixtures-src/objects.mjs`);
   `objects()` in `tests/make_fixtures.py` draws the same page with reportlab.
 

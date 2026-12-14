@@ -5595,6 +5595,17 @@ async function objectToolTest() {
   picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
   check('Shading picks the shading fill', picked?.kind === 'shading', JSON.stringify(picked));
 
+  // an inline picture (BI ... EI in the content stream) picks like any image
+  await chips.nth(2).click();
+  p = await at(win, 0, 132, 345);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForTimeout(200);
+  picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
+  check('the inline picture picks as an image', picked?.kind === 'image', JSON.stringify(picked));
+  check('the picked box is where the inline picture is',
+    picked && Math.abs(picked.box.x - 72) < 3 && Math.abs(picked.box.w - 120) < 3
+    && Math.abs(picked.box.y - 300) < 3 && Math.abs(picked.box.h - 90) < 3, JSON.stringify(picked?.box));
+
   // Tab walks the objects of the shown kind, Esc lets go
   await chips.nth(0).click();
   await win.keyboard.press('Tab');
@@ -5650,6 +5661,33 @@ async function objectToolTest() {
   check('Replace puts the new picture in the old box',
     swapped && placed && Math.abs(placed.x - before.x) < 0.5 && Math.abs(placed.w - before.w) < 0.5,
     JSON.stringify({ before, placed }));
+
+  // Deleting an inline picture takes it out of the file for real: no trace of
+  // it in the page's content stream, and the page's other objects untouched
+  await win.keyboard.press('Escape');
+  p = await at(win, 0, 132, 345);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  await win.waitForTimeout(200);
+  picked = await win.evaluate(() => window.__inkleaf.editor.objectSelection);
+  check('the inline picture is picked for the delete', picked?.kind === 'image'
+    && Math.abs(picked.box.x - 72) < 3, JSON.stringify(picked));
+  await win.keyboard.press('Delete');
+  const inlineSaved = path.join(out, 'objects-inline-deleted.pdf');
+  await save(win, inlineSaved);
+  const decoded = execFileSync('python3', ['-c', `import pikepdf, sys
+with pikepdf.open(sys.argv[1]) as pdf:
+    page = pikepdf.Page(pdf.pages[0])
+    page.contents_coalesce()
+    sys.stdout.write(page.Contents.read_bytes().decode('latin1'))
+`, inlineSaved]).toString();
+  check('the saved stream holds no inline picture', !decoded.includes('/BPC 8') && !decoded.includes('BI'), decoded.slice(0, 200));
+  check('the page’s words are still there', decoded.includes('(Native objects to pick)'), decoded.slice(0, 200));
+  check('the filled rectangle is untouched', decoded.includes('re f'), decoded.slice(0, 200));
+  check('the shading fill is untouched', decoded.includes('/Sh1 sh'), decoded.slice(0, 200));
+  check('the picture deleted earlier stays gone', !decoded.includes('/Im1 Do'), decoded.slice(0, 200));
+  const qdf = execFileSync('qpdf', ['--qdf', '--object-streams=disable', inlineSaved, '-']).toString('latin1');
+  check('nothing of the inline picture is kept anywhere in the file', !qdf.includes('/BPC 8'), '');
 
   check('no errors', errors.length === 0, errors.join('\n      '));
   await quit(app, win);

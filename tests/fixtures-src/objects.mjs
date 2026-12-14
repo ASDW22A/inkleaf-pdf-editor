@@ -1,17 +1,25 @@
 // Writes tests/fixtures/objects.pdf: one page with a line of text, an
-// embedded picture, a filled rectangle and a shading fill. Same geometry as
-// objects() in tests/make_fixtures.py; this writer needs no dependencies.
+// embedded picture, a filled rectangle, a shading fill and an inline picture
+// (BI ... EI in the content stream). Same geometry as objects() in
+// tests/make_fixtures.py; this writer needs no dependencies.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const out = path.resolve('tests/fixtures/objects.pdf');
-const content = [
-  '0.2 0.45 0.75 rg',
-  '72 640 200 90 re f',
-  'BT /F1 16 Tf 1 0 0 1 72 780 Tm (Native objects to pick) Tj ET',
-  'q 180 0 0 120 310 640 cm /Im1 Do Q',
-  'q 72 420 300 140 re W n /Sh1 sh Q',
-].join('\n');
+const content = Buffer.concat([
+  Buffer.from([
+    '0.2 0.45 0.75 rg',
+    '72 640 200 90 re f',
+    'BT /F1 16 Tf 1 0 0 1 72 780 Tm (Native objects to pick) Tj ET',
+    'q 180 0 0 120 310 640 cm /Im1 Do Q',
+    'q 72 420 300 140 re W n /Sh1 sh Q',
+  ].join('\n') + '\n', 'latin1'),
+  // the inline picture: the raw bytes sit between ID and EI, so the pieces
+  // are concatenated rather than joined with newlines
+  Buffer.from('q 120 0 0 90 72 300 cm BI /W 2 /H 2 /CS /RGB /BPC 8 ID ', 'latin1'),
+  Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+  Buffer.from(' EI Q\n', 'latin1'),
+]);
 
 const pixels = Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
 const head = Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1');
@@ -35,8 +43,8 @@ objects.forEach((body, i) => {
   let bytes;
   if (i === 3) {
     bytes = Buffer.concat([
-      Buffer.from(`4 0 obj\n<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n`, 'latin1'),
-      Buffer.from(content, 'latin1'),
+      Buffer.from(`4 0 obj\n<< /Length ${content.length} >>\nstream\n`, 'latin1'),
+      content,
       Buffer.from('\nendstream\nendobj\n', 'latin1'),
     ]);
   } else if (i === 5) {

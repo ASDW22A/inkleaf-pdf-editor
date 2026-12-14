@@ -580,4 +580,28 @@ mod tests {
         assert_eq!(report.removed_glyphs, 1);
         assert!(String::from_utf8(out).unwrap().contains("[ -600 <42>] TJ"));
     }
+
+    #[test]
+    fn inline_pictures_inside_the_box_are_taken_out() {
+        let fonts = monospace("F1");
+        let content =
+            b"q 120 0 0 90 72 300 cm BI /W 2 /H 2 /CS /RGB /BPC 8 ID \x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c EI Q";
+        let rect = Rect { x0: 71.0, y0: 299.0, x1: 193.0, y1: 391.0 };
+        let (out, report) = redact_stream(content, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_inline_images, 1);
+        let text = String::from_utf8_lossy(&out);
+        assert!(!text.contains("BI"), "{text}");
+        assert!(!text.contains("/BPC 8"), "{text}");
+        assert!(text.starts_with("q ") && text.ends_with("Q"), "{text}");
+    }
+
+    #[test]
+    fn inline_pictures_outside_the_box_stay_whole() {
+        let fonts = monospace("F1");
+        let content = b"q BI /W 2 /H 1 /CS /G /BPC 8 ID \x00\xffEI\x01 EI Q";
+        let rect = Rect { x0: 500.0, y0: 500.0, x1: 560.0, y1: 560.0 };
+        let (out, report) = redact_stream(content, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_inline_images, 0);
+        assert_eq!(out, content);
+    }
 }
