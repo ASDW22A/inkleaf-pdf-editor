@@ -1325,7 +1325,7 @@ export class Editor extends EventTarget {
     const angle = doc.displayRotation(view.ref);
     const [tx, ty] = this.viewer.toUser(view, clientX, clientY);
     const [ox, oy] = this.viewer.toUser(view, clientX - 150, clientY - s.size * this.viewer.scale * 3);
-    const annot: CalloutAnnot = { id: newId('cal'), type: 'callout', x: ox, y: oy, angle, text: '', tip: [tx, ty], ...s };
+    const annot: CalloutAnnot = { id: newId('cal'), type: 'callout', x: ox, y: oy, angle, text: '', tip: [tx, ty] as [number, number], ...s };
     doc.addAnnot(view.ref.id, annot);
     this.text.start(view, annot, { isNew: true });
   }
