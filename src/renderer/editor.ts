@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
-import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, unionBox, withStrokes } from './geometry';
+import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
 import { turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
@@ -50,6 +50,13 @@ export interface Placement {
   /** Tool to return to afterwards. */
   then: Tool;
 }
+
+/** The box that holds all of these boxes. */
+const boxUnion = (boxes: readonly Box[]): Box => {
+  const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+};
 
 const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
@@ -148,10 +155,10 @@ export class Editor extends EventTarget {
 
     const style = { ...annot, text: '' };
     // it still fits the line it was on: nothing to reflow
-    const wasOn = unionBox(paragraph[at].map((r) => runBox(r)));
+    const wasOn = boxUnion(paragraph[at].map((r) => runBox(r)));
     if (measureText({ ...style, text: annot.text }).width <= wasOn.w) return;
     // the paragraph's own width: the widest line it already has
-    const width = Math.max(...paragraph.map((line) => unionBox(line.map((r) => runBox(r))).w));
+    const width = Math.max(...paragraph.map((line) => boxUnion(line.map((r) => runBox(r))).w));
     if (!(width > 0)) return;
     // the edited line's words give way to the new ones; the rest stay as they are
     const words = paragraph.map((line, i) => (i === at ? annot.text.trim() : lineText(line))).filter((t) => t);
@@ -177,7 +184,7 @@ export class Editor extends EventTarget {
       const y = first ? first.y : lastBaseline - (i - paragraph.length + 1) * leading;
       const angle = first ? first.angle : annot.angle;
       const [dx, dy] = rotateVec(0, annot.size * BASELINE, angle);
-      const cover = line ? unionBox(line.map((r) => runBox(r))) : { x, y: y - annot.size * 0.24, w: width, h: annot.size * 1.14 };
+      const cover = line ? boxUnion(line.map((r) => runBox(r))) : { x, y: y - annot.size * 0.24, w: width, h: annot.size * 1.14 };
       const text = lines[i] ?? '';
       doc.addAnnot(pageId, { ...annot, id: newId('r'), x: x + dx, y: y + dy, angle, text, cover: { ...cover, color: annot.cover.color } });
     }
