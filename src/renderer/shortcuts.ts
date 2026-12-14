@@ -49,6 +49,7 @@ export const TOOL_KEYS: { tool: Tool; key: string; label: string }[] = [
   { tool: 'line', key: 'L', label: msg('Line') },
   { tool: 'arrow', key: 'A', label: msg('Arrow') },
   { tool: 'cloud', key: 'C', label: msg('Cloud') },
+  { tool: 'polygon', key: 'Y', label: msg('Polygon') },
   { tool: 'whiteout', key: 'W', label: msg('White-out') },
   { tool: 'redact', key: 'B', label: msg('Redact') },
   { tool: 'eraser', key: 'X', label: msg('Eraser') },

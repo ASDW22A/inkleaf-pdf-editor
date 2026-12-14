@@ -91,6 +91,17 @@ export interface CloudAnnot extends Base, Box {
   bump?: number;
 }
 
+/** A polygon: corners placed one click at a time, then closed. */
+export interface PolyAnnot extends Base {
+  type: 'poly';
+  /** The corners, in user space. */
+  points: [number, number][];
+  /** True once the last corner joins the first. */
+  closed: boolean;
+  color: string;
+  width: number;
+}
+
 /** Paints over whatever is underneath. Doesn't remove anything from the file. */
 export interface WhiteoutAnnot extends Base, Box {
   type: 'whiteout';
@@ -236,6 +247,7 @@ export type Annot =
   | MarkupAnnot
   | WhiteoutAnnot
   | CloudAnnot
+  | PolyAnnot
   | RedactAnnot
   | TextAnnot
   | ReplaceAnnot
@@ -321,4 +333,5 @@ export interface Snapshot {
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
   | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'whiteout' | 'redact'
+  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'whiteout' | 'redact'
   | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object';

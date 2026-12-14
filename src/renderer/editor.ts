@@ -84,6 +84,8 @@ export class Editor extends EventTarget {
   canUseTool: (tool: Tool) => boolean = () => true;
 
   private drag: Drag | null = null;
+  /** A polygon being drawn: the page and mark it lives in, and the corners so far. */
+  private polygon: { pageId: string; id: string; points: Point[] } | null = null;
   private spaceDown = false;
   /** The last handwriting mark and when its last stroke ended, so the next stroke close by can join it. */
   private lastInk: { pageId: string; id: string; at: number } | null = null;
@@ -188,6 +190,8 @@ export class Editor extends EventTarget {
   // --- tool & selection --------------------------------------------------------
 
   setTool(tool: Tool) {
+    // leaving the Polygon tool keeps the corners placed so far
+    if (this.polygon && tool !== 'polygon') this.finishPolygon(false);
     if (!this.canUseTool(tool)) {
       this.dispatchEvent(new CustomEvent<Tool>('locked', { detail: tool }));
       return;
@@ -857,6 +861,29 @@ export class Editor extends EventTarget {
         return;
       }
 
+      case 'polygon': {
+        const poly = this.polygon;
+        if (poly) {
+          const [fx, fy] = poly.points[0];
+          const backToStart = poly.points.length >= 3 && Math.hypot(ux - fx, uy - fy) <= this.tolerance() * 1.5;
+          if (backToStart) {
+            this.finishPolygon(true);
+            return;
+          }
+          const points = [...poly.points, [ux, uy] as Point];
+          this.polygon = { ...poly, points };
+          const mark = doc.annots(poly.pageId).find((a) => a.id === poly.id);
+          if (mark && mark.type === 'poly') doc.updateAnnot(poly.pageId, { ...mark, points });
+          return;
+        }
+        const style = this.styles.line;
+        const id = newId('poly');
+        doc.addAnnot(pageId, { id, type: 'poly', points: [[ux, uy]] as Point[], closed: false, color: style.color, width: style.width });
+        this.viewer.beginLive(pageId, id);
+        this.polygon = { pageId, id, points: [[ux, uy]] };
+        return;
+      }
+
       default:
         // the Highlight tool pressed on the PDF's words follows them, line by
         // line, like selecting them; pressed anywhere else it draws a box
@@ -933,6 +960,30 @@ export class Editor extends EventTarget {
       default:
         return { ...base, type: 'rect', ...this.styles.shape };
     }
+  }
+
+  /**
+   * Ends the polygon being drawn: closed joins the last corner to the first.
+   * Fewer than two corners is not a shape, so the mark is taken away again.
+   */
+  private finishPolygon(closed: boolean) {
+    const poly = this.polygon;
+    const doc = this.doc;
+    this.polygon = null;
+    if (!poly || !doc) return;
+    const mark = doc.annots(poly.pageId).find((a) => a.id === poly.id);
+    if (!mark || mark.type !== 'poly' || poly.points.length < 2) {
+      if (mark) doc.removeAnnot(poly.pageId, poly.id);
+      this.viewer.endLive();
+      doc.commit();
+      this.setTool('select');
+      return;
+    }
+    doc.updateAnnot(poly.pageId, { ...mark, closed });
+    this.viewer.endLive();
+    doc.commit();
+    this.setTool('select');
+    this.select({ pageId: poly.pageId, id: poly.id });
   }
 
   /** A name no other field in the document has yet: "Text 1", "Text 2"... */
@@ -1366,8 +1417,15 @@ export class Editor extends EventTarget {
       return;
     }
 
+    if (e.key === 'Enter' && this.polygon) {
+      this.finishPolygon(true);
+      e.preventDefault();
+      return;
+    }
+
     if (e.key === 'Escape') {
-      if (this.placement) this.setTool('select');
+      if (this.polygon) this.finishPolygon(false);
+      else if (this.placement) this.setTool('select');
       else if (this.objectSelection) this.setObjectSelection(null);
       else if (this.selection) this.select(null);
       else if (this.tool !== 'select') this.setTool('select');
@@ -1434,7 +1492,8 @@ export function styleGroupFor(type: Annot['type']): keyof ToolStyles {
     case 'ellipse':
     case 'cloud': return 'shape';
     case 'line':
-    case 'arrow': return 'line';
+    case 'arrow':
+    case 'poly': return 'line';
     case 'whiteout': return 'whiteout';
     case 'redact': return 'redact';
     case 'note': return 'note';
