@@ -190,7 +190,7 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         // consume it (endPath follows); remember it for a following shFill.
         if (path.length >= 2) clipBox = boxFromPoints(path, ctm);
         break;
-      case OPS.shFill: {
+      case OPS.shadingFill: {
         const hadClip = clipBox !== null;
         const box = clipBox ?? pageBox(page);
         clipBox = null;
@@ -200,16 +200,11 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         }
         break;
       }
-      case OPS.paintImageXObjectWithTransform: {
+      case OPS.paintImageXObject: {
+        // args are [image] (transform already applied via OPS.transform) or
+        // [image, transform] depending on the pdf.js version's evaluator.
         const m = isMat(args[1]) ? args[1] : ctm;
         const box = unitBox(m);
-        if (box.w > 0 && box.h > 0) {
-          objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args[0] as ImgLike) });
-        }
-        break;
-      }
-      case OPS.paintImageXObject: {
-        const box = unitBox(ctm);
         if (box.w > 0 && box.h > 0) {
           objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args[0] as ImgLike) });
         }
