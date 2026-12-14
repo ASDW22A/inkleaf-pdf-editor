@@ -10,6 +10,8 @@ import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, 
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { measureText } from './fonts';
 import { h, icon, toast } from './ui';
+import { OBJECT_FILTERS } from './object-tool';
+import type { ObjectSelection } from './object-tool';
 
 // The properties panel on the right. It describes whatever you're about to
 // do (the current tool) or have selected, and shows the document when
@@ -78,6 +80,11 @@ const SHAPES: { tool: Tool; label: string; icon: string }[] = [
 ];
 
 const WIDTHS = [0.5, 1, 2, 4, 8];
+
+/** Names for the kinds of native PDF object the Edit object tool picks. */
+const OBJECT_NAMES: Record<ObjectSelection['kind'], string> = {
+  text: msg('Text'), image: msg('Image'), shape: msg('Shape'), shading: msg('Shading'),
+};
 
 function groupForTool(tool: Tool): keyof ToolStyles | null {
   switch (tool) {
@@ -158,6 +165,15 @@ export class Inspector {
 
     if (!active && (tool === 'rect' || tool === 'ellipse' || tool === 'line' || tool === 'arrow')) {
       parts.push(this.section(msg('Shape'), this.shapePicker(tool)));
+    }
+
+    if (!active && tool === 'object') {
+      parts.push(this.section(msg('Show'), this.objectFilters()));
+      const picked = editor.objectSelection;
+      if (picked) {
+        parts.push(this.section(msg('Object'), this.objectFacts(picked)));
+        parts.push(this.section(msg('Actions'), this.objectActions(picked)));
+      }
     }
 
     const group = active ? styleGroupFor(active.annot.type) : groupForTool(tool);
@@ -433,6 +449,58 @@ export class Inspector {
       (mode) => update(mode === 'auto' ? undefined : a.wrap ?? Math.max(MIN_TEXT_WIDTH, Math.round(measureText(a).width))),
     );
     return this.section(msg('Width'), fit, a.wrap ? h('div', { class: 'insp-row' }, box, h('span', { class: 'insp-unit' }, t('pt'))) : null);
+  }
+
+  /** All / Text / Images / Shapes / Shading: what the Edit object tool can pick. */
+  private objectFilters() {
+    const row = h('div', { class: 'chips' });
+    for (const f of OBJECT_FILTERS) {
+      const b = h('button', { class: 'chip', 'aria-pressed': String(this.editor.objectFilter === f.value) }, t(f.label));
+      b.addEventListener('click', () => this.editor.setObjectFilter(f.value));
+      row.append(b);
+    }
+    return row;
+  }
+
+  /** Read-only facts about the picked native object. */
+  private objectFacts(sel: ObjectSelection) {
+    const b = sel.box;
+    const round = (n: number) => Math.round(n * 10) / 10;
+    const kind = t(OBJECT_NAMES[sel.kind]);
+    return h('dl', { class: 'facts' },
+      h('dt', {}, t('Type')), h('dd', {}, kind),
+      h('dt', {}, t('Position')), h('dd', {}, `${round(b.x)}, ${round(b.y)} pt`),
+      h('dt', {}, t('Size')), h('dd', {}, `${round(b.w)} × ${round(b.h)} pt`),
+      sel.unavailable ? h('dt', {}, t('Note')) : null,
+      sel.unavailable ? h('dd', {}, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null);
+  }
+
+  private objectActions(sel: ObjectSelection) {
+    const actions = h('div', { class: 'insp-actions' });
+    if (sel.kind === 'text') actions.append(this.actionButton('text-cursor-input', msg('Edit text'), () => this.editor.editObjectText()));
+    if (sel.kind === 'image' && !sel.unavailable) actions.append(this.actionButton('image', msg('Replace image'), () => this.pickReplacementImage()));
+    actions.append(this.actionButton('trash-2', msg('Delete'), () => this.editor.deleteObject(), { danger: true, hint: t('Del') }));
+    return actions;
+  }
+
+  /** Asks for a picture, then swaps it in for the picked image. */
+  private pickReplacementImage() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg';
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      const doc = this.getDoc();
+      if (!file || !doc) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result ?? '');
+        if (!dataUrl) return;
+        void doc.addAsset(dataUrl).then((asset) => this.editor.replaceObjectImage(asset.id));
+      };
+      reader.readAsDataURL(file);
+    });
+    input.click();
   }
 
   private actionButton(iconName: string, label: string, fn: () => void, options: { danger?: boolean; hint?: string } = {}) {

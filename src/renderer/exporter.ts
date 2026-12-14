@@ -516,6 +516,9 @@ class Writer {
         break;
       case 'whiteout':
       case 'redact':
+        // the invisible box the Edit object tool adds for a deleted object:
+        // the redaction pass removes it from the file; nothing is painted
+        if (a.type === 'redact' && a.objectDelete) break;
         page.drawRectangle({
           x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color),
           ...(a.type === 'whiteout' && a.opacity !== undefined ? { opacity: a.opacity } : {}),

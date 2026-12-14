@@ -94,6 +94,12 @@ export interface WhiteoutAnnot extends Base, Box {
 export interface RedactAnnot extends Base, Box {
   type: 'redact';
   color: string;
+  /**
+   * Set on the invisible box the Edit object tool adds when you delete a
+   * native object: it is not painted, but it still removes what is under it
+   * from the file on save.
+   */
+  objectDelete?: true;
 }
 
 export type TextAlign = 'left' | 'center' | 'right';

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
 import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, inkStrokes, markupStroke, Point, pressedWidth, tints, turnHandle } from './geometry';
-import type { Annot, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
 
@@ -348,6 +348,8 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       break;
     case 'whiteout':
     case 'redact':
+      // the invisible box the Edit object tool adds for a deleted object
+      if (a.type === 'redact' && a.objectDelete) break;
       ctx.save();
       if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
       ctx.fillStyle = a.color;
@@ -463,6 +465,43 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
     ctx.stroke();
   }
   if (a.type === 'image') drawTurnHandle(ctx, transform, a, corners, dpr, accent);
+  ctx.restore();
+}
+
+/**
+ * Dashed outline for a native PDF object picked by the Edit object tool.
+ * It has no grab handles, because E1 does not move or resize page content.
+ * An object inside a Form XObject is drawn grey, since it cannot be edited.
+ */
+export function drawObjectSelection(ctx: CanvasRenderingContext2D, transform: Transform, box: Box, dpr: number, unavailable = false) {
+  const corners = [
+    apply(transform, box.x, box.y),
+    apply(transform, box.x + box.w, box.y),
+    apply(transform, box.x + box.w, box.y + box.h),
+    apply(transform, box.x, box.y + box.h),
+  ];
+  const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
+  const pad = 3 * dpr;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  const x1 = Math.max(...xs) + pad, y1 = Math.max(...ys) + pad;
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2f7a5b';
+  ctx.strokeStyle = unavailable ? 'rgba(128, 128, 128, 0.9)' : accent;
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.setLineDash([6 * dpr, 3 * dpr]);
+  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.setLineDash([]);
+  // corner ticks show the edges without offering a resize the file cannot do
+  const tick = 6 * dpr;
+  ctx.beginPath();
+  for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]] as const) {
+    ctx.moveTo(cx + dx * tick, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + dy * tick);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
