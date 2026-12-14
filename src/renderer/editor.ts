@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { clearPageText, holdToSelect, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
+import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
 import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
 import { turnGuide } from './render';
@@ -7,7 +7,7 @@ import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from 
 import { TextEditor } from './text-editor';
 import { originalFamily, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { lineWidth } from './fonts';
-import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
+import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
 import { scanPageObjects } from './object-scan';
@@ -118,6 +118,7 @@ export class Editor extends EventTarget {
       if (this.tool !== 'highlight') return false;
       return this.markSelectedText('highlight');
     });
+    onShadeSelection(() => this.shadeSelectedText());
   }
 
   /**
@@ -147,6 +148,38 @@ export class Editor extends EventTarget {
       };
       doc.addAnnot(view.ref.id, annot);
       last = { pageId: view.ref.id, id: annot.id };
+    }
+    if (!last) return false;
+    doc.commit();
+    clearPageText();
+    this.select(last);
+    return true;
+  }
+
+  /**
+   * Shades the selected words: a see-through box over each line of them, in the
+   * Shading tool's colour, so the page still shows through and the words stay
+   * readable. One box per line, so a selection down a paragraph follows the
+   * words instead of squaring off the gaps beside them.
+   */
+  shadeSelectedText(): boolean {
+    const doc = this.doc;
+    if (!doc || !this.canUseTool('shade')) return false;
+    const { color, opacity } = this.styles.shade;
+    let last: { pageId: string; id: string } | null = null;
+    for (const { page, lines } of selectedLines()) {
+      const view = this.viewer.viewAt(page);
+      if (!view?.viewport) continue;
+      const angle = doc.displayRotation(view.ref);
+      for (const r of lines) {
+        const [x0, y0] = this.viewer.toUser(view, r.left, r.top);
+        const [x1, y1] = this.viewer.toUser(view, r.right, r.bottom);
+        const box = normBox(x0, y0, x1, y1);
+        if (box.w <= 0.5 || box.h <= 0.5) continue;
+        const annot: WhiteoutAnnot = { id: newId('sh'), type: 'whiteout', color, opacity, angle, ...box };
+        doc.addAnnot(view.ref.id, annot);
+        last = { pageId: view.ref.id, id: annot.id };
+      }
     }
     if (!last) return false;
     doc.commit();
