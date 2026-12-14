@@ -44,7 +44,7 @@ import {
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
-import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, rotateVec, spotOnPage, tints } from './geometry';
+import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -516,6 +516,13 @@ class Writer {
           const from = pts[i], to = pts[(i + 1) % pts.length];
           page.drawLine({ start: { x: from[0], y: from[1] }, end: { x: to[0], y: to[1] }, thickness: a.width, color: color(a.color) });
         }
+        break;
+      }
+      case 'callout': {
+        const b = textBounds(a);
+        const [ex, ey] = nearestCorner(b, a.tip);
+        page.drawLine({ start: { x: ex, y: ey }, end: { x: a.tip[0], y: a.tip[1] }, thickness: 1, color: color(a.color) });
+        await this.drawText(page, a);
         break;
       }
       case 'highlight':

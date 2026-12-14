@@ -2205,7 +2205,7 @@ function setPanelOver(open: boolean) {
 }
 
 /** Types that have something to set in the panel (a comment has its own pop-up). */
-const STYLED = new Set<string>(['text', 'replace', 'rect', 'ellipse', 'line', 'arrow', 'ink', 'highlight', 'whiteout', 'stamp', 'field', 'cloud', 'poly']);
+const STYLED = new Set<string>(['text', 'replace', 'rect', 'ellipse', 'line', 'arrow', 'ink', 'highlight', 'whiteout', 'stamp', 'field', 'cloud', 'poly', 'callout']);
 
 editor.addEventListener('selectionchange', () => {
   if (!narrowWindow()) return;

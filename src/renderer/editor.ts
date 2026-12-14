@@ -7,7 +7,7 @@ import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from 
 import { TextEditor } from './text-editor';
 import { originalFamily, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { lineWidth } from './fonts';
-import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
+import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
 import { scanPageObjects } from './object-scan';
@@ -771,6 +771,19 @@ export class Editor extends EventTarget {
         return;
       }
 
+      case 'callout': {
+        // press on an existing callout to type in it again
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'callout');
+        if (existing) {
+          this.pressText(view, existing, ux, uy, capture);
+          return;
+        }
+        if (wasEditing) return; // that click just closed the editor
+        this.newCalloutAt(view, e.clientX, e.clientY);
+        e.preventDefault();
+        return;
+      }
+
       case 'text': {
         // the selected box's ends make it wider or narrower
         const handle = this.handleAt(view, e.clientX, e.clientY);
@@ -781,7 +794,7 @@ export class Editor extends EventTarget {
           return;
         }
         // press on a text box: drag moves it, a plain click types in it
-        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
         if (existing) {
           this.pressText(view, existing, ux, uy, capture);
           return;
@@ -799,7 +812,7 @@ export class Editor extends EventTarget {
       case 'edit-text': {
         if (wasEditing) return;
         e.preventDefault();
-        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
         if (existing) {
           this.pressText(view, existing, ux, uy, capture);
           return;
@@ -1302,13 +1315,28 @@ export class Editor extends EventTarget {
     this.text.start(view, annot, { isNew: true });
   }
 
+  /**
+   * A callout: the click is where the pointer touches, and the box floats up
+   * and to the left of it so the pointer has room to be seen.
+   */
+  private newCalloutAt(view: PageView, clientX: number, clientY: number) {
+    const doc = this.doc!;
+    const s = this.styles.text;
+    const angle = doc.displayRotation(view.ref);
+    const [tx, ty] = this.viewer.toUser(view, clientX, clientY);
+    const [ox, oy] = this.viewer.toUser(view, clientX - 150, clientY - s.size * this.viewer.scale * 3);
+    const annot: CalloutAnnot = { id: newId('cal'), type: 'callout', x: ox, y: oy, angle, text: '', tip: [tx, ty], ...s };
+    doc.addAnnot(view.ref.id, annot);
+    this.text.start(view, annot, { isNew: true });
+  }
+
   private onDoubleClick(e: MouseEvent) {
     if (this.tool !== 'select' || !this.doc || (e.target as HTMLElement).closest(TYPED_INTO)) return;
     const view = this.viewer.viewAt(e.target);
     if (!view?.viewport) return;
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
-    const hit = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
-    if (hit && (hit.type === 'text' || hit.type === 'replace')) {
+    const hit = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
+    if (hit && (hit.type === 'text' || hit.type === 'replace' || hit.type === 'callout')) {
       this.select(null);
       this.text.start(view, hit);
       return;

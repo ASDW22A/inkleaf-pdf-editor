@@ -102,6 +102,19 @@ export interface PolyAnnot extends Base {
   width: number;
 }
 
+/**
+ * A callout: a text box with a pointer line to the place it is about, the
+ * mark used to write "this bit here" on a drawing.
+ */
+export interface CalloutAnnot extends Base, TextStyle {
+  type: 'callout';
+  x: number;
+  y: number;
+  angle: number;
+  /** Where the pointer touches the page, in user space. */
+  tip: [number, number];
+}
+
 /** Paints over whatever is underneath. Doesn't remove anything from the file. */
 export interface WhiteoutAnnot extends Base, Box {
   type: 'whiteout';
@@ -248,6 +261,7 @@ export type Annot =
   | WhiteoutAnnot
   | CloudAnnot
   | PolyAnnot
+  | CalloutAnnot
   | RedactAnnot
   | TextAnnot
   | ReplaceAnnot
@@ -332,6 +346,5 @@ export interface Snapshot {
 
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
-  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'whiteout' | 'redact'
-  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'whiteout' | 'redact'
+  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'redact'
   | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object';

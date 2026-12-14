@@ -2028,6 +2028,15 @@ async function textMarkTest() {
   check('the Polygon tool places corners and closes on the first', polys.length === 1 && polys[0].n === 3 && polys[0].closed === true, JSON.stringify(polys));
   await win.keyboard.press('Delete');
   check('and the polygon can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'poly').length; })) === 0);
+  // the Callout tool points at a spot and types there
+  await win.evaluate(() => window.__inkleaf.editor.setTool('callout'));
+  const calloutPage = await win.locator('.page').first().boundingBox();
+  await win.mouse.click(calloutPage.x + 150, calloutPage.y + 120);
+  await win.keyboard.type('Look here');
+  await win.keyboard.press('Escape');
+  const callouts = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'callout').map((a) => ({ text: a.text, tip: a.tip, x: Math.round(a.x), y: Math.round(a.y) })); });
+  check('the Callout tool types where you point', callouts.length === 1 && callouts[0].text === 'Look here', JSON.stringify(callouts));
+  check('and its pointer keeps the spot you clicked', !!callouts[0] && Array.isArray(callouts[0].tip) && callouts[0].tip.length === 2, JSON.stringify(callouts[0]?.tip));
 
   // the Highlight tool dragged across two lines highlights each line
   await win.click('#rail [data-tool="highlight"]');
