@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
-import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, inkStrokes, markupStroke, Point, pressedWidth, tints, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -337,12 +337,12 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       }
       ctx.strokeStyle = a.color;
       ctx.lineCap = 'butt';
+      ctx.lineJoin = 'miter';
       for (const l of a.lines) {
-        const s = markupStroke(l, a.kind, a.angle);
+        const s = markupPath(l, a.kind, a.angle);
         ctx.lineWidth = s.width;
         ctx.beginPath();
-        ctx.moveTo(s.from[0], s.from[1]);
-        ctx.lineTo(s.to[0], s.to[1]);
+        s.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
         ctx.stroke();
       }
       break;

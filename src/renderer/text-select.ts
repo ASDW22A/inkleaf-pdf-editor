@@ -446,7 +446,8 @@ function showCopyBar() {
     }, icon('copy'), t('Copy')),
     markHook ? mark('highlight', t('Highlight'), 'highlighter') : null,
     markHook ? mark('underline', t('Underline'), 'underline') : null,
-    markHook ? mark('strike', t('Strike out'), 'strikethrough') : null);
+    markHook ? mark('strike', t('Strike out'), 'strikethrough') : null,
+    markHook ? mark('squiggly', t('Squiggly'), 'waves') : null);
   document.body.append(bar);
   // above the words if there's room, otherwise below them
   const height = bar.offsetHeight;
