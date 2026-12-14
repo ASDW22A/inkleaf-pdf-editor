@@ -206,6 +206,7 @@ const TABS: Tab[] = [
         large: [
           { label: msg('Redact'), icon: 'eye-off', tool: 'redact', key: 'B' },
           { label: msg('White-out'), icon: 'rectangle-horizontal', tool: 'whiteout', key: 'W' },
+          { label: msg('Shading'), icon: 'paint-bucket', tool: 'shade', key: 'S' },
         ],
       },
       {

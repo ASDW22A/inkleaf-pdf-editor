@@ -5,7 +5,7 @@ import { getFamily } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
-import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
+import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
 import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { measureText } from './fonts';
@@ -39,6 +39,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   line: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
   arrow: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
   whiteout: { title: msg('White-out'), icon: 'rectangle-horizontal', hint: msg('Covers what’s underneath. To remove text from the file for good, use Redact.') },
+  shade: { title: msg('Shading'), icon: 'paint-bucket', hint: msg('Drag a box to shade what is under it. The page shows through, so the words stay readable.') },
   redact: { title: msg('Redact'), icon: 'eye-off', hint: msg('Drag over sensitive text. It’s permanently removed from the file when you save.') },
   eraser: { title: msg('Erase'), icon: 'eraser', hint: msg('Click or drag across marks to remove them.') },
   sign: { title: msg('Sign'), icon: 'signature', hint: msg('Click on the page to place your signature. Press Esc to cancel.') },
@@ -107,6 +108,7 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'edit-text':
     case 'callout': return 'text';
     case 'whiteout': return 'whiteout';
+    case 'shade': return 'whiteout';
     case 'redact': return 'redact';
     case 'note': return 'note';
     case 'stamp': return 'stamp';
@@ -331,8 +333,26 @@ export class Inspector {
             v.size as number, (size) => this.apply('eraser', { size }))) : null,
         ].filter((x): x is HTMLElement => !!x);
       }
-      case 'whiteout':
-        return [this.section(msg('Colour'), this.swatches(['#ffffff', '#f8f8f4', '#000000'], v.color as string, (color) => this.apply('whiteout', { color })))];
+      case 'shade':
+      case 'whiteout': {
+        // White-out lays a solid box; Shading lays a see-through one. Both are
+        // the same annotation, so the panel follows whichever tool is in hand.
+        const shade = this.editor.tool === 'shade' || v.opacity !== undefined;
+        // a selected box is restyled through its own pen: that is the group the
+        // editor updates the annotation in. Only the next box uses the shading pen.
+        const onAnnot = typeof v.type === 'string';
+        const shown = !onAnnot && shade ? { ...v, ...this.editor.styles.shade } : v;
+        const pick = (patch: { color?: string; opacity?: number }) =>
+          (onAnnot || !shade ? this.apply('whiteout', patch) : this.apply('shade', patch));
+        const pickColour = (color: string) => pick({ color });
+        const pickOpacity = (opacity: number) => pick({ opacity });
+        return [
+          this.section(msg('Colour'), this.swatches(SHADE_COLORS, shown.color as string, pickColour)),
+          this.section(msg('Opacity'), this.segmented(
+            [{ label: msg('25%'), value: 0.25 }, { label: msg('50%'), value: 0.5 }, { label: msg('75%'), value: 0.75 }, { label: msg('Solid'), value: 1 }],
+            (shown.opacity as number | undefined) ?? 1, pickOpacity)),
+        ];
+      }
       case 'redact':
         return [this.section(msg('Box colour'), this.swatches(['#000000', '#ffffff'], v.color as string, (color) => this.apply('redact', { color }), false))];
       case 'note':
