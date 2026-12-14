@@ -170,13 +170,12 @@ export class Editor extends EventTarget {
     for (const { page, lines } of selectedLines()) {
       const view = this.viewer.viewAt(page);
       if (!view?.viewport) continue;
-      const angle = doc.displayRotation(view.ref);
       for (const r of lines) {
         const [x0, y0] = this.viewer.toUser(view, r.left, r.top);
         const [x1, y1] = this.viewer.toUser(view, r.right, r.bottom);
         const box = normBox(x0, y0, x1, y1);
         if (box.w <= 0.5 || box.h <= 0.5) continue;
-        const annot: WhiteoutAnnot = { id: newId('sh'), type: 'whiteout', color, opacity, angle, ...box };
+        const annot: WhiteoutAnnot = { id: newId('sh'), type: 'whiteout', color, opacity, ...box };
         doc.addAnnot(view.ref.id, annot);
         last = { pageId: view.ref.id, id: annot.id };
       }
