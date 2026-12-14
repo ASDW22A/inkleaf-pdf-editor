@@ -111,9 +111,8 @@ export function languageLabel(lang: Language): string {
 export const DOWNLOADED_SCRIPTS = new Set<Script>(['sc', 'tc', 'jp', 'kr']);
 
 /**
- * Text-recognition models that ship with the app. English only: the other
- * models are a few megabytes each, and any language that isn't here is
- * downloaded the first time it is picked (see ocr.ts), so nothing is lost -
- * Hindi, Bengali and Italian work exactly as Arabic already does.
+ * Text-recognition models that ship with the app: English and Arabic. The
+ * others are a few megabytes each, and any language that isn't here is
+ * downloaded the first time it is picked (see ocr.ts), so nothing is lost.
  */
-export const BUILT_IN_OCR = new Set(['eng']);
+export const BUILT_IN_OCR = new Set(['eng', 'ara']);
