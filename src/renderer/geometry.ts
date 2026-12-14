@@ -243,6 +243,41 @@ export function markupPath(line: Box, kind: MarkupKind, angle: number): { points
   return { points, width: Math.max(0.5, stroke.width * 0.85) };
 }
 
+/**
+ * The outline of a cloud mark around a box: scallops all the way round, in
+ * user space, drawn as a closed polyline so the screen and the saved PDF use
+ * the same points.
+ */
+export function cloudPath(b: Box, bump = 14): Point[] {
+  const step = Math.max(6, bump);
+  const points: Point[] = [];
+  // one edge of the box: scallops of about `step` wide, bulging outwards along (nx, ny)
+  const edge = (x0: number, y0: number, x1: number, y1: number, nx: number, ny: number) => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 0.5) return;
+    const count = Math.max(1, Math.round(len / step));
+    const seg = len / count;
+    const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+    const pieces = 4;
+    for (let i = 0; i < count; i++) {
+      const ax = x0 + ux * seg * i, ay = y0 + uy * seg * i;
+      const mx = ax + (ux * seg) / 2, my = ay + (uy * seg) / 2;
+      for (let k = 0; k <= pieces; k++) {
+        const a = (Math.PI * k) / pieces;
+        points.push([
+          mx + ux * Math.cos(a) * (seg / 2) + nx * Math.sin(a) * (seg / 2),
+          my + uy * Math.cos(a) * (seg / 2) + ny * Math.sin(a) * (seg / 2),
+        ]);
+      }
+    }
+  };
+  edge(b.x, b.y + b.h, b.x + b.w, b.y + b.h, 0, 1);
+  edge(b.x + b.w, b.y + b.h, b.x + b.w, b.y, 1, 0);
+  edge(b.x + b.w, b.y, b.x, b.y, 0, -1);
+  edge(b.x, b.y, b.x, b.y + b.h, -1, 0);
+  return points;
+}
+
 // --- moving & resizing -------------------------------------------------------
 
 export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
@@ -362,6 +397,7 @@ export function handlesFor(a: Annot): Point[] {
       return [[a.x1, a.y1], [a.x2, a.y2]];
     case 'rect':
     case 'ellipse':
+    case 'cloud':
     case 'highlight':
     case 'whiteout':
     case 'redact':

@@ -32,6 +32,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   pen: { title: msg('Draw'), icon: 'pen-line', hint: msg('Draw freehand on the page.') },
   highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across words to highlight them line by line, or drag a box anywhere else. To underline or strike out words, select them with the Select tool.') },
   rect: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
+  cloud: { title: msg('Cloud'), icon: 'cloud', hint: msg('Drag around an area to put a cloud outline round it.') },
   ellipse: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
   line: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
   arrow: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
@@ -47,7 +48,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
 };
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {
-  ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'),
+  ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'), cloud: msg('Cloud'),
   highlight: msg('Highlight'), markup: msg('Text mark'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
   replace: msg('Edited text'), image: msg('Image'), note: msg('Comment'), stamp: msg('Stamp'), field: msg('Form field'),
   other: msg('Mark from another app'),
@@ -78,6 +79,7 @@ const SHAPES: { tool: Tool; label: string; icon: string }[] = [
   { tool: 'ellipse', label: msg('Ellipse'), icon: 'circle' },
   { tool: 'line', label: msg('Line'), icon: 'minus' },
   { tool: 'arrow', label: msg('Arrow'), icon: 'move-up-right' },
+  { tool: 'cloud', label: msg('Cloud'), icon: 'cloud' },
 ];
 
 const WIDTHS = [0.5, 1, 2, 4, 8];
@@ -93,6 +95,7 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'highlight': return 'highlight';
     case 'rect':
     case 'ellipse': return 'shape';
+    case 'cloud': return 'shape';
     case 'line':
     case 'arrow': return 'line';
     case 'text':
@@ -290,13 +293,15 @@ export class Inspector {
       }
       case 'shape': {
         const fill = v.fill === null || v.fill === undefined ? 'none' : v.fill === '#ffffff' ? 'white' : 'tint';
+        // a cloud is an outline: there is nothing to fill, so it doesn't offer it
+        const outline = v.type === 'cloud' || this.editor.tool === 'cloud';
         return [
           this.section(msg('Outline'), this.swatches(INK_COLORS.slice(0, 7), v.color as string, (color) =>
-            this.apply('shape', { color, ...(fill === 'tint' ? { fill: tint(color) } : {}) }))),
+            this.apply('shape', { color, ...(fill === 'tint' && !outline ? { fill: tint(color) } : {}) }))),
           this.section(msg('Thickness'), this.widths(v.width as number, (width) => this.apply('shape', { width }))),
-          this.section(msg('Fill'), this.segmented(
+          ...(outline ? [] : [this.section(msg('Fill'), this.segmented(
             [{ label: t('None'), value: 'none' }, { label: t('White'), value: 'white' }, { label: t('Tint'), value: 'tint' }],
-            fill, (f) => this.apply('shape', { fill: f === 'none' ? null : f === 'white' ? '#ffffff' : tint(v.color as string) }))),
+            fill, (f) => this.apply('shape', { fill: f === 'none' ? null : f === 'white' ? '#ffffff' : tint(v.color as string) })))]),
         ];
       }
       case 'line':
@@ -632,6 +637,7 @@ function toolFor(type: Annot['type']): Tool {
     case 'line': return 'line';
     case 'arrow': return 'arrow';
     case 'ellipse': return 'ellipse';
+    case 'cloud': return 'cloud';
     case 'note': return 'note';
     case 'stamp': return 'stamp';
     case 'field': return 'field';

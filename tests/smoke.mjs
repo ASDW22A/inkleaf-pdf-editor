@@ -2047,6 +2047,17 @@ async function textMarkTest() {
   await win.keyboard.press('Delete');
   check('and be deleted', (await marks()).length === 1);
 
+  // the Cloud tool rings an area in scallops
+  await win.evaluate(() => window.__inkleaf.editor.setTool('cloud'));
+  const cloudBox = await win.locator('.page').first().boundingBox();
+  await win.mouse.move(cloudBox.x + 40, cloudBox.y + 40);
+  await win.mouse.down();
+  await win.mouse.move(cloudBox.x + 200, cloudBox.y + 120, { steps: 8 });
+  await win.mouse.up();
+  const clouds = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'cloud').map((a) => ({ w: Math.round(a.w), h: Math.round(a.h), c: a.color })); });
+  check('the Cloud tool rings the box you drag', clouds.length === 1 && clouds[0].w > 10 && clouds[0].h > 10, JSON.stringify(clouds));
+  check('and the panel names it', (await win.locator('#inspector').innerText()).includes('Cloud'));
+
   const file = path.join(out, 'text-marks.pdf');
   await save(win, file);
   const text = execFileSync('pdftotext', [file, '-']).toString();

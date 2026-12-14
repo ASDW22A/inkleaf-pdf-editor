@@ -128,6 +128,7 @@ const TABS: Tab[] = [
           { label: msg('Ellipse'), icon: 'circle', tool: 'ellipse' },
           { label: msg('Line'), icon: 'minus', tool: 'line' },
           { label: msg('Arrow'), icon: 'move-up-right', tool: 'arrow' },
+          { label: msg('Cloud'), icon: 'cloud', tool: 'cloud', key: 'C' },
         ],
       },
       {
