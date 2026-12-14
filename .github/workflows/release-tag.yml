@@ -3,8 +3,9 @@
 # The app's version lives in package.json, and this fork follows upstream's
 # version: the weekly sync merges upstream's "Release X.Y.Z" commit, which
 # bumps package.json. As soon as that lands on main, this tags the commit
-# `vX.Y.Z-fork4` and cuts a release titled `inkleaf vX.Y.Z -fork4`, then starts
-# the Windows installer build in release.yml.
+# `vX.Y.Z-fork4` and cuts a release titled `inkleaf vX.Y.Z -fork4`. The Windows
+# installers are built only when the maintainer asks for them (release.yml runs
+# on demand), so a release does not spend Windows runner minutes by itself.
 #
 # The number is upstream's, unchanged, so the mirror is obvious; the -fork4
 # suffix says which fork cut it.
@@ -20,9 +21,6 @@ on:
 
 permissions:
   contents: write
-  # needed to ask for the installer build: a tag pushed with the workflow's own
-  # token does not start another workflow by itself
-  actions: write
 
 # never two at once: the second would find the release the first just made
 concurrency:
@@ -62,13 +60,3 @@ jobs:
             --notes-file notes.md
           echo "Released ${tag}."
           echo "created=true" >> "$GITHUB_OUTPUT"
-
-      - name: Start the Windows installer build for it
-        if: steps.rel.outputs.created == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.rel.outputs.tag }}
-        run: |
-          set -euo pipefail
-          gh workflow run release.yml --ref "$TAG"
-          echo "Started the Release build for $TAG."
