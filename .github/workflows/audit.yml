@@ -1,0 +1,54 @@
+# Dependency audits, on a schedule instead of on every push.
+#
+# An advisory does not change because someone edited a file, so running this
+# with every pull request only spent a runner to say "nothing new". It runs
+# weekly, when a dependency file moves, and on demand.
+#
+# Both checks report only for now (continue-on-error), so a new advisory shows
+# up as a red step without blocking unrelated work. Make them blocking once the
+# known npm advisories are cleared.
+name: Dependency audit
+
+on:
+  schedule:
+    # Mondays, 05:23 UTC: after the weekly upstream sync has had its run
+    - cron: '23 5 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - core/Cargo.toml
+      - core/Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # `npm audit` currently reports 4 high advisories in production deps, all
+      # via @vercel/blob > zod, so failing the build on it would break CI today.
+      - name: Audit npm dependencies
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Cache cargo-audit
+        id: cargo-audit-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-0.22.2-${{ runner.os }}
+
+      - name: Install cargo-audit
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --locked --version 0.22.2
+
+      - name: Audit Rust dependencies
+        continue-on-error: true
+        working-directory: core
+        run: cargo audit

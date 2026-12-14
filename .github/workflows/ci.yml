@@ -3,7 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+    # words only: nothing to build or test
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
 
 # the jobs only read the repository
 permissions:
@@ -36,40 +43,19 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
 
+      - name: Cache the Rust build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
       - name: Rust core
         working-directory: core
         run: cargo test --release
 
       - name: End-to-end tests
         run: xvfb-run -a npm test
-
-  # Dependency audits, in their own job so a failing end-to-end test can't skip
-  # the cargo-audit cache save. Both report only for now (continue-on-error), so a
-  # new advisory shows up as a red step without blocking unrelated pull requests.
-  # Make them blocking once the known npm advisories are cleared.
-  audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # `npm audit` currently reports 4 high advisories in production deps, all
-      # via @vercel/blob > zod, so failing the build on it would break CI today.
-      - name: Audit npm dependencies
-        continue-on-error: true
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Cache cargo-audit
-        id: cargo-audit-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/cargo-audit
-          key: cargo-audit-0.22.2-${{ runner.os }}
-
-      - name: Install cargo-audit
-        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
-        run: cargo install cargo-audit --locked --version 0.22.2
-
-      - name: Audit Rust dependencies
-        continue-on-error: true
-        working-directory: core
-        run: cargo audit
