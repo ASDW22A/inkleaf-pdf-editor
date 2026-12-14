@@ -3,11 +3,14 @@
 # The app's version lives in package.json, and this fork follows upstream's
 # version: the weekly sync merges upstream's "Release X.Y.Z" commit, which
 # bumps package.json. As soon as that lands on main, this tags the commit
-# `vX.Y.Z` - the same tag name upstream uses - and starts the Windows
-# installer build in release.yml.
+# `vX.Y.Z-fork4` and cuts a release titled `inkleaf vX.Y.Z -fork4`, then starts
+# the Windows installer build in release.yml.
 #
-# It is idempotent: a version that already has a tag is left alone, so it is
-# safe on every push to main and can be run by hand from the Actions tab.
+# The number is upstream's, unchanged, so the mirror is obvious; the -fork4
+# suffix says which fork cut it.
+#
+# It is idempotent: a version that already has a release is left alone, so it
+# is safe on every push to main and can be run by hand from the Actions tab.
 name: Release tag
 
 on:
@@ -21,43 +24,50 @@ permissions:
   # token does not start another workflow by itself
   actions: write
 
-# never two at once: the second would find the tag the first just made
+# never two at once: the second would find the release the first just made
 concurrency:
   group: release-tag
   cancel-in-progress: false
 
 jobs:
-  tag:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Tag this version, if it has no tag yet
-        id: tag
+      - name: Release this version, if it has no release yet
+        id: rel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           version=$(jq -r .version package.json)
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          tag="v${version}"
-          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" > /dev/null 2>&1; then
-            echo "Tag ${tag} already exists: nothing to release."
+          tag="v${version}-fork4"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release ${tag} already exists: nothing to do."
             echo "created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "${tag}" -m "InkLeaf PDF ${version}"
-          git push origin "${tag}"
-          echo "Tagged ${tag}."
+          {
+            printf 'Mirrors upstream `priyanshdas/inkleaf` %s.\n\n' "v${version}"
+            printf 'This fork ships for Windows only, so no Linux, Android or Flatpak builds are part of it.\n'
+            printf 'The Windows installers are built by the Release workflow for this tag.\n'
+          } > notes.md
+          gh release create "$tag" \
+            --target "$GITHUB_SHA" \
+            --title "inkleaf v${version} -fork4" \
+            --notes-file notes.md
+          echo "Released ${tag}."
           echo "created=true" >> "$GITHUB_OUTPUT"
 
       - name: Start the Windows installer build for it
-        if: steps.tag.outputs.created == 'true'
+        if: steps.rel.outputs.created == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ steps.tag.outputs.version }}
+          TAG: ${{ steps.rel.outputs.tag }}
         run: |
           set -euo pipefail
           gh workflow run release.yml --ref "$TAG"
