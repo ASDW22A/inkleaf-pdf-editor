@@ -338,10 +338,14 @@ export class Inspector {
         // White-out lays a solid box; Shading lays a see-through one. Both are
         // the same annotation, so the panel follows whichever tool is in hand.
         const shade = this.editor.tool === 'shade' || v.opacity !== undefined;
-        // with the Shading tool in hand and nothing selected, show the shading pen's own colour
-        const shown = shade && v.opacity === undefined ? { ...v, ...this.editor.styles.shade } : v;
-        const pickColour = (color: string) => (shade ? this.apply('shade', { color }) : this.apply('whiteout', { color }));
-        const pickOpacity = (opacity: number) => (shade ? this.apply('shade', { opacity }) : this.apply('whiteout', { opacity }));
+        // a selected box is restyled through its own pen: that is the group the
+        // editor updates the annotation in. Only the next box uses the shading pen.
+        const onAnnot = typeof v.type === 'string';
+        const shown = !onAnnot && shade ? { ...v, ...this.editor.styles.shade } : v;
+        const pick = (patch: { color?: string; opacity?: number }) =>
+          (onAnnot || !shade ? this.apply('whiteout', patch) : this.apply('shade', patch));
+        const pickColour = (color: string) => pick({ color });
+        const pickOpacity = (opacity: number) => pick({ opacity });
         return [
           this.section(msg('Colour'), this.swatches(SHADE_COLORS, shown.color as string, pickColour)),
           this.section(msg('Opacity'), this.segmented(
