@@ -5664,6 +5664,8 @@ async function objectToolTest() {
 
   // Deleting an inline picture takes it out of the file for real: no trace of
   // it in the page's content stream, and the page's other objects untouched
+  // (Replace above left the select tool active, so arm the object tool again)
+  await win.keyboard.press('g');
   await win.keyboard.press('Escape');
   p = await at(win, 0, 132, 345);
   await win.mouse.click(p.x, p.y);
