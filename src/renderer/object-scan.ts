@@ -128,6 +128,8 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
   let ctm = identity();
   let path: Pt[] = [];
   let clipBox: Box | null = null;
+  /** Index of the last constructPath, until the op after it says what it was for. */
+  let pendingAt = -1;
 
   const flushShape = (opIndex: number) => {
     if (path.length >= 2) {
@@ -140,6 +142,23 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
   for (let i = 0; i < fnArray.length; i++) {
     const fn = fnArray[i];
     const args = argsArray[i] as unknown[];
+
+    // pdf.js bundles a whole path into one constructPath op, and the operator
+    // that follows says what the path was for: a clip, a shading's clip box,
+    // or a painted shape when no separate fill op follows.
+    if (pendingAt >= 0) {
+      const at = pendingAt;
+      pendingAt = -1;
+      if (fn === OPS.clip || fn === OPS.shadingFill) {
+        if (path.length >= 2) clipBox = boxFromPoints(path, ctm);
+        path = [];
+      } else if (fn === OPS.endPath) {
+        path = [];
+      } else if (fn !== OPS.fill && fn !== OPS.stroke && fn !== OPS.fillStroke && fn !== OPS.eoFill && fn !== OPS.eoFillStroke) {
+        flushShape(at);
+      }
+    }
+
     switch (fn) {
       case OPS.save:
         ctmStack.push(ctm.slice());
@@ -173,6 +192,24 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         break;
       case OPS.closePath:
         break;
+      case OPS.constructPath: {
+        // pdf.js bundles a whole path into one op. Its operands are
+        // [opCount, [commandList], minMax]; minMax is [x0, y0, x1, y1] in the
+        // space of the path, so it is the box we want. Without it, take every
+        // pair of numbers in the command list as a point.
+        const minMax = args[2] as ArrayLike<number> | undefined;
+        if (minMax && typeof minMax.length === 'number' && minMax.length === 4 && typeof minMax[0] === 'number') {
+          path = [{ x: minMax[0], y: minMax[1] }, { x: minMax[2], y: minMax[3] }];
+        } else {
+          const list = args[1] as ArrayLike<ArrayLike<number>> | undefined;
+          const flat = list && typeof list.length === 'number' ? Array.from(list[0] ?? []) : [];
+          const nums = flat.filter((n) => typeof n === 'number');
+          path = [];
+          for (let k = 0; k + 1 < nums.length; k += 2) path.push({ x: nums[k], y: nums[k + 1] });
+        }
+        pendingAt = i;
+        break;
+      }
       case OPS.rectangle: {
         const [x, y, w, h] = args as number[];
         path.push({ x, y }, { x: x + w, y: y + h });
