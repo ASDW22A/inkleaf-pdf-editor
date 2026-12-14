@@ -142,6 +142,7 @@ export function annotBounds(a: Annot): Box {
       return unionBox(a.points, a.width / 2);
     case 'text':
     case 'replace':
+    case 'callout':
       return textBounds(a);
     default:
       return { x: a.x, y: a.y, w: a.w, h: a.h };
@@ -193,7 +194,8 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
       return Math.abs(r - 1) * Math.min(rx, ry) <= a.width / 2 + tol;
     }
     case 'text':
-    case 'replace': {
+    case 'replace':
+    case 'callout': {
       const b = textFrameBox(a);
       const [lx, ly] = userToFrame(a, x, y);
       return lx >= b.x0 - tol && lx <= b.x1 + tol && ly >= b.y0 - tol && ly <= b.y1 + tol;
@@ -290,6 +292,8 @@ export function cloudPath(b: Box, bump = 14): Point[] {
   edge(b.x + b.w, b.y, b.x, b.y, 0, -1);
   edge(b.x, b.y, b.x, b.y + b.h, -1, 0);
   return points;
+}
+
 /** The corner of a box nearest a point: where a callout's pointer starts. */
 export function nearestCorner(b: Box, p: Point): Point {
   const xs = [b.x, b.x + b.w], ys = [b.y, b.y + b.h];
