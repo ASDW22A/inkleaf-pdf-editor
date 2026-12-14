@@ -2590,7 +2590,7 @@ function chooseTool(tool: Tool) {
 
 editor.addEventListener('toolchange', updateToolButtons);
 // the ribbon's object-filter chips follow the filter the inspector shows
-editor.addEventListener('selectionchange', updateRibbon);
+editor.addEventListener('objectfilter', updateRibbon);
 
 $('#rail').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');

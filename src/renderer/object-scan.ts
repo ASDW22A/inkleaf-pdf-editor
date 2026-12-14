@@ -147,9 +147,13 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
       case OPS.restore:
         ctm = ctmStack.pop() ?? identity();
         break;
-      case OPS.transform:
-        if (isMat(args[0])) ctm = compose(ctm, args[0]);
+      case OPS.transform: {
+        // pdf.js passes the matrix as the op's own operands ([a b c d e f]);
+        // some builds wrap it in an array
+        const m = isMat(args) ? args : isMat(args[0]) ? args[0] : null;
+        if (m) ctm = compose(ctm, m);
         break;
+      }
       case OPS.moveTo:
       case OPS.lineTo:
         path.push({ x: args[0] as number, y: args[1] as number });

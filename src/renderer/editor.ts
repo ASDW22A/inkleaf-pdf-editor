@@ -274,6 +274,7 @@ export class Editor extends EventTarget {
     if (this.objectFilter === filter) return;
     this.objectFilter = filter;
     this.setObjectSelection(null);
+    this.dispatchEvent(new CustomEvent('objectfilter'));
   }
 
   private setObjectSelection(selection: ObjectSelection | null) {
