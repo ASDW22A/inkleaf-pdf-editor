@@ -305,4 +305,4 @@ export interface Snapshot {
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
   | 'rect' | 'ellipse' | 'line' | 'arrow' | 'whiteout' | 'redact'
-  | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop';
+  | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object';
