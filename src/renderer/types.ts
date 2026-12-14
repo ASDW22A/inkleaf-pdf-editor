@@ -82,6 +82,15 @@ export interface MarkupAnnot extends Base, Box {
   angle: number;
 }
 
+/** A cloud outline around an area: the review mark for "look at this". */
+export interface CloudAnnot extends Base, Box {
+  type: 'cloud';
+  color: string;
+  width: number;
+  /** How wide one scallop is, in points. Smaller means more bumps. */
+  bump?: number;
+}
+
 /** Paints over whatever is underneath. Doesn't remove anything from the file. */
 export interface WhiteoutAnnot extends Base, Box {
   type: 'whiteout';
@@ -226,6 +235,7 @@ export type Annot =
   | HighlightAnnot
   | MarkupAnnot
   | WhiteoutAnnot
+  | CloudAnnot
   | RedactAnnot
   | TextAnnot
   | ReplaceAnnot
@@ -310,5 +320,5 @@ export interface Snapshot {
 
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
-  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'whiteout' | 'redact'
+  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'whiteout' | 'redact'
   | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object';

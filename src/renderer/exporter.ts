@@ -44,7 +44,7 @@ import {
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
-import { annotBounds, frameToUser, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, rotateVec, spotOnPage, tints } from './geometry';
+import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, rotateVec, spotOnPage, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -501,6 +501,14 @@ class Writer {
           borderWidth: a.width,
         });
         break;
+      case 'cloud': {
+        const pts = cloudPath(a, a.bump);
+        for (let i = 0; i < pts.length; i++) {
+          const from = pts[i], to = pts[(i + 1) % pts.length];
+          page.drawLine({ start: { x: from[0], y: from[1] }, end: { x: to[0], y: to[1] }, thickness: a.width, color: color(a.color) });
+        }
+        break;
+      }
       case 'highlight':
         page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color), blendMode: BlendMode.Multiply });
         break;

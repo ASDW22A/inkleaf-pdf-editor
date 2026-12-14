@@ -51,7 +51,7 @@ export interface Placement {
   then: Tool;
 }
 
-const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'whiteout', 'redact', 'field']);
+const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
 
@@ -923,6 +923,8 @@ export class Editor extends EventTarget {
         return { ...base, type: 'redact', color: this.styles.redact.color };
       case 'ellipse':
         return { ...base, type: 'ellipse', ...this.styles.shape };
+      case 'cloud':
+        return { ...base, type: 'cloud', color: this.styles.shape.color, width: this.styles.shape.width };
       case 'field': {
         const kind = this.styles.field.kind;
         const field: FieldAnnot = { ...base, type: 'field', kind, name: this.fieldName(kind), options: kind === 'dropdown' ? ['Option 1', 'Option 2'] : [], required: false, angle: 0 };
@@ -1429,7 +1431,8 @@ export function styleGroupFor(type: Annot['type']): keyof ToolStyles {
     case 'highlight':
     case 'markup': return 'highlight';
     case 'rect':
-    case 'ellipse': return 'shape';
+    case 'ellipse':
+    case 'cloud': return 'shape';
     case 'line':
     case 'arrow': return 'line';
     case 'whiteout': return 'whiteout';

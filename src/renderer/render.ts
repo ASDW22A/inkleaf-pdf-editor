@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
-import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, tints, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, Point, pressedWidth, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -379,6 +379,19 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
     case 'field':
       drawField(ctx, a);
       break;
+    case 'cloud': {
+      const pts = cloudPath(a, a.bump);
+      if (pts.length) {
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = a.width;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      break;
+    }
   }
   ctx.restore();
 }
