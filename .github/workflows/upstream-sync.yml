@@ -1,0 +1,105 @@
+# Brings the project this fork came from into this copy, without breaking its
+# Windows-only rule.
+#
+# It never touches main. The merge lands on the `upstream-sync` branch and a
+# single rolling pull request, so CI decides before anything ships, and a bad
+# upstream change cannot land silently.
+name: Upstream sync
+
+on:
+  schedule:
+    # once a day, 04:17 UTC
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  UPSTREAM_REPO: priyanshdas/inkleaf
+  UPSTREAM_BRANCH: main
+  SYNC_BRANCH: upstream-sync
+  # Paths that must never come back from upstream: this fork ships Windows
+  # only, so no Linux, Android or Flatpak build paths. One file or folder per
+  # line. Edit this list to change what is kept out.
+  EXCLUDE: |
+    snapcraft.yaml
+    .github/workflows/build-snap.yml
+    .github/workflows/flatpak.yml
+    .github/workflows/pages.yml
+    .github/workflows/android.yml
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge upstream, minus the excluded paths
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          upstream_sha=$(git rev-parse "upstream/${UPSTREAM_BRANCH}")
+          behind=$(git rev-list --count "HEAD..${upstream_sha}")
+          echo "upstream=${upstream_sha}" >> "$GITHUB_OUTPUT"
+          if [ "$behind" = "0" ]; then
+            echo "Nothing new upstream."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Merging ${behind} upstream commit(s) from ${upstream_sha}."
+
+          git switch -C "$SYNC_BRANCH"
+          # A merge that cannot be finished leaves everything as it was.
+          if ! git merge --no-commit --no-ff "$upstream_sha"; then
+            echo "::warning::Upstream touched files that conflict with this fork."
+          fi
+
+          # The Windows-only rule, applied whatever upstream did to these paths.
+          while IFS= read -r path; do
+            [ -n "$path" ] && git rm -r -q --ignore-unmatch "$path"
+          done <<< "$EXCLUDE"
+
+          if [ -n "$(git ls-files -u)" ]; then
+            echo "::warning::Conflicts outside the excluded paths. Nothing was pushed; main and the sync branch are untouched."
+            git merge --abort || true
+            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git commit -q -m "chore: merge upstream ${UPSTREAM_REPO}@${upstream_sha:0:7} (Windows-only exclusions applied)"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push the sync branch
+        if: steps.merge.outputs.changed == 'true'
+        run: git push --force-with-lease origin "$SYNC_BRANCH"
+
+      - name: Open or refresh the rolling pull request
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'Merges upstream `%s` into this fork.\n\n' "$UPSTREAM_REPO"
+            printf 'Paths kept out of this fork (Windows only):\n\n```\n%s```\n\n' "$EXCLUDE"
+            printf 'Merge this only when every check is green. '
+            printf 'File-level exclusions cannot strip a job out of `ci.yml` or `release.yml`: '
+            printf 'if upstream added a Linux, Android or Flatpak job there, it shows up in the diff and needs trimming by hand.\n'
+          } > body.md
+          existing=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --body-file body.md
+            echo "Refreshed PR #$existing"
+          else
+            gh pr create --base main --head "$SYNC_BRANCH" --title "chore: upstream sync" --body-file body.md
+          fi
