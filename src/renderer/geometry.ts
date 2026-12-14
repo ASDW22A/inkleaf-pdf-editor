@@ -221,7 +221,9 @@ export function markupStroke(line: Box, kind: 'underline' | 'strike', angle: num
  * polyline so the screen and the saved PDF use the same points.
  */
 export function markupPath(line: Box, kind: MarkupKind, angle: number): { points: Point[]; width: number } {
-  const stroke = markupStroke(line, kind === 'squiggly' ? 'underline' : kind, angle);
+  // a highlight is a filled box, not a stroke, so it never reaches here: the
+  // two that do draw a line, and a squiggly draws a wavy one
+  const stroke = markupStroke(line, kind === 'strike' ? 'strike' : 'underline', angle);
   if (kind !== 'squiggly') return { points: [stroke.from, stroke.to], width: stroke.width };
   const [ax, ay] = stroke.from;
   const [bx, by] = stroke.to;
