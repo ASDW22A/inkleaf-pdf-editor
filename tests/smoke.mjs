@@ -1994,7 +1994,7 @@ async function textMarkTest() {
   await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
   await win.mouse.up();
   await win.waitForSelector('.copy-bar', { timeout: 3000 });
-  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 4);
+  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 5);
   await win.click('.copy-bar-mark[aria-label="Underline"]');
   let found = await marks();
   check('Underline marks the selected words', found.length === 1 && found[0].kind === 'underline' && found[0].lines.length === 1, JSON.stringify(found));
@@ -2019,6 +2019,18 @@ async function textMarkTest() {
   await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, squiggle.id);
   await win.keyboard.press('Delete');
   check('and a squiggly mark can be deleted', (await marks()).length === 1);
+
+  // the same words can be shaded: a see-through box over them
+  await win.mouse.move(line.left - 20, line.y);
+  await win.mouse.down();
+  await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForSelector('.copy-bar', { timeout: 3000 });
+  await win.click('.copy-bar-mark[aria-label="Shade"]');
+  const shadeBoxes = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').map((a) => ({ id: a.id, w: Math.round(a.w), h: Math.round(a.h), o: a.opacity ?? 1 })); });
+  check('Shade puts a see-through box over the selected words', shadeBoxes.length === 1 && shadeBoxes[0].o < 1 && shadeBoxes[0].w > 10 && shadeBoxes[0].h > 4, JSON.stringify(shadeBoxes));
+  await win.keyboard.press('Delete');
+  check('and the shading can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').length; })) === 0);
   // the Polygon tool places corners, then closes on the first one
   await win.evaluate(() => window.__inkleaf.editor.setTool('polygon'));
   const polyPage = await win.locator('.page').first().boundingBox();
