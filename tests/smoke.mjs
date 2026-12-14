@@ -3459,6 +3459,20 @@ async function narrowPanelTest() {
   // settled layout: open means the panel is over the page, closed means not.
   await win.addStyleTag({ content: '#inspector{transition:none !important}' });
   await win.waitForTimeout(300);
+  // The panel is placed against the workspace's right edge, so anything wider
+  // than the window in #app widens the whole column and carries the panel off
+  // with it. Report the widths so the culprit is named when that happens.
+  const layout = await win.evaluate(() => {
+    const size = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.width)}`; };
+    const app = document.getElementById('app');
+    return {
+      win: innerWidth, doc: document.documentElement.scrollWidth,
+      app: size(app),
+      kids: [...app.children].map((el) => `${el.id || el.className}|${size(el)}|sw${el.scrollWidth}`),
+      titlebarPadEnd: getComputedStyle(document.getElementById('titlebar')).paddingRight,
+    };
+  });
+  console.log('  layout', JSON.stringify(layout));
   const panel = () => win.evaluate(() => {
     const r = document.getElementById('inspector').getBoundingClientRect();
     return {

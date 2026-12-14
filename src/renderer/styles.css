@@ -2985,3 +2985,11 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .qat-customize-row .qat-btn:hover:not(:disabled) { background: var(--panel-3); color: var(--ink); }
 .qat-customize-row .qat-btn .icon { width: 14px; height: 14px; }
 .qat-remove { color: var(--danger); }
+
+/* Fork: keep the app as wide as the window.
+   Below 1100px the ribbon and the status bar together are wider than a narrow
+   window; their min-content used to stretch #app's single column, and the
+   sliding properties panel, placed against the workspace's right edge, went
+   off the screen with it. The column is capped at the window instead, and each
+   of those rows deals with its own overflow (the ribbon scrolls). */
+#app { grid-template-columns: minmax(0, 1fr); }
