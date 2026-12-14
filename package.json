@@ -107,6 +107,11 @@
       "buildResources": "build",
       "output": "dist"
     },
+    "compression": "maximum",
+    "electronLanguages": [
+      "en",
+      "ar"
+    ],
     "files": [
       "app/**/*",
       "package.json",
