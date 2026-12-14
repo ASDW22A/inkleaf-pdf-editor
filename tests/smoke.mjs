@@ -2037,6 +2037,22 @@ async function textMarkTest() {
   const callouts = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'callout').map((a) => ({ text: a.text, tip: a.tip, x: Math.round(a.x), y: Math.round(a.y) })); });
   check('the Callout tool types where you point', callouts.length === 1 && callouts[0].text === 'Look here', JSON.stringify(callouts));
   check('and its pointer keeps the spot you clicked', !!callouts[0] && Array.isArray(callouts[0].tip) && callouts[0].tip.length === 2, JSON.stringify(callouts[0]?.tip));
+  // the Shading tool lays a box the page shows through
+  await win.click('#rail [data-tool="shade"]');
+  const pageBox = await win.locator('.page').first().boundingBox();
+  await win.mouse.move(pageBox.x + 40, pageBox.y + 40);
+  await win.mouse.down();
+  await win.mouse.move(pageBox.x + 200, pageBox.y + 120, { steps: 8 });
+  await win.mouse.up();
+  const shades = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').map((a) => ({ id: a.id, w: Math.round(a.w), o: a.opacity ?? 1 })); });
+  check('Shading lays a see-through box', shades.length === 1 && shades[0].o < 1 && shades[0].w > 10, JSON.stringify(shades));
+  await win.click('#rail [data-tool="select"]');
+  await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, shades[0].id);
+  await win.click('#inspector .seg[title="Solid"]');
+  const solid = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const a = d.annots(d.pages[0].id).find((x) => x.type === 'whiteout'); return a ? (a.opacity ?? 1) : null; });
+  check('and the panel can make a shade solid', solid === 1);
+  await win.keyboard.press('Delete');
+  check('and the shading can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').length; })) === 0);
 
   // the Highlight tool dragged across two lines highlights each line
   await win.click('#rail [data-tool="highlight"]');

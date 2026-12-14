@@ -346,5 +346,5 @@ export interface Snapshot {
 
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
-  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'redact'
+  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'shade' | 'redact'
   | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object';

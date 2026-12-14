@@ -51,7 +51,7 @@ export interface Placement {
   then: Tool;
 }
 
-const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'redact', 'field']);
+const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
 
@@ -959,6 +959,8 @@ export class Editor extends EventTarget {
         return { ...base, type: 'highlight', color: this.styles.highlight.color };
       case 'whiteout':
         return { ...base, type: 'whiteout', color: this.styles.whiteout.color };
+      case 'shade':
+        return { ...base, type: 'whiteout', color: this.styles.shade.color, opacity: this.styles.shade.opacity };
       case 'redact':
         return { ...base, type: 'redact', color: this.styles.redact.color };
       case 'ellipse':

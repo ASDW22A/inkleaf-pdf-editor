@@ -21,7 +21,9 @@ export interface ToolStyles {
     align?: TextAlign;
     opacity?: number;
   };
-  whiteout: { color: string };
+  whiteout: { color: string; opacity?: number };
+  /** The Shading tool: a box the page shows through, so the words stay readable. */
+  shade: { color: string; opacity: number };
   redact: { color: string };
   note: { color: string };
   stamp: { label: string; color: string; date: boolean };
@@ -37,6 +39,7 @@ export const DEFAULT_STYLES: ToolStyles = {
   line: { color: '#d1345b', width: 2 },
   text: { font: 'sans', size: 14, color: '#1a1a1a', bold: false, italic: false, underline: false, background: null, align: 'left', opacity: 1 },
   whiteout: { color: '#ffffff' },
+  shade: { color: '#ffe169', opacity: 0.35 },
   redact: { color: '#000000' },
   note: { color: '#ffd166' },
   stamp: { label: 'APPROVED', color: '#1f8a5b', date: true },
@@ -50,6 +53,8 @@ export const STAMPS = ['APPROVED', 'PAID', 'RECEIVED', 'REVIEWED', 'REJECTED', '
 
 export const INK_COLORS = ['#1a1a1a', '#1d3f91', '#2b7bd6', '#1f8a5b', '#d1345b', '#e8590c', '#7c3aed', '#ffffff'];
 export const HIGHLIGHT_COLORS = ['#ffe169', '#b8f28b', '#9fe3ff', '#ffb3d1', '#ffc37a'];
+/** White-out and shading: the highlight tints, plus paper and ink. */
+export const SHADE_COLORS = ['#ffe169', '#b8f28b', '#9fe3ff', '#ffb3d1', '#ffffff', '#000000'];
 /** Underlines and strike-outs start in red, so they stand out from the words. */
 export const LINE_COLOUR = '#d1345b';
 
