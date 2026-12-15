@@ -64,6 +64,7 @@ jobs:
           if-no-files-found: error
 
       - name: Attach the installers to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
