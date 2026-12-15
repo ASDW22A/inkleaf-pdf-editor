@@ -427,6 +427,61 @@ export class Editor extends EventTarget {
   }
 
   /**
+   * A click on a picture the PDF itself drew: it becomes an ordinary image mark
+   * that the save moves for real, so the file keeps its own bytes and nothing
+   * under the picture is touched (see exporter.ts).
+   */
+  private pickPageImage(view: PageView, ux: number, uy: number) {
+    const pageId = view.ref.id;
+    this.scanObjects(view).then((objects) => {
+      if (this.tool !== 'select' || !this.doc) return;
+      const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
+      if (!hit || hit.unavailable) return;
+      const preview = this.previewOf(view, hit.box);
+      if (!preview) return;
+      void this.doc.addAsset(preview).then((asset) => {
+        const doc = this.doc;
+        if (!doc || this.tool !== 'select') return;
+        const at = hit.box;
+        const annot: ImageAnnot = {
+          id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
+          asset: asset.id, native: { x: at.x, y: at.y, w: at.w, h: at.h },
+        };
+        doc.addAnnot(pageId, annot);
+        doc.commit();
+        this.select({ pageId, id: annot.id });
+      });
+    });
+  }
+
+  /**
+   * What the picture looks like right now, cut out of the page on screen. Only
+   * for the preview: the file keeps its own pixels.
+   */
+  private previewOf(view: PageView, box: { x: number; y: number; w: number; h: number }): string | null {
+    const vp = view.viewport;
+    if (!vp) return null;
+    const [x0, y0] = vp.convertToViewportPoint(box.x, box.y + box.h);
+    const [x1, y1] = vp.convertToViewportPoint(box.x + box.w, box.y);
+    const r = view.pixelRatio;
+    const left = Math.round(Math.min(x0, x1) * r);
+    const top = Math.round(Math.min(y0, y1) * r);
+    const width = Math.max(1, Math.round(Math.abs(x1 - x0) * r));
+    const height = Math.max(1, Math.round(Math.abs(y1 - y0) * r));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    try {
+      context.drawImage(view.base, left, top, width, height, 0, 0, width, height);
+    } catch {
+      return null;
+    }
+    return canvas.toDataURL('image/png');
+  }
+
+  /**
    * Deletes the picked native object for real: an invisible redaction box over
    * it makes the save strip what is underneath out of the file (see
    * exporter.ts redactionJobs). An ordinary annotation, so undo works.
@@ -460,6 +515,10 @@ export class Editor extends EventTarget {
       id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h, angle: doc.displayRotation(view.ref), asset: asset.id,
     };
     doc.addAnnot(sel.pageId, annot);
+    // the picture it replaces has to leave the file, or both would be drawn
+    doc.addAnnot(sel.pageId, {
+      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
+    });
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -816,6 +875,8 @@ export class Editor extends EventTarget {
           capture();
         } else {
           this.select(null);
+          // a picture the PDF drew: picking it up makes it a mark the save can move
+          this.pickPageImage(view, ux, uy);
           // on a touch screen, dragging an empty spot scrolls the page
           // (holding a finger still on a word selects it instead)
           if (e.pointerType === 'touch') {

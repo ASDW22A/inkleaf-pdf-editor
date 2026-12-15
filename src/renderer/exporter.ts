@@ -46,6 +46,7 @@ import {
 } from './fonts';
 import type { Face } from './custom-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
+import type { ImageAnnot } from './types';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -558,6 +559,8 @@ class Writer {
         // real PDF annotations and form fields, added separately
         break;
       case 'image': {
+        // a picture the file itself drew is moved, not drawn again here
+        if (a.native) break;
         const image = await this.image(a.asset);
         if (!image) break;
         const { lw, lh } = imageLocalSize(a);
@@ -577,16 +580,36 @@ class Writer {
   }
 }
 
+/**
+ * Where a picture mark should land: the matrix that maps the picture's own
+ * unit square onto the page, the same one `page.drawImage` is given below.
+ */
+function imagePlacement(a: ImageAnnot): number[] {
+  const { lw, lh } = imageLocalSize(a);
+  const [dx, dy] = rotateVec(-lw / 2, -lh / 2, a.angle);
+  const rad = (a.angle * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return [lw * cos, lw * sin, -lh * sin, lh * cos, a.x + a.w / 2 + dx, a.y + a.h / 2 + dy];
+}
+
 function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, RedactJob[]> {
   const bySource = new Map<string, RedactJob[]>();
   for (const page of pages) {
-    const rects = doc
-      .annots(page.id)
+    const annots = doc.annots(page.id);
+    const rects = annots
       .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : []))
       .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
-    if (!rects.length) continue;
+    // pictures the file drew, which the save moves instead of drawing again
+    const placements = annots.flatMap((a) => {
+      if (a.type !== 'image' || !a.native) return [];
+      const at = a.native;
+      const box: [number, number, number, number] = [at.x, at.y, at.x + at.w, at.y + at.h];
+      return [{ box, matrix: imagePlacement(a) }];
+    });
+    if (!rects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;

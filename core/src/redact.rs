@@ -99,6 +99,48 @@ pub fn bounds(m: &Matrix, x0: f64, y0: f64, x1: f64, y1: f64) -> [f64; 4] {
     b
 }
 
+/// A picture that should be drawn somewhere else, with its own bytes left
+/// exactly as they are: `box4` is where it sits now (page space, as
+/// `[left, bottom, right, top]`), `matrix` where its unit square should land.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Placement {
+    #[serde(rename = "box")]
+    pub box4: [f64; 4],
+    pub matrix: Matrix,
+}
+
+/// `m` undone, so a matrix can be stated in the space it is drawn into.
+pub fn invert(m: &Matrix) -> Option<Matrix> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if !det.is_finite() || det.abs() < 1e-9 {
+        return None;
+    }
+    let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
+    Some([a, b, c, d, -(m[4] * a + m[5] * c), -(m[4] * b + m[5] * d)])
+}
+
+/// `[left, bottom, right, top]`, however the corners were given.
+pub fn normalised(b: [f64; 4]) -> [f64; 4] {
+    [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]
+}
+
+/// Two areas describing the same place, give or take rounding.
+fn same_area(a: [f64; 4], b: [f64; 4], tolerance: f64) -> bool {
+    let (a, b) = (normalised(a), normalised(b));
+    (0..4).all(|i| (a[i] - b[i]).abs() <= tolerance)
+}
+
+/// The extra work one pass over a stream can do besides taking text out.
+pub struct StreamEdits<'a> {
+    /// `Do` calls (by their order in the stream) that should draw something else.
+    pub renames: &'a HashMap<usize, Vec<u8>>,
+    /// Resource names that are pictures, so a placement only ever moves one.
+    pub image_names: &'a HashSet<Vec<u8>>,
+    pub placements: &'a [Placement],
+    /// One flag per placement, set when it was applied.
+    pub used: &'a mut Vec<bool>,
+}
+
 #[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct StreamReport {
     pub removed_glyphs: usize,
@@ -114,6 +156,8 @@ pub struct StreamReport {
     /// Marked-content ids whose text lost glyphs, so their tags' alt text can go too.
     #[serde(skip)]
     pub touched_mcids: Vec<i64>,
+    /// Pictures drawn somewhere else, from a placement.
+    pub placed: usize,
 }
 
 /// One open marked-content section (BMC/BDC ... EMC).
@@ -141,14 +185,14 @@ struct Redactor<'a> {
     report: StreamReport,
     warned: HashSet<Vec<u8>>,
     marked: Vec<Marked>,
-    /// `Do` calls (by their order in the stream) that should draw something else.
-    renames: &'a HashMap<usize, Vec<u8>>,
+    /// The `Do` calls to rename, the pictures to move, and which of them are done.
+    edits: StreamEdits<'a>,
     /// BDC ops whose copy of the text has to be dropped, with what to write instead.
     rewrite_marks: Vec<(usize, Vec<u8>)>,
 }
 
 impl<'a> Redactor<'a> {
-    fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, renames: &'a HashMap<usize, Vec<u8>>) -> Self {
+    fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, edits: StreamEdits<'a>) -> Self {
         let gs = GraphicsState { ctm, ..Default::default() };
         Redactor {
             fonts,
@@ -160,7 +204,7 @@ impl<'a> Redactor<'a> {
             report: StreamReport::default(),
             warned: HashSet::new(),
             marked: Vec::new(),
-            renames,
+            edits,
             rewrite_marks: Vec::new(),
         }
     }
@@ -323,16 +367,46 @@ impl<'a> Redactor<'a> {
             }
             "T*" => self.move_line(0.0, -self.gs.leading),
             "Do" => {
-                if let Some(Operand::Name(name)) = op.operands.first() {
-                    let nth = self.report.drawn.len();
-                    self.report.drawn.push((name.clone(), self.gs.ctm));
-                    if let Some(other) = self.renames.get(&nth) {
-                        let mut out = vec![b'/'];
-                        out.extend(other.iter().flat_map(|&c| name_byte(c)));
-                        out.extend_from_slice(b" Do");
-                        return Some(out);
+                let Operand::Name(name) = op.operands.first()?.clone() else { return None };
+                let nth = self.report.drawn.len();
+                self.report.drawn.push((name.clone(), self.gs.ctm));
+                let renamed = self.edits.renames.get(&nth).cloned();
+                // A picture the user moved: the same bytes, drawn through
+                // another matrix, inside a `q`/`Q` of its own so nothing else
+                // on the page is affected.
+                let mut before = Vec::new();
+                let mut moved = false;
+                if self.edits.image_names.contains(&name) {
+                    let area = bounds(&self.gs.ctm, 0.0, 0.0, 1.0, 1.0);
+                    let hit = self
+                        .edits
+                        .placements
+                        .iter()
+                        .enumerate()
+                        .find(|(i, p)| !self.edits.used[*i] && same_area(p.box4, area, 1.5))
+                        .map(|(i, p)| (i, p.matrix));
+                    if let Some((i, matrix)) = hit {
+                        if let Some(back) = invert(&self.gs.ctm) {
+                            before.extend_from_slice(b"q ");
+                            before.extend_from_slice(fmt_matrix(&mul(&matrix, &back)).as_bytes());
+                            before.extend_from_slice(b" cm ");
+                            moved = true;
+                            self.edits.used[i] = true;
+                            self.report.placed += 1;
+                        }
                     }
                 }
+                if renamed.is_none() && !moved {
+                    return None;
+                }
+                let mut out = before;
+                out.push(b'/');
+                out.extend(renamed.as_ref().unwrap_or(&name).iter().flat_map(|&c| name_byte(c)));
+                out.extend_from_slice(b" Do");
+                if moved {
+                    out.extend_from_slice(b" Q");
+                }
+                return Some(out);
             }
             "BI" => {
                 // an inline picture fills the unit square of the current matrix
@@ -447,6 +521,10 @@ fn push_shift(pieces: &mut Vec<Piece>, amount: f64) {
     }
 }
 
+fn fmt_matrix(m: &Matrix) -> String {
+    m.iter().map(|v| fmt_num(*v)).collect::<Vec<_>>().join(" ")
+}
+
 fn fmt_num(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e9 {
         format!("{}", n as i64)
@@ -501,8 +579,23 @@ pub fn redact_stream_with(
     ctm: Matrix,
     renames: &HashMap<usize, Vec<u8>>,
 ) -> (Vec<u8>, StreamReport) {
+    let images = HashSet::new();
+    let mut used = Vec::new();
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used };
+    redact_stream_edits(data, fonts, rects, ctm, edits)
+}
+
+/// One pass over a stream: takes text out of `rects`, points renamed `Do`
+/// calls at their new resource, and draws placed pictures where they belong.
+pub fn redact_stream_edits(
+    data: &[u8],
+    fonts: &HashMap<Vec<u8>, FontMetrics>,
+    rects: &[Rect],
+    ctm: Matrix,
+    edits: StreamEdits,
+) -> (Vec<u8>, StreamReport) {
     let ops = parse_ops(data);
-    let mut redactor = Redactor::new(fonts, rects, ctm, renames);
+    let mut redactor = Redactor::new(fonts, rects, ctm, edits);
     let mut replacements: Vec<Option<Vec<u8>>> = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
         replacements.push(redactor.process(i, op, data));

@@ -93,6 +93,10 @@ pub struct RedactJob {
     /// Zero-based page index.
     pub page: usize,
     pub rects: Vec<Rect>,
+    /// Pictures to draw somewhere else on this page, with their own bytes
+    /// left alone: the content stream's placement matrix is what changes.
+    #[serde(default)]
+    pub placements: Vec<crate::redact::Placement>,
     /// The app read this page's own marks back in and will draw them again,
     /// so their old drawing goes (see `redact_doc::settle_own_marks`).
     #[serde(default, rename = "dropOwnMarks")]
@@ -103,6 +107,8 @@ pub struct RedactJob {
 #[serde(rename_all = "camelCase")]
 pub struct RedactReport {
     pub removed_glyphs: usize,
+    /// Pictures drawn somewhere else.
+    pub placed_images: usize,
     pub pages_changed: Vec<usize>,
     pub warnings: Vec<String>,
 }
@@ -114,9 +120,11 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
 
     // Merge jobs per page so each page is gone through once.
     let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut moves: BTreeMap<usize, Vec<crate::redact::Placement>> = BTreeMap::new();
     let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
         by_page.entry(job.page).or_default().extend(job.rects.iter().copied());
+        moves.entry(job.page).or_default().extend(job.placements.iter().cloned());
         *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
     }
 
@@ -127,7 +135,18 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
             continue;
         };
         redact_doc::settle_own_marks(&mut doc, page_id, drop_marks.get(&page_index).copied().unwrap_or(false));
-        let outcome = redact_doc::redact_page(&mut doc, page_id, &rects);
+        let none = Vec::new();
+        let placements = moves.get(&page_index).unwrap_or(&none);
+        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, placements);
+        if !outcome.unplaced.is_empty() {
+            problems.push(format!(
+                "{} picture{} it was asked to move {} not where it was said to be",
+                outcome.unplaced.len(),
+                if outcome.unplaced.len() == 1 { "" } else { "s" },
+                if outcome.unplaced.len() == 1 { "was" } else { "were" }
+            ));
+        }
+        report.placed_images += outcome.placed;
         for font in &outcome.skipped_fonts {
             report.warnings.push(format!("Page {}: text in font {} couldn't be checked, but none of it is under a box", page_index + 1, font));
         }
@@ -143,7 +162,7 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
     if !problems.is_empty() {
         problems.dedup();
         return Err(format!(
-            "The redaction couldn't be finished, so nothing was saved. {}",
+            "The change couldn't be finished, so nothing was saved. {}",
             problems.join(" ")
         ));
     }

@@ -72,12 +72,17 @@ jobs:
           # built, named the way release-tag.yml names it
           version=$(jq -r .version package.json)
           tag="v${version}-fork4"
+          # releases are made by hand (release-tag.yml, Run workflow); a build
+          # never creates one, so nothing is published without being asked for
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            echo "No release for ${tag} yet: making one at $GITHUB_SHA."
-            gh release create "$tag" \
-              --target "$GITHUB_SHA" \
-              --title "inkleaf v${version} -fork4" \
-              --notes "Built from $GITHUB_SHA."
+            echo "::warning::No release for ${tag} yet: nothing is published."
+            {
+              printf '**Not published.**\n\n'
+              printf 'There is no release for `%s` yet, and a build does not create one.\n\n' "$tag"
+              printf 'The installers are attached to this run as artifacts. Run the "Release tag" workflow '
+              printf 'for this commit, then build again to publish them.\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
           # what the tag points at now (a tag can be an annotated object, so
