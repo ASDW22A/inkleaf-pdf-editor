@@ -2252,6 +2252,31 @@ print(','.join(sorted(found)))
 `, file);
 }
 
+/**
+ * Per page: how many pictures the page holds, and where each one is drawn.
+ * Reads the last `cm` before every image `Do`, so a move shows up as different
+ * numbers rather than a new picture.
+ */
+function pagePictures(file) {
+  return py(`
+import re, sys, pikepdf
+pdf = pikepdf.open(sys.argv[1])
+pages = []
+for page in pdf.pages:
+    xo = page.get('/Resources', {}).get('/XObject', {})
+    pictures = [k for k, v in dict(xo).items() if str(v.get('/Subtype', '')) == '/Image']
+    parts = page.Contents
+    if isinstance(parts, pikepdf.Array):
+        data = b''.join(p.read_bytes() for p in parts).decode('latin-1')
+    else:
+        data = parts.read_bytes().decode('latin-1')
+    drawn = re.findall(r'([-\\d.]+ [-\\d.]+ [-\\d.]+ [-\\d.]+ [-\\d.]+ [-\\d.]+) cm\\s*/(\\S+) Do', data)
+    at = ';'.join('%s@%s' % (name, matrix) for matrix, name in drawn)
+    pages.append('%d|%s' % (len(pictures), at))
+print(' '.join(pages))
+`, file);
+}
+
 /** InkLeaf's own marks stay editable after saving, closing and opening again (issue #42). */
 async function ownMarksTest() {
   console.log('InkLeaf’s marks, editable after reopening');
@@ -5721,6 +5746,116 @@ async function quickAccessTest() {
   await quit(app, win);
 }
 
+// --- Moving a picture the page itself drew ------------------------------------
+
+async function imageMoveTest() {
+  console.log('\nMoving and resizing a page image');
+  const { app, win, errors } = await launch(path.join(fixtures, 'objects.pdf'));
+  await waitForPages(win);
+
+  // where the picture is, found with the Edit object tool
+  await win.keyboard.press('g');
+  let p = await at(win, 0, 400, 700);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  const box = await win.evaluate(() => window.__inkleaf.editor.objectSelection.box);
+  check('the picture is where the fixture puts it', Math.abs(box.w - 180) < 3, JSON.stringify(box));
+
+  // a plain click with Select picks it up as a mark
+  await win.click('#rail [data-tool="select"]');
+  const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  p = await at(win, 0, centre.x, centre.y);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
+  const mark = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return { type: a.type, x: a.x, y: a.y, w: a.w, h: a.h, native: a.native };
+  });
+  check('a click lifts the page\u2019s own picture into a mark', mark.type === 'image' && !!mark.native, JSON.stringify(mark));
+  check('the mark starts where the picture was', Math.abs(mark.x - box.x) < 0.5 && Math.abs(mark.y - box.y) < 0.5, JSON.stringify(mark));
+  check('it is selected, so it has handles', await win.evaluate(() => !!window.__inkleaf.editor.selection));
+
+  // drag it, and it follows the pointer
+  const from = await at(win, 0, centre.x, centre.y);
+  const to = await at(win, 0, centre.x + 60, centre.y + 80);
+  await win.mouse.move(from.x, from.y);
+  await win.mouse.down();
+  await win.mouse.move(to.x, to.y, { steps: 8 });
+  await win.mouse.up();
+  const moved = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return { x: a.x, y: a.y, w: a.w, h: a.h, native: a.native };
+  });
+  check('dragging moves the picture', Math.abs(moved.x - (box.x + 60)) < 2 && Math.abs(moved.y - (box.y + 80)) < 2, JSON.stringify(moved));
+  check('the locator still says where the file has it', Math.abs(moved.native.x - box.x) < 0.5, JSON.stringify(moved.native));
+
+  // one undo takes the whole drag back, in a single step
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  const undone = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return a ? { x: a.x, y: a.y } : null;
+  });
+  check('one undo takes the whole drag back', !!undone && Math.abs(undone.x - box.x) < 2 && Math.abs(undone.y - box.y) < 2, JSON.stringify(undone));
+  // a second undo takes the lifted mark away, so the next pick starts clean
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 0);
+
+  // drag it again, save, and look at the file
+  const before = pagePictures(path.join(fixtures, 'objects.pdf'));
+  p = await at(win, 0, centre.x, centre.y);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
+  const again = await at(win, 0, centre.x, centre.y);
+  const shift = await at(win, 0, centre.x + 60, centre.y + 80);
+  await win.mouse.move(again.x, again.y);
+  await win.mouse.down();
+  await win.mouse.move(shift.x, shift.y, { steps: 8 });
+  await win.mouse.up();
+  const savedFile = path.join(out, 'objects-moved.pdf');
+  await save(win, savedFile);
+  const after = pagePictures(savedFile);
+  check('the file still holds one picture, not two', after.split(' ')[0].startsWith('1|'), after);
+  check('the picture is drawn somewhere else in the file', after !== before, `before ${before} after ${after}`);
+  check('the words on the page are untouched',
+    text(savedFile).includes('Native objects to pick'), text(savedFile).slice(0, 160));
+  check('the saved page still has one page', pageCount(savedFile) === 1);
+  await quit(app, win);
+
+  // reopening, the picture is the file's own again, where it was left
+  const { app: app2, win: win2, errors: errors2 } = await launch(savedFile);
+  await waitForPages(win2);
+  p = await at(win2, 0, centre.x + 60, centre.y + 80);
+  await win2.mouse.click(p.x, p.y);
+  await win2.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
+  const repicked = await win2.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return { x: a.x, y: a.y, native: a.native };
+  });
+  check('after reopening it can be picked up where it now sits',
+    Math.abs(repicked.native.x - (box.x + 60)) < 3, JSON.stringify(repicked));
+
+  // Replace: the old object leaves the file instead of sitting under the new one
+  await win2.evaluate(async () => {
+    const { editor, getDoc } = window.__inkleaf;
+    const doc = getDoc();
+    doc.removeAnnot(doc.pages[0].id, doc.annots(doc.pages[0].id)[0].id);
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const asset = await doc.addAsset(png);
+    editor.replaceObjectImage(asset.id);
+  });
+  const replaced = path.join(out, 'objects-replaced.pdf');
+  await save(win2, replaced);
+  const pictures = pagePictures(replaced).split(' ')[0];
+  check('replacing a picture leaves one picture in the file', pictures.startsWith('1|'), pictures);
+
+  check('no errors', errors.length === 0 && errors2.length === 0, [...errors, ...errors2].join('\n      '));
+  await quit(app2, win2);
+}
+
 // --- Edit object (Phase 2, E1) ------------------------------------------------
 
 async function objectToolTest() {
@@ -5832,7 +5967,7 @@ async function objectToolTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }
