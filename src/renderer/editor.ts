@@ -102,6 +102,8 @@ export class Editor extends EventTarget {
   private clipboard: { annot: Annot; pasteCount: number } | null = null;
   private hoverOutline: HTMLDivElement | null = null;
   private ghost: HTMLImageElement | null = null;
+  /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
+  private cutOuts = new Map<string, HTMLCanvasElement>();
   /** Scanned native objects for each page, cleared whenever a pick could change them. */
   private objectCache = new Map<string, PageObject[]>();
 
@@ -432,38 +434,36 @@ export class Editor extends EventTarget {
    * under the picture is touched (see exporter.ts).
    */
   private pickPageImage(view: PageView, ux: number, uy: number) {
-    const pageId = view.ref.id;
-    this.scanObjects(view).then((objects) => {
+    const doc = this.doc;
+    if (!doc) return;
+    void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'select' || !this.doc) return;
       const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
       if (!hit || hit.unavailable) return;
-      const preview = this.previewOf(view, hit.box);
-      if (!preview) return;
-      void this.doc.addAsset(preview).then((asset) => {
-        const doc = this.doc;
-        if (!doc || this.tool !== 'select') return;
-        const at = hit.box;
-        const annot: ImageAnnot = {
-          id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
-          asset: asset.id, native: { x: at.x, y: at.y, w: at.w, h: at.h },
-        };
-        doc.addAnnot(pageId, annot);
-        doc.commit();
-        this.select({ pageId, id: annot.id });
-      });
+      const at = hit.box;
+      const annot: ImageAnnot = {
+        // the mark's own picture is a cut-out of the page, kept under this name
+        // while it is dragged (see cutOut); nothing else is stored for it
+        id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
+        asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
+      };
+      doc.addAnnot(view.ref.id, annot);
+      doc.commit();
+      this.select({ pageId: view.ref.id, id: annot.id });
     });
   }
 
   /**
-   * What the picture looks like right now, cut out of the page on screen. Only
-   * for the preview: the file keeps its own pixels.
+   * The picture as it looks on screen right now, cut out of the page. Only for
+   * showing it while it's dragged: the file keeps its own pixels.
    */
-  private previewOf(view: PageView, box: { x: number; y: number; w: number; h: number }): string | null {
+  private cutOut(view: PageView, box: { x: number; y: number; w: number; h: number }): HTMLCanvasElement | null {
     const vp = view.viewport;
     if (!vp) return null;
     const [x0, y0] = vp.convertToViewportPoint(box.x, box.y + box.h);
     const [x1, y1] = vp.convertToViewportPoint(box.x + box.w, box.y);
-    const r = view.pixelRatio;
+    const source = view.base.width ? view.base : view.preview;
+    const r = source.width / (vp.width || source.width || 1);
     const left = Math.round(Math.min(x0, x1) * r);
     const top = Math.round(Math.min(y0, y1) * r);
     const width = Math.max(1, Math.round(Math.abs(x1 - x0) * r));
@@ -474,11 +474,55 @@ export class Editor extends EventTarget {
     const context = canvas.getContext('2d');
     if (!context) return null;
     try {
-      context.drawImage(view.base, left, top, width, height, 0, 0, width, height);
+      context.drawImage(source, left, top, width, height, 0, 0, width, height);
     } catch {
       return null;
     }
-    return canvas.toDataURL('image/png');
+    return canvas;
+  }
+
+  /**
+   * Keeps the picture under the pointer while a picture the page drew is moved:
+   * until the page is drawn again with it in its new place (projections.ts),
+   * the page still shows it where the file has it.
+   */
+  private holdPicture(view: PageView, annot: Annot) {
+    if (annot.type !== 'image' || !annot.native) return;
+    const doc = this.doc;
+    if (!doc) return;
+    let cut = this.cutOuts.get(annot.asset);
+    if (!cut) {
+      const made = this.cutOut(view, annot);
+      if (!made) return;
+      cut = made;
+      this.cutOuts.set(annot.asset, cut);
+    }
+    doc.images.set(annot.asset, cut);
+  }
+
+  /**
+   * The page draws the picture itself again, so the copy cut out of it can go.
+   * With no source given, only copies whose mark has gone.
+   */
+  forgetPictures(srcId?: string) {
+    const doc = this.doc;
+    for (const assetId of [...this.cutOuts.keys()]) {
+      const mark = this.markWithAsset(assetId);
+      const stale = !mark || (srcId !== undefined && doc?.pages.find((p) => p.id === mark.pageId)?.src === srcId);
+      if (!stale) continue;
+      this.cutOuts.delete(assetId);
+      doc?.images.delete(assetId);
+    }
+  }
+
+  private markWithAsset(assetId: string): { pageId: string; annot: Annot } | null {
+    const doc = this.doc;
+    if (!doc) return null;
+    for (const page of doc.pages) {
+      const found = doc.annots(page.id).find((a) => a.type === 'image' && a.native && a.asset === assetId);
+      if (found) return { pageId: page.id, annot: found };
+    }
+    return null;
   }
 
   /**
@@ -860,7 +904,9 @@ export class Editor extends EventTarget {
         }
         const handle = this.handleAt(view, e.clientX, e.clientY);
         if (handle >= 0) {
-          this.drag = { kind: 'handle', view, original: this.selectedAnnot()!, index: handle };
+          const original = this.selectedAnnot()!;
+          this.drag = { kind: 'handle', view, original, index: handle };
+          this.holdPicture(view, original);
           this.viewer.beginLive(pageId, this.selection!.id);
           capture();
           return;

@@ -5791,6 +5791,18 @@ async function imageMoveTest() {
   check('dragging moves the picture', Math.abs(moved.x - (box.x + 60)) < 2 && Math.abs(moved.y - (box.y + 80)) < 2, JSON.stringify(moved));
   check('the locator still says where the file has it', Math.abs(moved.native.x - box.x) < 0.5, JSON.stringify(moved.native));
 
+  // the page itself is drawn again, with the picture where it was dropped
+  const redrawn = await win.waitForFunction(() => {
+    const doc = window.__inkleaf.getDoc();
+    return !!doc.projectionFor(doc.pages[0].src);
+  }, null, { timeout: 20000 }).then(() => true, () => false);
+  check('the page is drawn with the picture moved, before any save', redrawn);
+  check('and nothing is laid over the picture any more', await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return !doc.images.has(a.asset);
+  }));
+
   // one undo takes the whole drag back, in a single step
   await win.evaluate(() => void window.__inkleaf.run('undo'));
   const undone = await win.evaluate(() => {
@@ -5802,6 +5814,10 @@ async function imageMoveTest() {
   // a second undo takes the lifted mark away, so the next pick starts clean
   await win.evaluate(() => void window.__inkleaf.run('undo'));
   await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 0);
+  check('undo draws the page as the file has it again', await win.waitForFunction(() => {
+    const doc = window.__inkleaf.getDoc();
+    return !doc.projectionFor(doc.pages[0].src);
+  }, null, { timeout: 20000 }).then(() => true, () => false));
 
   // drag it again, save, and look at the file
   const before = pagePictures(path.join(fixtures, 'objects.pdf'));
@@ -5815,6 +5831,15 @@ async function imageMoveTest() {
   await win.mouse.move(shift.x, shift.y, { steps: 8 });
   await win.mouse.up();
   const savedFile = path.join(out, 'objects-moved.pdf');
+  // a source swapped under the mark (OCR adds a text layer): the picture is
+  // still where the mark says it is, so the mark stays and the save goes ahead
+  const kept = await win.evaluate(async () => {
+    const doc = window.__inkleaf.getDoc();
+    const page = doc.pages[0];
+    await doc.replaceSource(page.src, doc.sources.get(page.src).bytes.slice());
+    return doc.annots(page.id).filter((a) => a.type === 'image' && a.native).length;
+  });
+  check('a swapped source keeps a picture mark whose picture is still there', kept === 1, String(kept));
   await save(win, savedFile);
   const after = pagePictures(savedFile);
   check('the file still holds one picture, not two', after.split(' ')[0].startsWith('1|'), after);

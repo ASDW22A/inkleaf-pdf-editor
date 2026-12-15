@@ -248,24 +248,35 @@ function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
   ctx.restore();
 }
 
-function drawImage(ctx: CanvasRenderingContext2D, a: ImageAnnot, img: HTMLImageElement | undefined) {
+function drawImage(ctx: CanvasRenderingContext2D, a: ImageAnnot, img: CanvasImageSource | undefined) {
   const { lw, lh } = imageLocalSize(a);
   ctx.translate(a.x + a.w / 2, a.y + a.h / 2);
   ctx.rotate(a.angle * RAD);
   ctx.scale(1, -1);
-  if (img?.complete && img.naturalWidth) {
+  if (pictureReady(img)) {
     ctx.drawImage(img, -lw / 2, -lh / 2, lw, lh);
-  } else {
+  } else if (!a.native) {
     ctx.fillStyle = 'rgba(120,120,120,0.15)';
     ctx.fillRect(-lw / 2, -lh / 2, lw, lh);
   }
+  // a picture the page itself drew is on the page already; with no copy to
+  // show, a grey box here would only cover it
 }
+
+/** A picture that can be drawn yet: a decoded image, or anything drawn live (a canvas). */
+function pictureReady(img: CanvasImageSource | undefined): img is CanvasImageSource {
+  if (!img) return false;
+  if (img instanceof HTMLImageElement) return img.complete && img.naturalWidth > 0;
+  return true;
+}
+
+export type ImageMap = Map<string, CanvasImageSource>;
 
 /**
  * Draws one annotation. The context's transform must already map PDF user
  * space to canvas pixels.
  */
-export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<string, HTMLImageElement>) {
+export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: ImageMap) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -437,7 +448,7 @@ export function drawAnnots(
   ctx: CanvasRenderingContext2D,
   transform: Transform,
   annots: Annot[],
-  images: Map<string, HTMLImageElement>,
+  images: ImageMap,
   options: DrawOptions = {},
 ) {
   const hl = options.highlights ?? null;
