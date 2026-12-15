@@ -113,3 +113,11 @@ When upstream bumps its version, a release is cut by hand: run `.github/workflow
 - [ ] No new dependencies; `core/` and `mobile/` source untouched; SPDX headers; i18n keys added
 - [ ] PR body: files changed + why each upstream-file diff is merge-safe, CI run link, deviations from this plan (if any)
 - [ ] Merge it yourself once every check is green (`gh pr merge <n> --merge --delete-branch`), then confirm `main` is green. Report the merged commit.
+
+## Workflow changes (hard rule)
+
+A workflow bug costs a Windows build cycle, so a change under `.github/workflows/` is checked before it is pushed, the same way typecheck and the suite are:
+
+- Run `actionlint` over the changed workflow files. It catches syntax, expression and runner mistakes before GitHub does. `shellcheck` behind it catches shell mistakes inside `run:` blocks when it is installed.
+- **Any step that runs bash on a Windows runner must declare `shell: bash`.** A `windows-latest` runner runs a `run:` block under PowerShell unless told otherwise, where a bash script does not parse: on 2026-12-15 the release step that attaches the installers died with `Missing '(' after 'if'` after the installers had been built and uploaded, costing a full rebuild. `actionlint` cannot see this, because the workflow is valid either way, so read every changed step and confirm its shell by eye.
+- A workflow change that only publishes (a release, an upload) is exercised by running it once from the Actions tab against the commit that needs it, not by trusting the diff.
