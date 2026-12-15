@@ -46,6 +46,8 @@ import {
 } from './fonts';
 import type { Face } from './custom-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
+
+import { placementsOn } from './placement';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -558,6 +560,8 @@ class Writer {
         // real PDF annotations and form fields, added separately
         break;
       case 'image': {
+        // a picture the file itself drew is moved, not drawn again here
+        if (a.native) break;
         const image = await this.image(a.asset);
         if (!image) break;
         const { lw, lh } = imageLocalSize(a);
@@ -580,13 +584,15 @@ class Writer {
 function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, RedactJob[]> {
   const bySource = new Map<string, RedactJob[]>();
   for (const page of pages) {
-    const rects = doc
-      .annots(page.id)
+    const annots = doc.annots(page.id);
+    const rects = annots
       .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : []))
       .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
-    if (!rects.length) continue;
+    // pictures the file drew, which the save moves instead of drawing again
+    const placements = placementsOn(annots);
+    if (!rects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;

@@ -196,6 +196,13 @@ export interface ImageAnnot extends Base, Box {
    */
   ratio?: number;
   asset: string;
+  /**
+   * Set when this is a picture the PDF itself drew, and the mark only stands
+   * for where it should go: the box it was found at. The save moves the real
+   * object's placement in the content stream and never draws this mark, so the
+   * file keeps the original bytes (see exporter.ts).
+   */
+  native?: { x: number; y: number; w: number; h: number };
 }
 
 /** A sticky note: an icon on the page with a comment behind it. */

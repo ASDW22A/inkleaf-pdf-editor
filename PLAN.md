@@ -99,7 +99,7 @@ Create **public** repo `ASDW22A/inkleaf2-releases` (installers/update feed can't
 
 Automated weekly since 2026-12-14: `.github/workflows/upstream-sync.yml` runs every Monday 04:17 UTC (or on demand from the Actions tab), merges `priyanshdas/inkleaf` into the `upstream-sync` branch with the Windows-only exclusions applied, and opens one rolling PR. It never writes `main`. A conflict outside the excluded paths aborts the run and leaves everything untouched.
 
-When upstream bumps its version, `.github/workflows/release-tag.yml` cuts `inkleaf v<version> -fork4` on `main` with the tag `v<version>-fork4` and starts the Windows installer build. Expected intentional divergences (keep them on conflict): deleted `flatpak.yml`/`pages.yml`, Windows-only `ci.yml`/`release.yml`, fork-only files (`qat.ts`, `object-scan.ts`, `PLAN.md`). Everything else should merge clean.
+When upstream bumps its version, a release is cut by hand: run `.github/workflows/release-tag.yml` from the Actions tab and it tags `main` as `v<version>-fork4` and creates the release. Nothing publishes itself - not a push, not a merge, not a build - and the Windows installers are built by hand too. Expected intentional divergences (keep them on conflict): deleted `flatpak.yml`/`pages.yml`, Windows-only `ci.yml`/`release.yml`, fork-only files (`qat.ts`, `object-scan.ts`, `PLAN.md`). Everything else should merge clean.
 
 ## Additions after the phases
 

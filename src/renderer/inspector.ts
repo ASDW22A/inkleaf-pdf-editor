@@ -504,7 +504,11 @@ export class Inspector {
       h('dt', {}, t('Position')), h('dd', {}, `${round(b.x)}, ${round(b.y)} pt`),
       h('dt', {}, t('Size')), h('dd', {}, `${round(b.w)} × ${round(b.h)} pt`),
       sel.unavailable ? h('dt', {}, t('Note')) : null,
-      sel.unavailable ? h('dd', {}, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null);
+      sel.unavailable ? h('dd', {}, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null,
+      sel.kind === 'image' && !sel.unavailable ? h('dt', {}, t('Note')) : null,
+      sel.kind === 'image' && !sel.unavailable
+        ? h('dd', {}, t('Replacing this picture removes it, and anything underneath it, from the file.'))
+        : null);
   }
 
   private objectActions(sel: ObjectSelection) {

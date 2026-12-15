@@ -21,7 +21,7 @@
 
 use crate::compress::{channels, encode_jpeg, filters, int, unwrap_layers};
 use crate::fonts::{self, FontMetrics};
-use crate::redact::{self, apply, bounds, mul, Matrix, Rect, IDENTITY};
+use crate::redact::{self, apply, bounds, mul, normalised, Matrix, Placement, Rect, IDENTITY};
 use crate::stray_pages::unlink;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
@@ -38,11 +38,15 @@ pub struct PageOutcome {
     /// Reasons the page can't be redacted safely. Any of these stops the save.
     pub problems: Vec<String>,
     pub touched_mcids: Vec<i64>,
+    /// Pictures drawn somewhere else.
+    pub placed: usize,
+    /// Pictures that were asked for but aren't where they were said to be.
+    pub unplaced: Vec<[f64; 4]>,
 }
 
 impl PageOutcome {
     pub fn changed(&self) -> bool {
-        self.removed_glyphs + self.cleaned_images + self.removed_annots > 0
+        self.removed_glyphs + self.cleaned_images + self.removed_annots + self.placed > 0
     }
 }
 
@@ -110,12 +114,15 @@ fn redact_content(
     data: &[u8],
     resources: &Dictionary,
     rects: &[Rect],
+    placements: &[Placement],
+    used: &mut Vec<bool>,
     ctm: Matrix,
     depth: usize,
     out: &mut PageOutcome,
 ) -> (Option<Vec<u8>>, Option<Dictionary>) {
     let fonts = fonts_of(doc, resources);
-    let (rewritten, report) = redact::redact_stream(data, &fonts, rects, ctm);
+    let image_names = image_names(doc, resources);
+    let (_, report) = redact::redact_stream(data, &fonts, rects, ctm);
     out.removed_glyphs += report.removed_glyphs;
     out.cleaned_images += report.removed_inline_images;
     for f in report.skipped_fonts {
@@ -141,7 +148,7 @@ fn redact_content(
         let Some(Object::Reference(id)) = original.as_ref().and_then(|d| d.get(name).ok()).cloned() else { continue };
         let Ok(stream) = doc.get_object(id).and_then(Object::as_stream).cloned() else { continue };
         let replacement = match name_of(&stream.dict, b"Subtype") {
-            Some(b"Form") => redact_form(doc, &stream, resources, rects, *at, depth, out),
+            Some(b"Form") => redact_form(doc, &stream, resources, rects, placements, used, *at, depth, out),
             Some(b"Image") => clean_image(doc, &stream, rects, *at, out, true),
             _ => None,
         };
@@ -157,22 +164,48 @@ fn redact_content(
             renames.insert(nth, fresh);
         }
     }
-    if renames.is_empty() {
-        return (own_changed.then_some(rewritten), None);
-    }
     // a name no longer drawn anywhere here comes off the list, or the
     // uncleaned original would stay in the file through it
-    for (name, _) in &report.drawn {
-        let still_used = report.drawn.iter().enumerate().any(|(nth, (n, _))| n == name && !renames.contains_key(&nth));
-        if !still_used {
-            xobjects.remove(name);
+    if !renames.is_empty() {
+        for (name, _) in &report.drawn {
+            let still_used = report.drawn.iter().enumerate().any(|(nth, (n, _))| n == name && !renames.contains_key(&nth));
+            if !still_used {
+                xobjects.remove(name);
+            }
         }
     }
-    let (rewritten, _) = redact::redact_stream_with(data, &fonts, rects, ctm, &renames);
+    // one more pass: the new names, and the pictures to draw elsewhere
+    let edits = redact::StreamEdits { renames: &renames, image_names: &image_names, placements, used };
+    let (rewritten, report) = redact::redact_stream_edits(data, &fonts, rects, ctm, edits);
+    out.placed += report.placed;
+    if renames.is_empty() {
+        return ((own_changed || report.placed > 0).then_some(rewritten), None);
+    }
     let mut new_resources = resources.clone();
     new_resources.set("XObject", xobjects);
     (Some(rewritten), Some(new_resources))
 }
+/// Whether two areas touch, however their corners were given.
+fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
+    let (a, b) = (normalised(a), normalised(b));
+    a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
+}
+
+/// The resource names on this page (or in this form) that are pictures.
+fn image_names(doc: &Document, resources: &Dictionary) -> HashSet<Vec<u8>> {
+    let Some(xobjects) = dict_at(doc, resources, b"XObject") else { return HashSet::new() };
+    xobjects
+        .iter()
+        .filter(|(_, obj)| {
+            let Object::Reference(id) = obj else { return false };
+            doc.get_object(*id)
+                .and_then(Object::as_stream)
+                .is_ok_and(|s| name_of(&s.dict, b"Subtype") == Some(b"Image".as_slice()))
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
 /// A Form XObject drawn at `at`: redacted into a fresh copy, since the same
 /// form may also be drawn on pages that aren't being redacted.
 fn redact_form(
@@ -180,6 +213,8 @@ fn redact_form(
     stream: &Stream,
     parent_resources: &Dictionary,
     rects: &[Rect],
+    placements: &[Placement],
+    used: &mut Vec<bool>,
     at: Matrix,
     depth: usize,
     out: &mut PageOutcome,
@@ -189,10 +224,13 @@ fn redact_form(
         .map(|m| [m[0], m[1], m[2], m[3], m[4], m[5]])
         .unwrap_or(IDENTITY);
     let ctm = mul(&matrix, &at);
-    // a form that can't reach any box can be left alone
+    // a form that can't reach any box, and holds no picture to move, can be
+    // left alone
     if let Some(b) = numbers(doc, &stream.dict, b"BBox").filter(|b| b.len() == 4) {
         let area = bounds(&ctm, b[0], b[1], b[2], b[3]);
-        if !rects.iter().any(|r| r.overlaps(area)) {
+        let wanted = rects.iter().any(|r| r.overlaps(area))
+            || placements.iter().enumerate().any(|(i, p)| !used[i] && overlaps(p.box4, area));
+        if !wanted {
             return None;
         }
     }
@@ -205,7 +243,7 @@ fn redact_form(
         return None;
     };
     let resources = dict_at(doc, &stream.dict, b"Resources").unwrap_or_else(|| parent_resources.clone());
-    let (content, new_resources) = redact_content(doc, &data, &resources, rects, ctm, depth + 1, out);
+    let (content, new_resources) = redact_content(doc, &data, &resources, rects, placements, used, ctm, depth + 1, out);
     if content.is_none() && new_resources.is_none() {
         return None;
     }
@@ -546,10 +584,17 @@ pub fn settle_own_marks(doc: &mut Document, page: ObjectId, drop: bool) {
 
 /// Redacts everything on one page under `rects`.
 pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOutcome {
+    redact_page_edits(doc, page, rects, &[])
+}
+
+/// Redacts under `rects` and draws the placed pictures somewhere else.
+pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], placements: &[Placement]) -> PageOutcome {
     let mut out = PageOutcome::default();
+    let mut used = vec![false; placements.len()];
     let resources = page_resources(doc, page);
     let content = doc.get_page_content(page);
-    let (new_content, new_resources) = redact_content(doc, &content, &resources, rects, IDENTITY, 0, &mut out);
+    let (new_content, new_resources) =
+        redact_content(doc, &content, &resources, rects, placements, &mut used, IDENTITY, 0, &mut out);
 
     if let Some(bytes) = new_content {
         let mut stream = Stream::new(Dictionary::new(), bytes);
@@ -574,6 +619,7 @@ pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOu
             p.remove(b"Thumb");
         }
     }
+    out.unplaced = placements.iter().enumerate().filter(|(i, _)| !used[*i]).map(|(_, p)| p.box4).collect();
     out
 }
 
@@ -667,6 +713,121 @@ mod tests {
 
         settle_own_marks(&mut doc, page, true);
         assert_eq!(doc.get_page_contents(page), vec![base]);
+    }
+
+    fn placement(area: [f64; 4], matrix: Matrix) -> Placement {
+        Placement { box4: area, matrix }
+    }
+
+    /// Where the picture ends up on the page: the matrix written around the
+    /// `Do`, composed with the one already in force there.
+    fn moved_to(content: &str, name: &str, ambient: Matrix) -> Matrix {
+        let at = content
+            .find(&format!(" cm /{name} Do Q"))
+            .unwrap_or_else(|| panic!("no placement in {content:?}"));
+        let start = content[..at].rfind("q ").expect("a q before the placement") + 2;
+        let nums: Vec<f64> = content[start..at].split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        assert_eq!(nums.len(), 6, "{content:?}");
+        mul(&[nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]], &ambient)
+    }
+
+    fn assert_matrix(actual: Matrix, wanted: Matrix, content: &str) {
+        for i in 0..6 {
+            assert!((actual[i] - wanted[i]).abs() < 1e-6, "{actual:?} should be {wanted:?} in {content:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_is_drawn_elsewhere_without_its_bytes_changing() {
+        let (mut doc, page) = sample();
+        let before = texts(&doc);
+        let image_before = {
+            let res = page_resources(&doc, page);
+            let xobjects = dict_at(&doc, &res, b"XObject").unwrap();
+            doc.get_object(xobjects.get(b"Im").unwrap().as_reference().unwrap()).unwrap().as_stream().unwrap().content.clone()
+        };
+        // it sits at 250 400 100x100 and should move to 0 600 100x100
+        let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
+        let out = redact_page_edits(&mut doc, page, &[], &moves);
+        assert_eq!(out.placed, 1);
+        assert!(out.unplaced.is_empty());
+        assert_eq!(out.removed_glyphs, 0);
+        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
+        // it was drawn at 250 400 100x100; it now covers 0 600 100x100
+        assert_matrix(
+            moved_to(&content, "Im", [100.0, 0.0, 0.0, 100.0, 250.0, 400.0]),
+            [100.0, 0.0, 0.0, 100.0, 0.0, 600.0],
+            &content,
+        );
+        // the picture itself is the same bytes, and the text is untouched
+        let res = page_resources(&doc, page);
+        let xobjects = dict_at(&doc, &res, b"XObject").unwrap();
+        let after = doc.get_object(xobjects.get(b"Im").unwrap().as_reference().unwrap()).unwrap().as_stream().unwrap().content.clone();
+        assert_eq!(texts(&doc).matches("SECRET").count(), 1, "the words are still there");
+        assert_eq!(image_before, after);
+    }
+
+    #[test]
+    fn a_placement_is_expressed_in_the_space_the_picture_is_drawn_in() {
+        let (mut doc, page) = sample();
+        // drawn through a 50,20 shift, so the new matrix has to undo that
+        let content = doc.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 50 20 cm q 100 0 0 100 250 400 cm /Im Do Q Q".to_vec()));
+        doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
+        let moves = [placement([300.0, 420.0, 400.0, 520.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
+        let out = redact_page_edits(&mut doc, page, &[], &moves);
+        assert_eq!(out.placed, 1);
+        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
+        let ambient = mul(&[100.0, 0.0, 0.0, 100.0, 250.0, 400.0], &[1.0, 0.0, 0.0, 1.0, 50.0, 20.0]);
+        assert_matrix(moved_to(&content, "Im", ambient), [100.0, 0.0, 0.0, 100.0, 0.0, 600.0], &content);
+    }
+
+    #[test]
+    fn a_placement_that_finds_no_picture_there_is_reported() {
+        let (mut doc, page) = sample();
+        let before = doc.get_page_content(page);
+        let moves = [placement([0.0, 0.0, 10.0, 10.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
+        let out = redact_page_edits(&mut doc, page, &[], &moves);
+        assert_eq!(out.placed, 0);
+        assert_eq!(out.unplaced.len(), 1);
+        assert_eq!(before, doc.get_page_content(page), "nothing is written when nothing moved");
+    }
+
+    #[test]
+    fn a_picture_inside_a_form_is_moved_where_the_form_is_drawn() {
+        let (mut doc, page) = sample();
+        // the form is drawn at 0,700 and 0,100; put a picture in it
+        let image = {
+            let res = page_resources(&doc, page);
+            dict_at(&doc, &res, b"XObject").unwrap().get(b"Im").unwrap().as_reference().unwrap()
+        };
+        let form = doc.add_object(Stream::new(
+            dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+                "Resources" => dictionary! { "XObject" => dictionary! { "Im" => image } } },
+            b"q 100 0 0 100 0 0 cm /Im Do Q".to_vec(),
+        ));
+        let content = doc.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 0 300 cm /Fm Do Q".to_vec()));
+        {
+            let page_dict = doc.get_object_mut(page).unwrap().as_dict_mut().unwrap();
+            page_dict.set("Contents", content);
+            page_dict.set("Resources", dictionary! { "XObject" => dictionary! { "Fm" => form } });
+        }
+        // inside the form it sits at 0,0 100x100; drawn at 0,300 that is 0 300 100 400
+        let moves = [placement([0.0, 300.0, 100.0, 400.0], [100.0, 0.0, 0.0, 100.0, 200.0, 500.0])];
+        let out = redact_page_edits(&mut doc, page, &[], &moves);
+        assert_eq!(out.placed, 1, "the form is opened for a picture that has to move");
+        // the form was given a fresh copy, so read it back through the page
+        let res = page_resources(&doc, page);
+        let xobjects = dict_at(&doc, &res, b"XObject").unwrap();
+        let fresh = xobjects.iter().find(|(name, _)| name.starts_with(b"Fm")).map(|(_, o)| o.clone()).unwrap();
+        let form_content = doc.get_object(fresh.as_reference().unwrap()).unwrap().as_stream().unwrap().decompressed_content().unwrap();
+        let form_content = String::from_utf8(form_content).unwrap();
+        // inside the form the picture is drawn at 0,0 100x100, and the form
+        // itself is drawn 300 up: it should now cover 200 500 100x100
+        assert_matrix(
+            moved_to(&form_content, "Im", [100.0, 0.0, 0.0, 100.0, 0.0, 300.0]),
+            [100.0, 0.0, 0.0, 100.0, 200.0, 500.0],
+            &form_content,
+        );
     }
 
     #[test]

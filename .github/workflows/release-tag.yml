@@ -1,22 +1,20 @@
-# Cuts a release when the version changes.
+# Cuts a release, but only when the maintainer asks for one.
 #
-# The app's version lives in package.json, and this fork follows upstream's
-# version: the weekly sync merges upstream's "Release X.Y.Z" commit, which
-# bumps package.json. As soon as that lands on main, this tags the commit
-# `vX.Y.Z-fork4` and cuts a release titled `inkleaf vX.Y.Z -fork4`. The Windows
-# installers are built only when the maintainer asks for them (release.yml runs
-# on demand), so a release does not spend Windows runner minutes by itself.
+# Nothing is published by itself. This runs from the Actions tab (Run workflow)
+# and nowhere else: no push, no merge, no version bump starts it. That is
+# deliberate - a release is a promise to whoever downloads it, and it should be
+# made on purpose.
 #
-# The number is upstream's, unchanged, so the mirror is obvious; the -fork4
-# suffix says which fork cut it.
+# The app's version lives in package.json and follows upstream's: the weekly
+# sync merges upstream's "Release X.Y.Z" commit. When the maintainer runs this,
+# it tags the commit `vX.Y.Z-fork4` and cuts a release titled
+# `inkleaf vX.Y.Z -fork4`. The number is upstream's, unchanged, so the mirror is
+# obvious; the -fork4 suffix says which fork cut it.
 #
-# It is idempotent: a version that already has a release is left alone, so it
-# is safe on every push to main and can be run by hand from the Actions tab.
+# It is idempotent: a version that already has a release is left alone.
 name: Release tag
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

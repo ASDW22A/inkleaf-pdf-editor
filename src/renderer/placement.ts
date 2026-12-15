@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Where a moved picture goes.
+//
+// A picture the PDF itself drew is never copied: its bytes stay as they are
+// and only the matrix it is drawn through changes. The save does that to the
+// file (exporter.ts) and the display does it to a throwaway copy of the page
+// (projections.ts), from the same numbers worked out here.
+
+import { imageLocalSize, rotateVec } from './geometry';
+import type { Annot, ImageAnnot, PageRef } from './types';
+
+export interface Placement {
+  /** Where the picture sits in the file: [left, bottom, right, top], page space. */
+  box: [number, number, number, number];
+  /** Where its own unit square should land, page space. */
+  matrix: number[];
+}
+
+/** The matrix that maps a picture's own unit square onto the page. */
+export function imagePlacement(a: ImageAnnot): number[] {
+  const { lw, lh } = imageLocalSize(a);
+  const [dx, dy] = rotateVec(-lw / 2, -lh / 2, a.angle);
+  const rad = (a.angle * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return [lw * cos, lw * sin, -lh * sin, lh * cos, a.x + a.w / 2 + dx, a.y + a.h / 2 + dy];
+}
+
+/** True when the mark no longer draws the picture where the file has it. */
+export function movedPicture(a: ImageAnnot): boolean {
+  const at = a.native;
+  if (!at) return false;
+  const was = imagePlacement({ ...a, x: at.x, y: at.y, w: at.w, h: at.h });
+  return imagePlacement(a).some((v, i) => Math.abs(v - was[i]) > 0.01);
+}
+
+/** A page's moved pictures, in the shape the core takes (see core.ts RedactJob). */
+export function placementsOn(annots: readonly Annot[]): Placement[] {
+  const found: Placement[] = [];
+  for (const a of annots) {
+    if (a.type !== 'image' || !a.native || !movedPicture(a)) continue;
+    const at = a.native;
+    found.push({ box: [at.x, at.y, at.x + at.w, at.y + at.h], matrix: imagePlacement(a) });
+  }
+  return found;
+}
+
+/** What one source needs moved, by the file's own page number. */
+export function sourcePlacements(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): { page: number; placements: Placement[] }[] {
+  const jobs: { page: number; placements: Placement[] }[] = [];
+  for (const page of doc.pages) {
+    if (page.src !== srcId) continue;
+    const placements = placementsOn(doc.annots(page.id));
+    if (placements.length) jobs.push({ page: page.index, placements });
+  }
+  return jobs;
+}
+
+/**
+ * Identifies what a source's display copy should show, so a copy made earlier
+ * can be told apart from one the marks have since made out of date. Empty when
+ * nothing on that source has moved.
+ */
+export function placementSignature(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): string {
+  const jobs = sourcePlacements(doc, srcId);
+  return jobs.length ? JSON.stringify(jobs) : '';
+}

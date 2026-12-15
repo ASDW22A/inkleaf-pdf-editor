@@ -12,6 +12,7 @@ import { NO_DECOR } from './document';
 import { DISCORD_URL, DONATE_URL, ISSUES_URL, REDDIT_URL, REPO_URL } from '../shared/config';
 import { isMobile, supports } from '../shared/platform';
 import { AutoSave, SaveState } from './autosave';
+import { Projections } from './projections';
 import type { Box } from './types';
 import type { ReadingMode } from './viewer';
 import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands';
@@ -185,6 +186,21 @@ const autosave = new AutoSave({
   changed: () => updateSaveState(),
 });
 
+/**
+ * Display copies of pages whose own pictures have been moved: a move shows on
+ * the page itself rather than as a copy laid over it (projections.ts). The file
+ * is untouched, and the save re-applies the same placements to its bytes.
+ */
+const projections = new Projections({
+  doc: () => doc,
+  busy: () => editor.gesturing || isModalOpen(),
+  changed: (srcId) => {
+    editor.forgetPictures(srcId);
+    viewer.invalidateSource(srcId);
+    thumbs.schedule();
+  },
+});
+
 const SAVE_LABELS: Record<SaveState, [string, string]> = {
   saved: ['check', msg('Saved')],
   saving: ['refresh-cw', msg('Saving…')],
@@ -287,6 +303,7 @@ function onDocChange(event: Event) {
     viewer.redraw();
     inspector.render();
     findBar.refresh();
+    projections.schedule();
   }
   if (kind === 'annots' || kind === 'all') {
     for (const id of pageIds ?? []) redrawQueued.add(id);
@@ -296,6 +313,9 @@ function onDocChange(event: Event) {
       redrawQueued = new Set();
     });
     thumbs.schedule();
+    // a picture the page drew, moved or undone: the page has to be drawn again
+    editor.forgetPictures();
+    projections.schedule();
   }
   if (kind === 'forms' || kind === 'all') forms.sync();
   if (kind === 'decor' || kind === 'all') {
@@ -523,6 +543,8 @@ function activate(tab: Tab | null) {
   xfaBar.update(doc);
   void sigBar.update(doc);
   renderSide();
+  // the tab in front may already have pictures moved in it
+  projections.schedule();
   updateChrome();
 }
 
@@ -595,6 +617,7 @@ function replaceTabDoc(old: EditorDoc, next: EditorDoc) {
   }
   watchDoc(next);
   autosave.forget(old);
+  projections.forget();
   tab.doc = next;
   if (tab === activeTab) {
     activeTab = null;
@@ -625,6 +648,7 @@ async function closeTab(tab: Tab): Promise<boolean> {
   if (index < 0) return true;
   tabs.splice(index, 1);
   autosave.forget(tab.doc);
+  projections.forget();
   if (tab === activeTab) {
     activeTab = null;
     activate(tabs[Math.min(index, tabs.length - 1)] ?? null);

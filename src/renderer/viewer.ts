@@ -573,6 +573,21 @@ export class Viewer extends EventTarget {
     this.scheduleRender(0);
   }
 
+  /**
+   * Draws the pages of one source again, after its display copy changed. The
+   * page already on screen stays up until the new one is ready, so a moved
+   * picture doesn't blink.
+   */
+  invalidateSource(srcId: string) {
+    let any = false;
+    for (const v of this.views.values()) {
+      if (v.ref.src !== srcId) continue;
+      v.renderedKey = '';
+      any = true;
+    }
+    if (any) this.scheduleRender(0);
+  }
+
   private scheduleRender(delay: number) {
     clearTimeout(this.renderTimer);
     this.renderTimer = window.setTimeout(() => this.kick(), delay);
@@ -610,12 +625,17 @@ export class Viewer extends EventTarget {
   private ensurePage(view: PageView): PageViewport | Promise<PageViewport> {
     const doc = this.doc!;
     const rotation = doc.displayRotation(view.ref);
-    const pdf = doc.sources.get(view.ref.src)!.pdf;
-    // a source swapped out (OCR) means the page object is stale
+    // a display copy stands in for the source while a picture of its own is
+    // drawn somewhere else (projections.ts)
+    const pdf = doc.projectionFor(view.ref.src) ?? doc.sources.get(view.ref.src)!.pdf;
+    // a source swapped out (OCR), or a display copy put in its place, means
+    // the page object is stale, and so is everything drawn from it
     if (view.pdfPage && view.pdfDoc === pdf) {
       view.viewport = pageViewport(view.pdfPage, this.scale, rotation, view.ref.crop);
       return view.viewport;
     }
+    view.renderedKey = '';
+    view.previewKey = '';
     return pdf.getPage(view.ref.index + 1).then((page) => {
       view.pdfPage = page;
       view.pdfDoc = pdf;
