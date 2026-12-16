@@ -210,6 +210,11 @@ const SAVE_LABELS: Record<SaveState, [string, string]> = {
   error: ['info', msg('Couldn’t auto-save')],
 };
 
+/** A save that takes a moment is worth a label; one that takes a blink is not. */
+const SAVING_LABEL_AFTER = 250;
+let savingSince = 0;
+let savingTimer = 0;
+
 function updateSaveState() {
   const el = $('#save-state');
   if (!doc) {
@@ -217,6 +222,27 @@ function updateSaveState() {
     return;
   }
   const state = autosave.state(doc);
+  // "saving" also covers the quiet moment before a save starts, which lasts as
+  // long as the debounce: showing the label then reads as the app being busy for
+  // seconds when the write itself takes a blink. The label waits for the write.
+  if (state === 'saving' && !autosave.writing(doc)) {
+    clearTimeout(savingTimer);
+    savingTimer = window.setTimeout(updateSaveState, 100);
+    return;
+  }
+  // A write that takes a blink isn't worth a label either.
+  if (state === 'saving') {
+    if (!savingSince) savingSince = performance.now();
+    const waited = performance.now() - savingSince;
+    if (waited < SAVING_LABEL_AFTER) {
+      clearTimeout(savingTimer);
+      savingTimer = window.setTimeout(updateSaveState, SAVING_LABEL_AFTER - waited);
+      return;
+    }
+  } else {
+    savingSince = 0;
+    clearTimeout(savingTimer);
+  }
   const [iconName, label] = SAVE_LABELS[state];
   el.dataset.state = state;
   el.title = state === 'error' ? t('Auto-save failed: {message}', { message: autosave.error(doc) ?? '' })
@@ -3214,3 +3240,4 @@ async function startEngineMode() {
 }
 
 start();
+
