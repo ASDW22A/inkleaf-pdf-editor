@@ -56,7 +56,10 @@ export class AutoSave {
     } catch {
       // storage unavailable: default on
     }
-    this.enabled = saved !== 'off';
+    // Saving happens when you save, and closing with changes asks. Constant
+    // auto-saving is not what this editor is for, so it starts off; the toggle
+    // still turns it on and remembers that.
+    this.enabled = saved === 'on';
     window.setInterval(() => this.copyForRecovery(), RECOVERY_EVERY);
   }
 
@@ -106,6 +109,11 @@ export class AutoSave {
 
   error(doc: EditorDoc): string | null {
     return this.info(doc).error;
+  }
+
+  /** Is the document's file being written right now? (state() says "saving" for the quiet moment before it too.) */
+  writing(doc: EditorDoc): boolean {
+    return this.saving.has(doc);
   }
 
   /** Called after every committed change (and undo/redo) to a document. */
