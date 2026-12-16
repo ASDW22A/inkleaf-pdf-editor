@@ -53,6 +53,21 @@ jobs:
           fi
           npm run dist:win
 
+      # an installed copy finds a new version through latest.yml and downloads
+      # only the changed blocks through the blockmap: without them a build is
+      # not an update, so a release must not go out without them
+      - name: Check the update files were built
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l dist
+          for f in dist/latest.yml dist/Inkleaf-Setup.exe.blockmap; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f was not built, so an installed copy could not update itself"
+              exit 1
+            fi
+          done
+
       - name: Upload the installers
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
@@ -61,6 +76,8 @@ jobs:
           path: |
             dist/Inkleaf-Setup.exe
             dist/Inkleaf-Portable.exe
+            dist/latest.yml
+            dist/Inkleaf-Setup.exe.blockmap
           if-no-files-found: error
 
       - name: Attach the installers to the release
@@ -108,6 +125,11 @@ jobs:
             exit 0
           fi
 
-          gh release upload "$tag" dist/Inkleaf-Setup.exe dist/Inkleaf-Portable.exe --clobber
-          echo "Attached both installers to ${tag}."
+          # latest.yml is what the installed app reads to find a new version,
+          # and the blockmap is what lets it download only the blocks that
+          # changed instead of the whole 130 MB installer again. Both are
+          # written next to the installers by `npm run dist:win`.
+          gh release upload "$tag" dist/Inkleaf-Setup.exe dist/Inkleaf-Portable.exe \
+            dist/latest.yml dist/Inkleaf-Setup.exe.blockmap --clobber
+          echo "Attached both installers, latest.yml and the blockmap to ${tag}."
           echo "https://github.com/${{ github.repository }}/releases/tag/${tag}" >> "$GITHUB_STEP_SUMMARY"
