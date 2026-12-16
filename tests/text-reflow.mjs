@@ -62,7 +62,10 @@ await win.mouse.dblclick(second.x, second.y);
 await win.waitForTimeout(1000);
 const lifted = await marks();
 const paragraph = lifted.find((a) => a.type === 'replace');
-check('editing a line picks up the whole paragraph, not just the line', !!paragraph && (paragraph.text || '').includes('\n'), JSON.stringify(paragraph));
+const words = (paragraph?.text || '').split(/\s+/).filter(Boolean);
+check('editing a line picks up the whole paragraph, not just the line', !!paragraph && words.length > 20 && words[0] === 'The' && /you did\.$/.test((paragraph.text || '').trim()), JSON.stringify(paragraph));
+// one flowing string, so a later re-wrap breaks at the width and not at the old breaks
+check('and it holds it as one flowing string, not one line per line of the page', !!paragraph && !/\n/.test(paragraph.text), JSON.stringify(paragraph?.text.slice(0, 80)));
 check('and it keeps the block\'s own width', paragraph && paragraph.wrap > 300, JSON.stringify({ wrap: paragraph?.wrap }));
 check('the size of the letters is the run\'s own', paragraph && paragraph.size === 12, JSON.stringify({ size: paragraph?.size }));
 const before = await height();

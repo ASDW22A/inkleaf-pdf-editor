@@ -240,7 +240,11 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
   const { background, ink } = sampleColors(viewer, view, cover);
   const size = Math.round(run.size * 10) / 10;
   const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
-  const text = lines.map((line) => lineText(line)).join('\n');
+  // the paragraph's words as one flowing string: its old line breaks are not
+  // breaks any more once it re-wraps, and keeping them would wrap each old line
+  // again on top of the block's own measure (bolding one word was enough to
+  // turn four lines into six, with orphan words)
+  const text = lines.map((line) => lineText(line)).join(' ');
   // the frame starts at the top of the first line's box, a little above its baseline
   const firstLine = lines[0];
   const firstBaseline = Math.max(...firstLine.map((r) => r.y));

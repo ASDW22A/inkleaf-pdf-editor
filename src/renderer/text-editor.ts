@@ -244,10 +244,12 @@ export class TextEditor {
       backgroundColor: annot.background ?? 'transparent',
       boxShadow: pad ? `0 0 0 ${pad}px ${annot.background}` : '',
       opacity: String(annot.opacity ?? 1),
-      paddingRight: '2px',
+      // a box that wraps gets no slack: any extra room would let the box fit a
+      // word the page cannot, and the words would jump when the box closed
+      paddingRight: wraps ? '0' : '2px',
       whiteSpace: wraps ? 'pre-wrap' : 'pre',
       overflowWrap: wraps ? 'anywhere' : 'normal',
-      width: wraps ? `${Math.ceil(width * scale) + 4}px` : `${Math.ceil(width * scale) + room + 2}px`,
+      width: wraps ? `${Math.ceil(width * scale)}px` : `${Math.ceil(width * scale) + room + 2}px`,
       height: `${Math.ceil(height * scale) + 2}px`,
       transform: `${turn ? `rotate(${turn}deg) ` : ''}translateX(${wraps ? 0 : -before}px)`,
     });

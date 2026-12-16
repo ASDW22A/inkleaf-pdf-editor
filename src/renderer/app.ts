@@ -23,7 +23,7 @@ import { copySelectedText, onWholePageText, onWordsWanted, pageTextSelection, se
 import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, showKey, StyleShortcut, toolKey } from './shortcuts';
 import { SHAPES, SHAPE_TOOLS, paintShapeButton, rememberShape } from './shape-menu';
 import type { ExportOptions, ExportResult } from './exporter';
-import { boxLines, loadFontMetrics } from './fonts';
+import { boxLines, lineWidth, loadFontMetrics } from './fonts';
 import { FormLayer, SignFieldRequest } from './forms';
 import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
@@ -3490,6 +3490,12 @@ async function start() {
     xfaScripts: () => scriptsOf(xfaOf(doc)),
     debug: {
       boxLines: (a: TextAnnot) => boxLines(a),
+      /** How wide each drawn line really is, measured with the font it is drawn in. */
+      lineWidths: (a: TextAnnot) => boxLines(a).map((line) => lineWidth(a, line, a.size)),
+      /** How wide a whole run of text is in one unbroken line, at this mark's style. */
+      textWidth: (a: TextAnnot, bold?: boolean) => lineWidth({ ...a, bold: bold ?? a.bold }, (a.text || '').replace(/\n/g, ' '), a.size),
+      /** How wide any run of text would be in this mark's style. */
+      measure: (a: TextAnnot, text: string) => lineWidth(a, text, a.size),
       /** The lines a text or replacement mark lays itself out in, as drawn. */
       textLines: (a: { text: string; size: number; wrap?: number; font: string; bold?: boolean; italic?: boolean }) =>
         (a.wrap ? boxLines(a as unknown as TextAnnot) : (a.text || '').split('\n')),
