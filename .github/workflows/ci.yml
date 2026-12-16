@@ -50,8 +50,30 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             core/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-
+
+      # The app ships core/prebuilt/inkleaf_core.wasm, and `npm run build` only
+      # recompiles it when it is asked to with --core. So a Rust fix can pass
+      # every test here and still never reach anyone's copy of the app: the
+      # installers take the checked-in file. Rebuild it and fail when the two
+      # disagree, rather than shipping a core that does not match its source.
+      #
+      # The toolchain is pinned in core/rust-toolchain.toml so this compares
+      # the same compiler on both sides; bumping it is a commit that carries
+      # the rebuilt wasm.
+      - name: The Rust core's wasm matches its source
+        run: |
+          set -euo pipefail
+          npm run build:core
+          if ! git diff --quiet -- core/prebuilt/inkleaf_core.wasm; then
+            echo "::error file=core/prebuilt/inkleaf_core.wasm::The checked-in wasm does not match what core/ builds now."
+            echo "core/prebuilt/inkleaf_core.wasm is stale: the app would ship an old core."
+            echo "Run 'npm run build:core' and commit the new file."
+            git --no-pager diff --stat -- core/prebuilt/inkleaf_core.wasm
+            exit 1
+          fi
+          echo "core/prebuilt/inkleaf_core.wasm matches the source."
 
       - name: Rust core
         working-directory: core
