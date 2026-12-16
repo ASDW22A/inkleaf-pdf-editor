@@ -195,6 +195,74 @@ export function replacementFor(viewer: Viewer, view: PageView, run: TextRun): Re
 }
 
 /**
+ * Whether a paragraph's lines look like prose that wrapped: every line but the
+ * last runs nearly the whole width of the block, and the last one stops short.
+ * A column of short entries — a table's cells, a list of amounts — is grouped
+ * as a paragraph by paragraphOf but is not wrapped prose, and re-flowing it
+ * would run its entries together into one line.
+ */
+export function looksWrapped(lines: readonly TextRun[][]): boolean {
+  if (lines.length < 2) return false;
+  const widths = lines.map((line) => {
+    const boxes = line.map((r) => runBox(r));
+    const left = Math.min(...boxes.map((b) => b.x));
+    const right = Math.max(...boxes.map((b) => b.x + b.w));
+    return { w: right - left };
+  });
+  const block = Math.max(...widths.map((l) => l.w));
+  if (block <= 0) return false;
+  const filled = widths.slice(0, -1);
+  return filled.every((l) => l.w >= block * 0.75) && widths[widths.length - 1].w <= block * 0.98;
+}
+
+/**
+ * A whole paragraph as one mark, so an edit to any of its lines re-wraps the
+ * paragraph inside its own block: the words are laid out again from the block's
+ * left margin to its right one, the lines below move up or down, and the run he
+ * edited keeps its font, size and colour. The cover hides the words the file
+ * draws underneath, exactly as a one-line replacement does.
+ */
+export function paragraphReplacement(viewer: Viewer, view: PageView, lines: TextRun[][], run: TextRun): ReplaceAnnot {
+  const boxes = lines.map((line) => {
+    const b = line.map((r) => runBox(r));
+    return {
+      left: Math.min(...b.map((x) => x.x)),
+      right: Math.max(...b.map((x) => x.x + x.w)),
+      bottom: Math.min(...b.map((x) => x.y)),
+      top: Math.max(...b.map((x) => x.y + x.h)),
+    };
+  });
+  const left = Math.min(...boxes.map((b) => b.left));
+  const right = Math.max(...boxes.map((b) => b.right));
+  const bottom = Math.min(...boxes.map((b) => b.bottom));
+  const top = Math.max(...boxes.map((b) => b.top));
+  const cover = { x: left, y: bottom, w: right - left, h: top - bottom };
+  const { background, ink } = sampleColors(viewer, view, cover);
+  const size = Math.round(run.size * 10) / 10;
+  const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
+  const text = lines.map((line) => lineText(line)).join('\n');
+  // the frame starts at the top of the first line's box, a little above its baseline
+  const firstLine = lines[0];
+  const firstBaseline = Math.max(...firstLine.map((r) => r.y));
+  return {
+    id: newId('r'),
+    type: 'replace',
+    x: left + dx,
+    y: firstBaseline + dy,
+    angle: run.angle,
+    text,
+    original: text,
+    size,
+    font: run.font,
+    bold: run.bold,
+    italic: run.italic,
+    color: ink,
+    wrap: right - left,
+    cover: { ...cover, color: background },
+  };
+}
+
+/**
  * The paragraph a line belongs to: its own line, and the lines above and
  * below that line up with it in the same column, stopping at a blank gap, a
  * change of size, or a line that doesn't overlap it. Lines come back top to

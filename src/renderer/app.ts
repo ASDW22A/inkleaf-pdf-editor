@@ -138,6 +138,15 @@ editor.addEventListener('textedit-none', (event) => {
     t('Recognise text…'),
   ).then((wanted) => { if (wanted) void run('ocr'); });
 });
+// A block that cannot be re-flowed safely: say so, rather than letting him type
+// into something that will not lay itself out again.
+const toldNoReflow = new Set<string>();
+editor.addEventListener('textedit-noreflow', (event) => {
+  const { pageId } = (event as CustomEvent<{ pageId: string }>).detail;
+  if (toldNoReflow.has(pageId)) return;
+  toldNoReflow.add(pageId);
+  toast(t('This block is a column of separate lines rather than a paragraph, so the words will not re-flow. Edit a line at a time here.'), 'info', 8000);
+});
 const thumbs = new Thumbnails($('#thumbs'), viewer, getDoc);
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));
 const textToolbar = new TextToolbar(editor, viewer, getDoc);
