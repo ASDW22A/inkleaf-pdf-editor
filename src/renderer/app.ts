@@ -1332,6 +1332,18 @@ function isTyping() {
   return !!el?.closest('input, textarea, select, [contenteditable="true"]');
 }
 
+/**
+ * Focus is in a box whose characters are the document's own words: a text box,
+ * a form field, a field in an XFA form. Undo there means "undo my typing".
+ *
+ * A box the app owns — the page number, the find box, the zoom box — is not
+ * that: undo and redo pressed while it has focus are for the document.
+ */
+function isTypingWords() {
+  const el = document.activeElement;
+  return !!el?.closest('.text-editor, .form-field, .xfaLayer input, .xfaLayer textarea, .xfaLayer select, .note-text');
+}
+
 type Command = AppCommand | 'prev-page' | 'next-page';
 
 // --- reading direction ----------------------------------------------------------------
@@ -1444,7 +1456,7 @@ async function run(command: Command) {
 
     case 'undo':
     case 'redo':
-      if (isTyping()) return api.nativeEdit(command);
+      if (isTypingWords()) return api.nativeEdit(command);
       if (editor.text.active) editor.text.finish();
       return command === 'undo' ? doc!.undo() : doc!.redo();
     case 'copy':
@@ -2780,7 +2792,10 @@ window.addEventListener('keydown', (e) => {
     if (isMac || isModalOpen()) return;
     // a key without Ctrl or Alt types a letter in a box, so it's left for the box
     const plain = !/(^|\+)(Mod|Ctrl|Alt)\+/.test(keyOf(e)) && !/^(Shift\+)?F\d+$/.test(keyOf(e));
-    if ((TEXT_COMMANDS.has(action.command) || plain) && isTyping()) return;
+    // undo and redo in a box the app owns (the page number, the find box) are
+    // for the document, not for that box
+    const forDocument = (action.command === 'undo' || action.command === 'redo') && !isTypingWords();
+    if ((TEXT_COMMANDS.has(action.command) || plain) && isTyping() && !forDocument) return;
     e.preventDefault();
     run(action.command);
     return;

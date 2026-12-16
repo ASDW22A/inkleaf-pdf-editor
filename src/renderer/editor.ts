@@ -842,6 +842,12 @@ export class Editor extends EventTarget {
     // which sets the selection itself, so all this does is keep it.
     root.addEventListener('mousedown', (e) => {
       if ((e.target as HTMLElement).closest(TYPED_INTO)) return;
+      // The press doesn't take focus (see below), so a box the app owns — the
+      // page number, the find box — would keep it, and the next Ctrl+Z would
+      // go to that box instead of to the document. A press on the page means
+      // the page has the keyboard now; a box being typed into keeps it.
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused && focused !== document.body && !focused.closest(TYPED_INTO)) focused.blur();
       e.preventDefault();
       if (!this.selectingText) clearPageText();
       this.selectingText = false;
