@@ -487,14 +487,23 @@ async function fontTest() {
   await win.keyboard.type('Installed font');
   await win.click('.tt-font');
   await win.waitForFunction(() => !document.querySelector('.tt-font-note')?.textContent.includes('Loading'));
-  await win.fill('.tt-search', 'DejaVu Serif');
-  await win.click('.tt-font-item:has-text("DejaVu Serif")');
+  const pickedFont = await win.evaluate(() => {
+    const nodes = [...document.querySelectorAll('.tt-font-list > *')];
+    const start = nodes.findIndex((el) => el.classList.contains('tt-font-group') && el.textContent?.includes('On this computer'));
+    const items = start >= 0
+      ? nodes.slice(start + 1).filter((el) => el.classList.contains('tt-font-item')).map((el) => el.querySelector('span')?.textContent?.trim() ?? '')
+      : [];
+    const preferred = ['DejaVu Serif', 'Liberation Serif', 'Noto Serif', 'Georgia', 'Times New Roman', 'Arial', 'Helvetica'];
+    return preferred.find((name) => items.includes(name)) ?? items.find(Boolean) ?? 'DejaVu Serif';
+  });
+  await win.fill('.tt-search', pickedFont);
+  await win.locator('.tt-font-item', { has: win.locator('span', { hasText: new RegExp(`^${pickedFont.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).first().click();
   await win.waitForTimeout(500);
   check('choosing a font keeps the box open for typing', await win.isVisible('.text-editor'));
   await win.keyboard.type(' works');
   await win.keyboard.press('Escape');
   const installed = (await textAnnots(win)).find((a) => a.text?.startsWith('Installed font'));
-  check('installed font applies to the box', installed?.text === 'Installed font works' && installed.family === 'sys:DejaVu Serif', JSON.stringify(installed));
+  check('installed font applies to the box', installed?.text === 'Installed font works' && installed.family === `sys:${pickedFont}`, JSON.stringify(installed));
 
   const file = path.join(out, 'chrome-edited.pdf');
   const warnings = await save(win, file);
@@ -505,7 +514,8 @@ async function fontTest() {
   // the original subset stays for the untouched lines; the edit brings its own copy
   const sans = fonts.split('\n').filter((l) => /^\S*DejaVuSans[-\s]/.test(l) && !/Mono/.test(l));
   check('edited text is set in the original font, not Helvetica', sans.length >= 2, fonts);
-  check('installed font is embedded', fonts.split('\n').filter((l) => /DejaVuSerif/.test(l)).length >= 2, fonts);
+  const embeddedPattern = new RegExp(pickedFont.replace(/\s+/g, '[-\\s]*'), 'i');
+  check('installed font is embedded', fonts.split('\n').some((l) => embeddedPattern.test(l) && /\byes\b/.test(l)), fonts);
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
 }
