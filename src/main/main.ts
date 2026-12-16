@@ -1028,7 +1028,12 @@ function registerIpc() {
   ipcMain.on('file:show-in-folder', (event, target: string) => {
     const ctx = contextFor(event.sender);
     const resolved = path.resolve(String(target));
-    if (ctx.allowedPaths.has(resolved) || existsSync(resolved)) shell.showItemInFolder(resolved);
+    // A window may point at the files it has open and the ones in its recent
+    // list, and nothing else. Taking any path that happens to exist let a page
+    // inside the app ask whether a file is there, and open a window on it.
+    if (ctx.allowedPaths.has(resolved) || recentList().some((r) => path.resolve(r.path) === resolved)) {
+      shell.showItemInFolder(resolved);
+    }
   });
 
   ipcMain.on('window:document-state', (event, state: { title: string; dirty: boolean; path: string | null; dirtyCount?: number; dirtyName?: string }) => {

@@ -128,6 +128,40 @@ export async function htmlToPdf(html: string, page: HtmlPage = {}): Promise<Uint
 }
 
 /**
+ * Whether an address belongs to this computer or its own network: loopback,
+ * link-local, the private ranges, and the names that resolve there. Printing
+ * a web page has no business reading the router's admin page or a service
+ * listening on localhost, so those addresses are refused before anything
+ * loads.
+ */
+export function isLocalOrPrivate(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true;
+
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    // carrier-grade NAT, and everything from multicast up
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+
+  if (host === '::1' || host === '::') return true;
+  // IPv4 written the long way, and IPv6 unique-local and link-local
+  if (host.startsWith('::ffff:')) return isLocalOrPrivate(host.slice('::ffff:'.length));
+  if (/^f[cd][0-9a-f]{2}:/.test(host)) return true;
+  if (/^fe[89ab][0-9a-f]:/.test(host)) return true;
+  return false;
+}
+
+/**
  * Prints a web page from the internet to a PDF. It loads in its own private
  * session (no cookies or logins from anywhere else), with scripts on so
  * modern pages render, but it can't open windows or navigate away from
@@ -141,6 +175,7 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     throw new Error(t('That doesn’t look like a web address.'));
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(t('Only web addresses (http or https) can be printed.'));
+  if (isLocalOrPrivate(url.hostname)) throw new Error(t('That address is on this computer or your own network. Printing a web page is for pages on the internet.'));
 
   const ses = session.fromPartition(`inkleaf-web-${Date.now()}`);
   ses.setPermissionRequestHandler((_wc, _permission, done) => done(false));
