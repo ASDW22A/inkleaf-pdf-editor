@@ -18,7 +18,7 @@ const check = (label, ok, extra = '') => {
 };
 
 const app = await electron.launch({
-  args: ['--no-sandbox', root, path.join(root, 'tests/bench/big.pdf')],
+  args: ['--no-sandbox', root, path.join(root, 'tests/fixtures/photo.pdf')],
   cwd: root,
   env: { ...process.env, INKLEAF_USER_DATA: profile },
 });
@@ -28,7 +28,11 @@ win.on('pageerror', (e) => errors.push(e.message));
 await win.setViewportSize({ width: 1280, height: 860 });
 await win.waitForFunction(() => !!window.__inkleaf?.viewer && !!document.querySelector('.page canvas'), null, { timeout: 20000 });
 await win.evaluate(() => { if (document.getElementById('app').classList.contains('ribbon')) void window.__inkleaf.run('toggle-ribbon'); });
-await win.waitForTimeout(1500);
+await win.waitForTimeout(1200);
+// zoomed in, so there is somewhere to scroll in both directions: no fixture
+// bigger than the ones in the repository is needed for that
+await win.evaluate(() => window.__inkleaf.viewer.setScale(3));
+await win.waitForTimeout(900);
 
 const scroll = () => win.evaluate(() => {
   const c = document.getElementById('viewport');

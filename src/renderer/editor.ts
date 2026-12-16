@@ -731,8 +731,11 @@ export class Editor extends EventTarget {
     const asset = doc?.assets.get(assetId);
     const view = sel && this.viewer.views.get(sel.pageId);
     if (!sel || !doc || !asset || !view) return false;
+    // the new picture takes the old one's box exactly; only the redaction that
+    // removes the original is a point wider, so no edge of it is left behind
     const pad = 1;
-    const box = { x: sel.box.x - pad, y: sel.box.y - pad, w: sel.box.w + pad * 2, h: sel.box.h + pad * 2 };
+    const box = sel.box;
+    const cover = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
     const annot: ImageAnnot = {
       id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h, angle: doc.displayRotation(view.ref), asset: asset.id,
     };
@@ -741,7 +744,7 @@ export class Editor extends EventTarget {
     doc.addAnnot(sel.pageId, {
       // white: the save strips what is under the box, so the page is left as
       // it was around it, and the screen shows the object gone at once
-      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
+      id: newId('obj'), type: 'redact', x: cover.x, y: cover.y, w: cover.w, h: cover.h, color: '#ffffff', objectDelete: true,
     });
     doc.commit();
     this.objectCache.delete(sel.pageId);
@@ -1037,6 +1040,29 @@ export class Editor extends EventTarget {
     return 5 / this.viewer.scale;
   }
 
+  /**
+   * The mark a press belongs to: the one whose own outline caught the point, or
+   * failing that the one whose box covers it. A line, a stroke of handwriting
+   * and a shape's inside are all thin or hollow to hit, and a press a few
+   * points off one of them would otherwise fall through to whatever the page
+   * itself draws underneath. What the eye sees under the pointer is what moves,
+   * and nothing is lifted out of the page through it.
+   */
+  private coveringMark(view: PageView, ux: number, uy: number): Annot | null {
+    const annots = this.doc!.annots(view.ref.id);
+    const tol = this.tolerance();
+    for (let i = annots.length - 1; i >= 0; i--) {
+      const a = annots[i];
+      if (hitTest(a, ux, uy, tol)) return a;
+    }
+    for (let i = annots.length - 1; i >= 0; i--) {
+      const a = annots[i];
+      const b = annotBounds(a);
+      if (ux >= b.x - tol && ux <= b.x + b.w + tol && uy >= b.y - tol && uy <= b.y + b.h + tol) return a;
+    }
+    return null;
+  }
+
   private topmostAt(view: PageView, ux: number, uy: number, filter?: (a: Annot) => boolean): Annot | null {
     const annots = this.doc!.annots(view.ref.id);
     for (let i = annots.length - 1; i >= 0; i--) {
@@ -1284,8 +1310,10 @@ export class Editor extends EventTarget {
           capture();
           return;
         }
-        // a picture already lifted out of the page moves like any other mark
-        const hit = this.topmostAt(view, ux, uy);
+        // a mark of his own, lifted out of the page or drawn on it, moves like
+        // any other mark; the page's own pictures are only reached when there
+        // is no mark over the point at all
+        const hit = this.coveringMark(view, ux, uy);
         if (hit && hit.type !== 'other') {
           this.select({ pageId, id: hit.id });
           this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
