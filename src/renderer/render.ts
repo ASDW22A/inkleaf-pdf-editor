@@ -521,7 +521,11 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
 }
 
 /**
- * Dashed outline for a native PDF object picked by the Edit object tool.
+ * The box around a native PDF object picked by the Edit object tool: a tint
+ * over the whole object, a bright outline drawn over a light halo, and solid
+ * corner marks. The halo and the tint are what keep it readable on white
+ * paper, on a dark picture and on a busy page alike.
+ *
  * It has no grab handles, because E1 does not move or resize page content.
  * An object inside a Form XObject is drawn grey, since it cannot be edited.
  */
@@ -533,27 +537,42 @@ export function drawObjectSelection(ctx: CanvasRenderingContext2D, transform: Tr
     apply(transform, box.x, box.y + box.h),
   ];
   const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
-  const pad = 3 * dpr;
+  const pad = 2 * dpr;
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
   const x1 = Math.max(...xs) + pad, y1 = Math.max(...ys) + pad;
+  const w = x1 - x0, h = y1 - y0;
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2f7a5b';
-  ctx.strokeStyle = unavailable ? 'rgba(128, 128, 128, 0.9)' : accent;
-  ctx.lineWidth = 1.5 * dpr;
-  ctx.setLineDash([6 * dpr, 3 * dpr]);
-  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  const line = unavailable ? '#6b6b6b' : accent;
+
+  // the tint shows at a glance how much of the page the pick covers
+  ctx.globalAlpha = unavailable ? 0.1 : 0.16;
+  ctx.fillStyle = line;
+  ctx.fillRect(x0, y0, w, h);
+  ctx.globalAlpha = 1;
+
+  // a light halo under a strong line: one of the two always contrasts with
+  // whatever the page is drawn in
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 5 * dpr;
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 2 * dpr;
+  ctx.setLineDash([9 * dpr, 4 * dpr]);
+  ctx.strokeRect(x0, y0, w, h);
   ctx.setLineDash([]);
-  // corner ticks show the edges without offering a resize the file cannot do
-  const tick = 6 * dpr;
-  ctx.beginPath();
+
+  // solid corner marks, so the edges are found even across a busy picture
+  const arm = 14 * dpr;
+  const thick = 4 * dpr;
+  ctx.fillStyle = line;
   for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]] as const) {
-    ctx.moveTo(cx + dx * tick, cy);
-    ctx.lineTo(cx, cy);
-    ctx.lineTo(cx, cy + dy * tick);
+    ctx.fillRect(dx > 0 ? cx : cx - arm, dy > 0 ? cy : cy - thick, arm, thick);
+    ctx.fillRect(dx > 0 ? cx : cx - thick, dy > 0 ? cy : cy - arm, thick, arm);
   }
-  ctx.stroke();
   ctx.restore();
 }
 
