@@ -108,6 +108,11 @@ jobs:
             exit 0
           fi
 
-          gh release upload "$tag" dist/Inkleaf-Setup.exe dist/Inkleaf-Portable.exe --clobber
-          echo "Attached both installers to ${tag}."
+          # latest.yml is what the installed app reads to find a new version,
+          # and the blockmap is what lets it download only the blocks that
+          # changed instead of the whole 130 MB installer again. Both are
+          # written next to the installers by `npm run dist:win`.
+          gh release upload "$tag" dist/Inkleaf-Setup.exe dist/Inkleaf-Portable.exe \
+            dist/latest.yml dist/Inkleaf-Setup.exe.blockmap --clobber
+          echo "Attached both installers, latest.yml and the blockmap to ${tag}."
           echo "https://github.com/${{ github.repository }}/releases/tag/${tag}" >> "$GITHUB_STEP_SUMMARY"
