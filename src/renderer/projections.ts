@@ -13,6 +13,7 @@
 // The file is never touched.
 
 import { core } from './core';
+import type { PDFDocumentProxy } from './pdf';
 import type { EditorDoc } from './document';
 import { loadPdf } from './pdf';
 import { imagePlacement, movedPicture, placementSignature, sourcePlacements } from './placement';
@@ -30,13 +31,18 @@ export interface ProjectionHost {
   /** A source's display copy was installed or dropped, so its pages have to be drawn again. */
   changed(srcId: string): void;
   /** The picture a drag is carrying right now, while the page itself still draws it. */
-  lifted?(): { srcId: string; annotId: string } | null;
+  lifted?(): { srcId: string; pageId: string; annotId: string } | null;
 }
+
+/** How many pages without a picture to keep ready. Each is a parsed copy of its source. */
+const READY_LIMIT = 4;
 
 export class Projections {
   private timer = 0;
   private running = false;
   private again = false;
+  /** Pages without a picture, built before the picture was picked up. */
+  private ready = new Map<string, PDFDocumentProxy>();
 
   constructor(private host: ProjectionHost) {}
 
@@ -58,40 +64,86 @@ export class Projections {
    * copy over a picture that stayed behind. Nothing is written: the drop puts
    * the real placement back through the ordinary display copy.
    */
-  async lift() {
+  /** A page drawn without the picture at `box` (and with every other moved picture where it is). */
+  private async buildCopy(srcId: string, pageIndex: number, box: [number, number, number, number]): Promise<PDFDocumentProxy | null> {
     const doc = this.host.doc();
-    const what = this.host.lifted?.();
-    if (!doc || !what) return;
-    const source = doc.sources.get(what.srcId);
-    if (!source) return;
+    if (!doc) return null;
+    const source = doc.sources.get(srcId);
+    if (!source) return null;
     const jobs: { page: number; rects: { x0: number; y0: number; x1: number; y1: number }[]; placements: { box: [number, number, number, number]; matrix: number[] }[] }[] = [];
+    let lifted = false;
     for (const page of doc.pages) {
-      if (page.src !== what.srcId) continue;
-      const annots = doc.annots(page.id);
+      if (page.src !== srcId) continue;
       const placements: { box: [number, number, number, number]; matrix: number[] }[] = [];
-      for (const a of annots) {
+      for (const a of doc.annots(page.id)) {
         if (a.type !== 'image' || !a.native) continue;
-        if (a.id === what.annotId) {
-          // the picture being dragged goes off the page, wherever the page has it now
-          const at = a.native;
-          const matrix = imagePlacement({ ...a, x: at.x, y: at.y, w: at.w, h: at.h });
+        const same = page.index === pageIndex && Math.abs(a.native.x - box[0]) < 0.05 && Math.abs(a.native.y - box[1]) < 0.05;
+        if (same) {
+          // the picture goes off the page, wherever the page has it now
+          const matrix = imagePlacement({ ...a, x: a.native.x, y: a.native.y, w: a.native.w, h: a.native.h });
           matrix[5] += OFF_PAGE;
-          placements.push({ box: [at.x, at.y, at.x + at.w, at.y + at.h], matrix });
+          placements.push({ box: [a.native.x, a.native.y, a.native.x + a.native.w, a.native.y + a.native.h], matrix });
+          lifted = true;
         } else if (movedPicture(a)) {
           placements.push({ box: [a.native.x, a.native.y, a.native.x + a.native.w, a.native.y + a.native.h], matrix: imagePlacement(a) });
         }
       }
+      if (page.index === pageIndex && !lifted) {
+        // nothing of that picture on the page yet: it is only hovering over it
+        placements.push({ box, matrix: [box[2] - box[0], 0, 0, box[3] - box[1], box[0], box[1] + OFF_PAGE] });
+      }
       if (placements.length) jobs.push({ page: page.index, rects: [], placements });
     }
-    if (!jobs.length) return;
-    let bytes: Uint8Array;
+    if (!jobs.length) return null;
     try {
-      ({ pdf: bytes } = await core.redact(source.bytes, jobs));
+      const { pdf: bytes } = await core.redact(source.bytes, jobs);
+      return await loadPdf(bytes);
     } catch {
-      // the page stays as it is, with the copy following the pointer
-      return;
+      return null;
     }
-    const pdf = await loadPdf(bytes);
+  }
+
+  /**
+   * Builds the page without the picture at `box` before it is picked up. A
+   * pointer resting on a picture is the warning that it is about to be dragged,
+   * and this is the half of the wait that can be spent before the press.
+   */
+  async prewarm(srcId: string, pageIndex: number, box: [number, number, number, number]) {
+    const key = `${srcId}|${pageIndex}|${box.join(',')}`;
+    if (this.ready.has(key)) return;
+    const pdf = await this.buildCopy(srcId, pageIndex, box);
+    if (!pdf) return;
+    this.ready.set(key, pdf);
+    while (this.ready.size > READY_LIMIT) {
+      const oldest = this.ready.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      this.ready.get(oldest)?.loadingTask.destroy();
+      this.ready.delete(oldest);
+    }
+  }
+
+  /**
+   * The page still draws the picture the pointer just picked up. Asking for a
+   * copy that draws it far off the page takes it out of its old place at once,
+   * so the drag shows the real picture moving with the pointer instead of a
+   * copy over a picture that stayed behind. Nothing is written: the drop puts
+   * the real placement back through the ordinary display copy.
+   */
+  async lift() {
+    const doc = this.host.doc();
+    const what = this.host.lifted?.();
+    if (!doc || !what) return;
+    const annot = doc.annots(what.pageId).find((a) => a.id === what.annotId);
+    if (!annot || annot.type !== 'image' || !annot.native) return;
+    const at = annot.native;
+    const box: [number, number, number, number] = [at.x, at.y, at.x + at.w, at.y + at.h];
+    const page = doc.pages.find((p) => p.id === what.pageId);
+    if (!page) return;
+    const key = `${what.srcId}|${page.index}|${box.join(',')}`;
+    let pdf = this.ready.get(key) ?? null;
+    if (pdf) this.ready.delete(key);
+    else pdf = await this.buildCopy(what.srcId, page.index, box);
+    if (!pdf) return;
     if (this.host.doc() !== doc) {
       pdf.loadingTask.destroy();
       return;

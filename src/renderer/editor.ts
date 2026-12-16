@@ -11,6 +11,8 @@ import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAn
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
+import { core } from './core';
+import { loadPdf } from './pdf';
 import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
 import { objectAt, stepObject } from './object-tool';
@@ -386,13 +388,13 @@ export class Editor extends EventTarget {
 
   /** The picked object, when it is on this page (the viewer draws its box). */
   /** The picture a drag is carrying that the page itself still draws, if any. */
-  liftedNow(): { srcId: string; annotId: string } | null {
+  liftedNow(): { srcId: string; pageId: string; annotId: string } | null {
     const drag = this.drag;
     if (!drag || drag.kind !== 'move') return null;
     const a = drag.original;
     if (a.type !== 'image' || !a.native) return null;
     const page = this.doc?.pages.find((p) => p.id === drag.view.ref.id);
-    return page ? { srcId: page.src, annotId: a.id } : null;
+    return page ? { srcId: page.src, pageId: page.id, annotId: a.id } : null;
   }
 
   objectSelectionFor(pageId: string): ObjectSelection | null {
@@ -420,6 +422,9 @@ export class Editor extends EventTarget {
    * object keeps the same answer, and a new one (a display copy, say) does not.
    */
   private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
+
+  /** Pages drawn without a picture, ready to be shown the moment a drag starts. */
+  private backdrops = new Map<string, HTMLCanvasElement>();
 
   private scanImages(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
@@ -494,8 +499,13 @@ export class Editor extends EventTarget {
       // reads as the app ignoring the first drag: carry on into the move.
       const pick = this.pick;
       this.pick = null;
-      // a press that also started selecting the page's words keeps selecting them
-      if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc || this.selectingText) return;
+      if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc) return;
+      // the press may also have started selecting the page's words: the picture
+      // wins, so that a drag of it moves it instead of selecting text over it
+      if (this.selectingText) {
+        this.selectingText = false;
+        clearPageText();
+      }
       this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false };
       try {
         this.viewer.container.setPointerCapture(pointerId);
@@ -1400,7 +1410,10 @@ export class Editor extends EventTarget {
         if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
         // the page still draws this picture: ask for it without it, so what
         // moves with the pointer is the only copy on screen
-        if (!drag.moved && drag.original.type === 'image' && drag.original.native) this.dispatchEvent(new CustomEvent('lift'));
+        if (!drag.moved && drag.original.type === 'image' && drag.original.native) {
+          const shown = this.showBackdrop(view, drag.original as { x: number; y: number; w: number; h: number });
+          if (!shown) this.dispatchEvent(new CustomEvent('lift'));
+        }
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
         break;
@@ -1640,6 +1653,67 @@ export class Editor extends EventTarget {
     this.hoverOutline = null;
   }
 
+  /**
+   * Draws the page without one picture into a canvas, so the press can swap it in
+   * instead of waiting for the page to be redrawn: the old spot is empty from the
+   * first movement of the drag. Nothing is written; the drop commits the move.
+   */
+  private async prepareBackdrop(view: PageView, box: { x: number; y: number; w: number; h: number }) {
+    const doc = this.doc;
+    if (!doc || !view.viewport || doc.xfaSaveBase !== null) return;
+    const page = doc.pages.find((p) => p.id === view.ref.id);
+    if (!page) return;
+    const source = doc.sources.get(page.src);
+    if (!source) return;
+    const key = `${page.id}|${box.x.toFixed(2)},${box.y.toFixed(2)},${box.w.toFixed(2)},${box.h.toFixed(2)}|${this.viewer.scale.toFixed(3)}`;
+    const ready = this.backdrops.get(key);
+    if (ready) {
+      if (this.drag) view.setBackdrop(ready);
+      return;
+    }
+    const off = 20000;
+    const jobs = [{ page: page.index, rects: [], placements: [{ box: [box.x, box.y, box.x + box.w, box.y + box.h] as [number, number, number, number], matrix: [box.w, 0, 0, box.h, box.x, box.y + off] }] }];
+    try {
+      const { pdf: bytes } = await core.redact(source.bytes, jobs);
+      const parsed = await loadPdf(bytes);
+      const drawn = await parsed.getPage(page.index + 1);
+      const canvas = await this.viewer.renderBackdrop(view, drawn);
+      parsed.loadingTask.destroy();
+      if (!canvas || this.doc !== doc) return;
+      this.backdrops.set(key, canvas);
+      while (this.backdrops.size > 4) {
+        const oldest = this.backdrops.keys().next().value as string | undefined;
+        if (oldest === undefined) break;
+        this.backdrops.delete(oldest);
+      }
+      if (this.drag?.kind === 'move') view.setBackdrop(canvas);
+    } catch {
+      // the page stays as it is, with the copy following the pointer
+    }
+  }
+
+  /** Shows the prepared page without the picture a drag has just picked up. */
+  private showBackdrop(view: PageView, annot: { x: number; y: number; w: number; h: number }) {
+    const page = this.doc?.pages.find((p) => p.id === view.ref.id);
+    if (!page) return false;
+    const key = `${page.id}|${annot.x.toFixed(2)},${annot.y.toFixed(2)},${annot.w.toFixed(2)},${annot.h.toFixed(2)}|${this.viewer.scale.toFixed(3)}`;
+    const ready = this.backdrops.get(key);
+    if (!ready) return false;
+    view.setBackdrop(ready);
+    return true;
+  }
+
+  /** Gets the page without the picture under the pointer ready, before it is picked up. */
+  private prewarmUnder(view: PageView, ux: number, uy: number) {
+    if (this.drag) return;
+    void this.scanImages(view).then((objects) => {
+      if (this.tool !== 'select' || this.drag) return;
+      const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
+      if (!hit || hit.unavailable) return;
+      void this.prepareBackdrop(view, hit.box);
+    });
+  }
+
   private hover(e: PointerEvent) {
     const view = this.viewer.viewAt(e.target);
     const container = this.viewer.container;
@@ -1662,6 +1736,7 @@ export class Editor extends EventTarget {
       // a text box's handles only make it wider or narrower
       const sideways = onHandle && this.selectedAnnot()?.type === 'text';
       container.dataset.hover = onTurn ? 'turn' : sideways ? 'side' : onHandle ? 'handle' : onAnnot ? 'annot' : '';
+      if (!onAnnot && !onTurn && !onHandle) this.prewarmUnder(view, ux, uy);
       return;
     }
 

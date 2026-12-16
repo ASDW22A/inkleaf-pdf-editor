@@ -44,6 +44,8 @@ export class PageView {
   readonly preview: HTMLCanvasElement;
   /** Sharp render; swapped for a new element each time it's redrawn. */
   base: HTMLCanvasElement;
+  /** A redrawn page shown instead of the sharp one while a picture is dragged off it. */
+  backdrop: HTMLCanvasElement | null = null;
   readonly marks: HTMLCanvasElement;
   /** Only exists while you're drawing or dragging on this page. */
   live: HTMLCanvasElement | null = null;
@@ -167,8 +169,24 @@ export class PageView {
   }
 
   /** Drops the sharp layers of a page that's scrolled far away. */
+  /** Shows a redrawn page (one without the picture being dragged) under the marks. */
+  setBackdrop(canvas: HTMLCanvasElement) {
+    if (this.backdrop === canvas) return;
+    this.backdrop?.remove();
+    canvas.className = 'page-base';
+    this.backdrop = canvas;
+    this.base.after(canvas);
+  }
+
+  clearBackdrop() {
+    if (!this.backdrop) return;
+    this.backdrop.remove();
+    this.backdrop = null;
+  }
+
   releaseSharp() {
     this.cancelRender();
+    this.clearBackdrop();
     release(this.base);
     release(this.marks);
     this.renderedKey = '';
@@ -247,6 +265,24 @@ export interface ViewerHooks {
 export type ReadingMode = 'continuous' | 'spread' | 'single';
 
 export class Viewer extends EventTarget {
+  /** The picture being dragged, whose page is showing a backdrop. */
+  dragged: { pageId: string } | null = null;
+
+  /** Draws a redrawn page (one without a picture) into a canvas, at the scale on screen. */
+  async renderBackdrop(view: PageView, page: PDFPageProxy): Promise<HTMLCanvasElement | null> {
+    const doc = this.doc;
+    if (!doc || !view.viewport) return null;
+    const vp = pageViewport(page, view.viewport.scale * view.pixelRatio, view.viewport.rotation, view.ref.crop);
+    const canvas = blankCanvas('page-base');
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return null;
+    const withForms = view.ref.src === doc.mainSource;
+    await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: withForms ? AnnotationMode.ENABLE_FORMS : AnnotationMode.ENABLE }).promise;
+    return canvas;
+  }
+
   doc: EditorDoc | null = null;
   scale = 1;
   /** Continuous scroll, two pages side by side, or one page at a time. */
@@ -707,6 +743,8 @@ export class Viewer extends EventTarget {
           const bake = this.bake(view);
           const done = await view.renderSharp(key, vp, ratio, view.ref.src === doc.mainSource, bake.fn);
           if (!done || this.doc !== doc) return;
+          // the page is drawn properly again: a redrawn copy of it is no longer needed
+          if (this.dragged?.pageId !== view.ref.id) view.clearBackdrop();
           if (this.textSelectable) view.layOutText(vp);
           view.bakedHighlights = bake.list;
           if (view.liveUntilRender) {
