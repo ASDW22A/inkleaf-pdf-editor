@@ -130,7 +130,11 @@ export interface AppInfo {
 export type UpdateState =
   | { state: 'checking' }
   | { state: 'none' }
-  | { state: 'downloading'; version: string; percent: number }
+  /** A version is out. Nothing has been downloaded: that takes a click. */
+  | { state: 'offered'; version: string; size?: number }
+  | { state: 'downloading'; version: string; percent: number; total?: number }
+  /** Put off for now: the chip goes quiet until the next check. */
+  | { state: 'idle' }
   | { state: 'ready'; version: string }
   | { state: 'error'; message: string }
   | { state: 'unavailable'; reason: string }
@@ -284,6 +288,10 @@ export interface InkleafApi {
    * unnoticed.
    */
   updateState(): Promise<UpdateState | null>;
+  /** Start the download he just agreed to. */
+  downloadUpdate(): void;
+  /** Not now: quiet until the next launch or the next scheduled check. */
+  dismissUpdate(): void;
   /**
    * Whether Inkleaf opens PDFs on this computer, and whether the start screen
    * should still offer to make it ("unsupported" for the portable version,

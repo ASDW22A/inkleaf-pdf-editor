@@ -665,6 +665,10 @@ const api: InkleafApi & {
   fetchPickup: (id, check, nearby) => phoneFetchPickup(id, check, nearby),
   forgetPickup: (id, token) => phoneForgetPickup(id, token),
   installUpdate() {},
+  // a phone is offered the APK in a dialog (the 'available' state), so there is
+  // no separate download step to agree to here
+  downloadUpdate() {},
+  dismissUpdate() {},
   onUpdate(handler) {
     updateHandlers.push(handler);
   },

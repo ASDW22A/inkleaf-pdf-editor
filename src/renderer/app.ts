@@ -2244,6 +2244,8 @@ let runningVersion = '';
 let downloadStartedAt = 0;
 /** Shortest time the bar stays up once a download begins. */
 const BAR_MIN_MS = 1200;
+/** Bytes as the megabytes a person thinks in, one decimal under 10 MB. */
+const mb = (bytes: number) => (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0);
 
 function renderUpdateBar() {
   const bar = $('#update-bar');
@@ -2260,8 +2262,29 @@ function renderUpdate() {
   renderUpdateBar();
   const el = $('#update-state');
   const state = update?.state;
-  el.dataset.state = state === 'downloading' || state === 'ready' || state === 'error' ? state : 'idle';
+  el.dataset.state = state === 'downloading' || state === 'ready' || state === 'error' || state === 'offered' ? state : 'idle';
   el.replaceChildren();
+  if (update?.state === 'offered') {
+    // The one place a download can start, and the only thing that starts it.
+    // The size is the feed's own number, and it is left out rather than
+    // guessed when the feed does not give one.
+    const version = update.version;
+    const size = update.size ? ` · ${mb(update.size)} MB` : '';
+    el.append(t('Update {version} is available{size}', { version, size }));
+    const get = h('button', { class: 'update-answer primary' }, t('Download'));
+    get.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.downloadUpdate();
+    });
+    const later = h('button', { class: 'update-answer' }, t('Not now'));
+    later.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.dismissUpdate();
+    });
+    el.append(get, later);
+    el.title = t('InkLeaf PDF {version} is ready to download. Nothing is downloaded until you choose Download.', { version });
+    return;
+  }
   if (update?.state === 'ready') {
     const version = update.version || updateVersion;
     el.append(t('Restart to update {version}', { version }));
@@ -2275,7 +2298,11 @@ function renderUpdate() {
   }
   if (update?.state === 'downloading') {
     const version = update.version || updateVersion;
-    el.append(t('Updating to {version} · {percent}%', { version, percent: update.percent }));
+    // the real total from the transfer, so the bar has a real denominator and
+    // he can see what he is spending; a differential download reports the
+    // smaller number it is actually fetching
+    const of = update.total ? t(' of {size} MB', { size: mb(update.total) }) : '';
+    el.append(t('Updating to {version} · {percent}%{of}', { version, percent: update.percent, of }));
     el.title = t('Downloading InkLeaf PDF {version}…', { version });
     const fill = h('i', {});
     fill.style.width = `${Math.max(3, Math.min(100, update.percent))}%`;
@@ -2304,6 +2331,11 @@ $('#update-state').addEventListener('click', () => {
   }
   void showAbout();
 });
+
+// Same shape as window.__inkleaf.gestureLog: the chip can be drawn on demand,
+// so a screenshot or a person at the console can see each state without
+// waiting for a release.
+(window as unknown as { __inkleafUpdate?: (state: UpdateState) => void }).__inkleafUpdate = (state) => onUpdate(state);
 
 function onUpdate(state: UpdateState) {
   update = state;

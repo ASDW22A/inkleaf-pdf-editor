@@ -76,6 +76,8 @@ const api: InkleafApi = {
     ipcRenderer.on('app:notice', (_event, notice: { message: string }) => handler(notice));
   },
   checkForUpdates: () => ipcRenderer.send('update:check'),
+  downloadUpdate: () => ipcRenderer.send('update:download'),
+  dismissUpdate: () => ipcRenderer.send('update:dismiss'),
   updateState: () => ipcRenderer.invoke('update:state'),
   defaultAppState: () => ipcRenderer.invoke('default-app:state'),
   makeDefaultApp: () => ipcRenderer.invoke('default-app:make'),

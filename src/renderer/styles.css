@@ -2072,6 +2072,21 @@ kbd {
 .update-state[data-state="ready"] { color: var(--accent); font-weight: 600; }
 .update-state[data-state="downloading"] { color: var(--ink-2); }
 .update-state[data-state="error"] { color: var(--danger); }
+.update-state[data-state="offered"] { color: var(--accent); font-weight: 600; }
+/* the two answers inside the chip: small, and never in the way of a drag */
+.update-state .update-answer {
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  cursor: pointer;
+}
+.update-state .update-answer:hover { background: var(--panel-2); }
+.update-state .update-answer.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .update-state .update-bar {
   position: absolute;
   inset-inline: 0;

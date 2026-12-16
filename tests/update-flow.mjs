@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Drives the update flow with fake events, so what the chip shows can be
+// checked without an updater, a feed or a network:
+//
+//   offered -> download clicked -> progress -> ready -> install
+//   offered -> Not now -> idle -> a new check offers again
+//   offered with no size in the feed shows no size
+//   a download that throws goes back to the offer, not to a dead state
+//
+//   npm run test:updateflow
+
+import { createUpdateFlow } from '../src/main/update-flow.ts';
+
+let failures = 0;
+const check = (label, ok, extra = '') => {
+  if (!ok) {
+    failures++;
+    console.log(`  FAIL ${label}${extra ? `: ${extra}` : ''}`);
+  }
+};
+const ok = (label) => console.log(`  ok   ${label}`);
+
+/** Stands in for electron-updater: records what it was told, and can be made to fail. */
+function fakeUpdater() {
+  const handlers = new Map();
+  const calls = { check: 0, download: 0, quitAndInstall: [] };
+  let download = () => Promise.resolve();
+  return {
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
+    allowPrerelease: true,
+    on(event, handler) {
+      handlers.set(event, handler);
+      return this;
+    },
+    emit(event, info) {
+      handlers.get(event)?.(info);
+    },
+    checkForUpdates() {
+      calls.check++;
+      return Promise.resolve();
+    },
+    downloadUpdate() {
+      calls.download++;
+      return download();
+    },
+    quitAndInstall(silent, force) {
+      calls.quitAndInstall.push([silent, force]);
+    },
+    calls,
+    failDownloadWith(err) {
+      download = () => Promise.reject(err);
+    },
+  };
+}
+
+function harness() {
+  const host = fakeUpdater();
+  const states = [];
+  const lines = [];
+  const flow = createUpdateFlow(host, (state) => states.push(state), (line) => lines.push(line));
+  return { host, flow, states, lines, last: () => states[states.length - 1] };
+}
+
+// --- 1. the whole path, in order -------------------------------------------
+{
+  const { host, flow, states, lines } = harness();
+  flow.check(false);
+  check('a check asks the updater', host.calls.check === 1);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 170442078 }] });
+  check('finding a version offers it', states[0]?.state === 'offered', JSON.stringify(states[0]));
+  check('the offer carries the version', states[0]?.version === '9.9.9');
+  check('the offer carries the size the feed stated', states[0]?.size === 170442078);
+  check('finding a version does not download anything', host.calls.download === 0);
+
+  flow.download();
+  check('the click starts the download', host.calls.download === 1);
+  check('the click shows progress at once', states[states.length - 1].state === 'downloading');
+  host.emit('download-progress', { percent: 12.4, total: 170442078, bytesPerSecond: 1024 * 1024 });
+  check('progress carries a percentage', states[states.length - 1].percent === 12);
+  check('progress carries the real total', states[states.length - 1].total === 170442078);
+  host.emit('download-progress', { percent: 41.6, total: 170442078, bytesPerSecond: 900 * 1024 });
+  check('a later percentage replaces the earlier one', states[states.length - 1].percent === 42);
+
+  host.emit('update-downloaded', { version: '9.9.9' });
+  check('a finished download is ready to install', states[states.length - 1].state === 'ready');
+  flow.install();
+  check('install asks the updater to quit and install', host.calls.quitAndInstall.length === 1);
+  check('and does it visibly', host.calls.quitAndInstall[0][0] === false && host.calls.quitAndInstall[0][1] === true);
+  check('the whole path is logged', lines.some((l) => l.includes('update available')) && lines.some((l) => l.includes('ready to install')));
+  ok('offered, download, progress, ready, install');
+}
+
+// --- 2. not now, then a new check offers again ------------------------------
+{
+  const { host, flow, states, lines } = harness();
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 1000 }] });
+  flow.dismiss();
+  check('Not now goes quiet', states[states.length - 1].state === 'idle');
+  check('Not now does not download', host.calls.download === 0);
+  // the same check answering again must not reopen it
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 1000 }] });
+  check('a repeated offer stays quiet', states[states.length - 1].state === 'idle');
+  check('and says why in the log', lines.some((l) => l.includes('put off')));
+  // the next scheduled check clears it
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 1000 }] });
+  check('the next check offers again', states[states.length - 1].state === 'offered');
+  ok('offered, Not now, idle, offered again on the next check');
+}
+
+// --- 3. a feed with no size -------------------------------------------------
+{
+  const { host, flow, states } = harness();
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9' });
+  check('an offer without a size is still an offer', states[states.length - 1].state === 'offered');
+  check('and carries no size at all', states[states.length - 1].size === undefined);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 0 }] });
+  check('a zero size is treated as no size', states[states.length - 1].size === undefined);
+  ok('no size from the feed, no size on screen');
+}
+
+// --- 4. a download that fails goes back to the offer ------------------------
+{
+  const { host, flow, states, lines } = harness();
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 170442078 }] });
+  host.failDownloadWith(new Error('net::ERR_INTERNET_DISCONNECTED'));
+  flow.download();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  check('a rejected download goes back to offering', states[states.length - 1].state === 'offered', JSON.stringify(states[states.length - 1]));
+  check('the offer still has its version and size', states[states.length - 1].version === '9.9.9' && states[states.length - 1].size === 170442078);
+  check('the failure is in the log', lines.some((l) => l.includes('could not download 9.9.9')), lines.join(' | '));
+  // and the updater's own error event does the same
+  flow.download();
+  host.emit('error', { message: 'sha512 checksum mismatch' });
+  check('an error event also goes back to offering', states[states.length - 1].state === 'offered');
+  ok('a failed download offers again instead of going dead');
+}
+
+// --- 5. checking by hand says so, and a quiet check stays quiet ------------
+{
+  const { host, flow, states } = harness();
+  flow.check(true);
+  host.emit('checking-for-update');
+  check('a check he asked for says it is checking', states[states.length - 1].state === 'checking');
+  host.emit('update-not-available');
+  check('and says there is nothing new', states[states.length - 1].state === 'none');
+
+  const quiet = harness();
+  quiet.flow.check(false);
+  quiet.host.emit('checking-for-update');
+  check('a scheduled check says nothing', quiet.states.length === 0);
+  quiet.host.emit('update-not-available');
+  check('and stays quiet when there is nothing new', quiet.states.length === 0);
+  ok('a manual check talks, a scheduled one does not');
+}
+
+console.log(failures ? `\n${failures} failed` : '\nAll good.');
+process.exit(failures ? 1 : 0);
