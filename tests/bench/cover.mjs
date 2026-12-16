@@ -67,6 +67,9 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
     if (v?.renderedKey && v.renderedKey.startsWith(viewer.scale.toFixed(4))) break;
     await new Promise((r) => setTimeout(r, 20));
   }
+  // the app holds sharp renders back for a moment after a scroll; a press a
+  // person makes lands after that, so measure it that way
+  await new Promise((r) => setTimeout(r, 150));
   const view = viewer.views.get(page.id);
   const [cx, cy] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
   const [lx, ly] = viewer.toLocal(view, cx, cy);
@@ -88,13 +91,21 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
     return Math.abs(p[0] - paper[0]) <= 6 && Math.abs(p[1] - paper[1]) <= 6 && Math.abs(p[2] - paper[2]) <= 6;
   };
 
+  const warmed = !!editor.imageCache?.get(page.id);
   const started = performance.now();
   const [x0, y0] = at(0, 0);
   fire('pointerdown', x0, y0);
+  let pickAt = null;
+  const watchPick = () => {
+    if (pickAt === null && editor.drag?.kind === 'move') pickAt = Math.round(performance.now() - started);
+    if (pickAt === null) requestAnimationFrame(watchPick);
+  };
+  requestAnimationFrame(watchPick);
   if (pause) await new Promise((r) => setTimeout(r, pause));
 
   // one move per frame, the way a hand drags
   let cleanAt = null;
+  let hiddenAt = null;
   const frames = [];
   let last = performance.now();
   for (let i = 0; i < 90 && cleanAt === null; i++) {
@@ -104,6 +115,7 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
     const now = performance.now();
     frames.push(now - last);
     last = now;
+    if (hiddenAt === null && view.hidden) hiddenAt = Math.round(now - started);
     if (clean()) cleanAt = now - started;
   }
   // let the drag finish so the app ends up where it would anyway
@@ -134,6 +146,7 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
   frames.sort((a, b) => a - b);
   return {
     cleanMs: cleanAt === null ? null : Math.round(cleanAt),
+    pickMs: pickAt, hiddenMs: hiddenAt, warmed,
     paper, shows, now: view.sample(lx, ly),
     changed, outside, outsideAt,
     boxDevice: inside.map(Math.round),
@@ -144,7 +157,7 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
   };
 }, [pageIndex, pause, box, blank]);
 
-const label = (r) => `clean in ${String(r.cleanMs).padStart(4)} ms  |  changed px ${String(r.changed).padStart(6)}  outside the box ${String(r.outside).padStart(5)}${r.outsideAt ? ` at ${r.outsideAt}` : ''}  |  worst frame ${String(r.worstFrame).padStart(3)} ms`;
+const label = (r) => `clean in ${String(r.cleanMs).padStart(4)} ms (pick ${String(r.pickMs).padStart(4)}, cover set ${String(r.hiddenMs).padStart(4)}, scan cached ${r.warmed})  |  changed px ${String(r.changed).padStart(6)}  outside the box ${String(r.outside).padStart(5)}${r.outsideAt ? ` at ${r.outsideAt}` : ''}  |  worst frame ${String(r.worstFrame).padStart(3)} ms`;
 const results = {};
 
 if (which === 'all' || which === 'zero') {
@@ -171,9 +184,10 @@ if (which === 'all' || which === 'pause') {
     await view.pdfPage.getOperatorList();
     return Math.round(performance.now() - t);
   });
-  results.pause = await press(1, 200);
+  const hold = Number(process.env.COVER_PAUSE ?? 200);
+  results.pause = await press(1, hold);
   results.pause.scanMs = scanMs;
-  console.log(`200 ms pause ${label(results.pause)}   [picture ${results.pause.shows} -> ${results.pause.now}, paper ${results.pause.paper}]`);
+  console.log(`${hold} ms pause ${label(results.pause)}   [picture ${results.pause.shows} -> ${results.pause.now}, paper ${results.pause.paper}]`);
   console.log(`  the pick's scan on this page, on its own: ${scanMs} ms (the press above reuses it)`);
   await win.waitForTimeout(1500);
 }
