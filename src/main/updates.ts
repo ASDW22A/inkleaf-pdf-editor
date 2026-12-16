@@ -79,11 +79,22 @@ function loadUpdater(): Updater | null {
   }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
-  // every release of this fork is tagged `v<version>-fork4`, and electron-updater
-  // reads a suffix on the tag as a pre-release: left at its default it skips
-  // those releases and never sees an update at all. It also looks for a
-  // `fork4.yml` in that release first, and falls back to `latest.yml` when it
-  // isn't there, which is the file the build writes.
+  // Do not turn this off. electron-updater works it out from the running
+  // version, which is a plain 3.4.13, so left alone it would be false. Every
+  // release of this fork is tagged `v<version>-fork4`, and a suffix on the tag
+  // reads as a pre-release: with this off it skips every release and never
+  // sees an update at all. It also looks for `fork4.yml` in the release first,
+  // and falls back to `latest.yml`, which is the file the build writes.
+  //
+  // What it does open: a release published as a pre-release is offered like
+  // any other. The version guard below is what keeps one from being installed.
+  //
+  // What is left to check needs a certificate, not code. The download is
+  // already checked against the sha512 in latest.yml, and electron-updater
+  // checks the installer's publisher against `publisherName` in
+  // app-update.yml, which electron-builder only writes when the installer is
+  // signed. Unsigned, the release feed is the only thing between a published
+  // file and this computer running it.
   updater.allowPrerelease = true;
   log(`updater loaded, version ${app.getVersion()}, packaged ${app.isPackaged}`);
   updater.on('checking-for-update', () => {
@@ -104,6 +115,19 @@ function loadUpdater(): Updater | null {
     report({ state: 'downloading', version: pending, percent: Math.round(p.percent) });
   });
   updater.on('update-downloaded', (info) => {
+    // This fork publishes plain versions: package.json goes through the
+    // release workflow and comes out as `v<version>-fork4` on a plain version.
+    // A pre-release version in the feed therefore came from somewhere else,
+    // and allowPrerelease above would otherwise install it. Refuse it, say so,
+    // and make sure quitting does not install it either. Delete this when a
+    // pre-release channel is actually wanted.
+    if (!/^\d+\.\d+\.\d+$/.test(info.version)) {
+      log(`refusing ${info.version}: the feed offered a version this fork does not publish`);
+      if (updater) updater.autoInstallOnAppQuit = false;
+      pending = '';
+      report({ state: 'error', message: t('Update {version} is a pre-release, and this build only installs the plain releases. You can install it from the releases page.', { version: info.version }) });
+      return;
+    }
     ready = true;
     pending = info.version;
     log(`downloaded ${info.version}, ready to install`);
