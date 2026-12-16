@@ -18,7 +18,7 @@ import type { ReadingMode } from './viewer';
 import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands';
 import { ChangeDetail, EditorDoc } from './document';
 import { Editor } from './editor';
-import { installGestureLog } from './gesture-log';
+import { gestureLogRunning, installGestureLog, startGestureLog } from './gesture-log';
 import { copySelectedText, onWholePageText, onWordsWanted, pageTextSelection, selectAllText } from './text-select';
 import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, StyleShortcut } from './shortcuts';
 import type { ExportOptions, ExportResult } from './exporter';
@@ -1400,7 +1400,7 @@ const NO_DOC_NEEDED = new Set<Command>([
   'new', 'open', 'about', 'shortcuts', 'close', 'close-tab', 'new-window', 'quit', 'fullscreen', 'devtools',
   'theme-system', 'theme-light', 'theme-dark', 'images-to-pdf', 'convert-to-pdf', 'check-updates', 'default-app', 'receive-code', 'receive-file', 'toggle-autosave', 'open-backups', 'open-github', 'open-discord', 'open-reddit', 'report-problem', 'donate', 'get-started',
   'web-to-pdf', 'scan-to-pdf', 'repair', 'unlock', 'ai-settings', 'all-tools', 'language', 'terms', 'privacy', 'link-pair',
-  'app-settings', 'combine-files', 'toggle-ribbon', 'select-all',
+  'app-settings', 'combine-files', 'toggle-ribbon', 'select-all', 'gesture-log',
 ]);
 
 /** Runs one of the bigger tools, turning failures into a readable dialog. */
@@ -1690,6 +1690,18 @@ async function run(command: Command) {
     case 'show-comments': return showSide('comments');
     case 'show-bookmarks': return showSide('bookmarks');
     case 'check-updates': return api.checkForUpdates();
+    case 'gesture-log': {
+      // A drag that does nothing on one machine: this writes every input event
+      // to a file until the app is closed, and says where it is. Off by default
+      // and never on in a shipped build unless someone asks for it here.
+      const was = gestureLogRunning();
+      startGestureLog();
+      const file = await api.gestureLogFile?.().catch(() => '');
+      toast(was
+        ? t('The input log is already being written to {file}.', { file: file || t('the app’s data folder') })
+        : t('Writing input events to {file}. Now press a picture and drag it, then send that file.', { file: file || t('the app’s data folder') }), 'info', 12000);
+      return;
+    }
     case 'default-app': return makeDefaultFromMenu();
 
     case 'shortcuts': return showShortcuts();

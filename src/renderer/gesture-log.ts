@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A diagnostic for a drag that does nothing on one machine and works on every
-// other. Off unless asked for, three ways, cheapest first:
+// other. Off unless asked for, four ways, cheapest first:
 //
-//   1. window.__inkleaf.gestureLog(true)   in the console of the running app
-//   2. localStorage['inkleaf.gestureLog'] = '1'   (sticks for that profile)
-//   3. GESTURE_LOG below, for a build that logs from the first frame
+//   1. Help ▸ Write Input Log for a Problem — on for this session, says where
+//      the file is and shows it. This is the one to use; no console, no reload.
+//   2. window.__inkleaf.gestureLog(true)   in the console of the running app
+//   3. localStorage['inkleaf.gestureLog'] = '1'   (sticks for that profile)
+//   4. GESTURE_LOG below, for a build that logs from the first frame
 //
 // It writes <user data>/gesture.log, rotating to gesture.1.log past 256 KB, so
 // it is safe to leave on. Every line is one input event with what the app made
@@ -61,12 +63,36 @@ const describe = (el: Element | null): string => {
 };
 
 /** One line per event, plus what the app thought at that moment. */
+/** The way in for whoever is at the keyboard: attach the listeners now, once. */
+let begin: (() => void) | null = null;
+let running = false;
+
+/**
+ * Turns the log on for this session, with no reload and no change to what is
+ * kept on this computer. Returns true once the listeners are attached. This is
+ * what the Help menu calls, so a machine where a drag does nothing can be
+ * diagnosed without opening the developer tools.
+ */
+export function startGestureLog(): boolean {
+  if (running || !begin) return running;
+  running = true;
+  begin();
+  return true;
+}
+
+/** True once the log is writing. */
+export function gestureLogRunning(): boolean {
+  return running;
+}
+
 export function installGestureLog(host: Host) {
-  const on = gestureLogOn();
   (window as unknown as { __inkleaf: { gestureLog?: (on: boolean) => void } }).__inkleaf ??= {} as never;
   (window as unknown as { __inkleaf: { gestureLog?: (on: boolean) => void } }).__inkleaf.gestureLog = setGestureLog;
-  if (!on) return;
+  begin = () => attach(host);
+  if (gestureLogOn()) startGestureLog();
+}
 
+function attach(host: Host) {
   let lines: string[] = [];
   let lastMove = 0;
   const send = (text: string) => {

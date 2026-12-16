@@ -5,6 +5,7 @@ import type { LocalAiEvent } from '../shared/local-models';
 
 const api: InkleafApi = {
   info: () => ipcRenderer.invoke('app:info'),
+  gestureLogFile: () => ipcRenderer.invoke('gesture:file'),
   agreeToTerms: () => ipcRenderer.invoke('app:agree-terms'),
   packStatus: () => ipcRenderer.invoke('packs:status'),
   ensurePacks: (names: string[]) => ipcRenderer.invoke('packs:ensure', names),

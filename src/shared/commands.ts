@@ -165,6 +165,9 @@ export const MENU: MenuSection[] = [
       { label: msg('Keyboard Shortcuts'), command: 'shortcuts', key: 'Mod+/' },
       { label: msg('Check for Updates…'), command: 'check-updates' },
       { label: msg('Make InkLeaf PDF the Default PDF App…'), command: 'default-app' },
+      // A machine where a drag does nothing can be named in one run with this
+      // (see gesture-log.ts). It is off until someone asks for it.
+      { label: msg('Write Input Log for a Problem…'), command: 'gesture-log' },
       'separator',
       { label: msg('Report a Problem…'), command: 'report-problem' },
       { label: msg('InkLeaf PDF on GitHub'), command: 'open-github' },

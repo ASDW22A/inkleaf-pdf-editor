@@ -969,6 +969,16 @@ function registerIpc() {
     }).catch(() => undefined).then(() => fs.appendFile(file, line)).catch(() => undefined);
   });
 
+  // Diagnostic: where that file is. Asking for it from the Help menu is how
+  // someone finds it without a console, so it is created and shown here.
+  ipcMain.handle('gesture:file', async () => {
+    const file = path.join(app.getPath('userData'), 'gesture.log');
+    await fs.mkdir(app.getPath('userData'), { recursive: true }).catch(() => undefined);
+    await fs.appendFile(file, '').catch(() => undefined);
+    shell.showItemInFolder(file);
+    return file;
+  });
+
   // Recovery: copies of unsaved work, written every minute or so, deleted
   // once the work is saved or the tab is closed. Anything left at start-up
   // means the app didn't close normally.

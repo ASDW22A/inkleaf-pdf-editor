@@ -93,7 +93,8 @@ export type MenuCommand =
   | 'toggle-autosave' | 'open-backups' | 'open-github' | 'open-discord' | 'open-reddit' | 'report-problem' | 'donate' | 'get-started'
   | 'convert-to-pdf' | 'convert-from-pdf' | 'web-to-pdf' | 'scan-to-pdf' | 'repair' | 'pdf-to-pdfa'
   | 'ai-summarize' | 'ai-translate' | 'ai-ask' | 'ai-settings' | 'all-tools' | 'unlock' | 'language' | 'terms' | 'privacy'
-  | 'link-pair' | 'link-send' | 'share' | 'app-settings' | 'sign-certificate' | 'signatures';
+  | 'link-pair' | 'link-send' | 'share' | 'app-settings' | 'sign-certificate' | 'signatures'
+  | 'gesture-log';
 
 export type ThemeSetting = 'system' | 'light' | 'dark';
 
@@ -257,6 +258,12 @@ export interface InkleafApi {
   writeRecovery(id: string, name: string, path: string | null, data: Uint8Array): Promise<void>;
   /** Diagnostic: appends input-event lines to gesture.log in the user data folder. */
   gestureLog?(lines: string): void;
+  /**
+   * Diagnostic: the path of gesture.log, created if it isn't there yet, and
+   * shown in the file manager. Called when someone asks for the log from the
+   * Help menu, so they are told where to find it.
+   */
+  gestureLogFile?(): Promise<string>;
   clearRecovery(id: string): void;
   /** Work left behind by a session that didn't close normally. */
   recoveries(): Promise<RecoveredFile[]>;
