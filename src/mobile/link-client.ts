@@ -150,7 +150,6 @@ export function createLink(helpers: Helpers) {
           }
           emit({ type: 'changed' });
         } catch {
-          // the computer is off or on another network: try again, more slowly
           await new Promise((resolve) => setTimeout(resolve, wait));
           wait = Math.min(wait * 2, 30_000);
         }
@@ -197,8 +196,9 @@ export function createLink(helpers: Helpers) {
           emit({ type: 'paired', name: reply.name ?? pairing.n });
           void pollLoop();
           return { name: reply.name ?? pairing.n };
-        } catch {
-          // try the computer's next address
+        } catch (err) {
+          // try the computer's next address, and leave a line about this one
+          try { window.inkleaf?.gestureLog?.(`pairing with ${host} failed: ${err instanceof Error ? err.message : String(err)}\n`); } catch { /* nowhere to say it */ }
         }
       }
       throw new Error(window.inkleafT('Couldn’t reach {name}. Check that it’s on, InkLeaf PDF is open, and both are on the same Wi-Fi.', { name: pairing.n }));

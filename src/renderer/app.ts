@@ -3277,6 +3277,7 @@ async function start() {
     // storage unavailable: defaults are fine
   }
   api.onUpdate(onUpdate);
+  api.onNotice?.((notice) => toast(notice.message, 'error', 9000));
   // a window that opens after the download finished still says so
   void api.info().then((info) => {
     runningVersion = info.version;

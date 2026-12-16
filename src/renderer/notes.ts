@@ -9,6 +9,7 @@ import { NOTE_COLORS } from './styles';
 import type { NoteAnnot } from './types';
 import { h, icon } from './ui';
 import type { Viewer } from './viewer';
+import { logDebug } from './debug-log';
 
 function when(ms: number) {
   const d = new Date(ms);
@@ -149,8 +150,9 @@ export class CommentsPanel {
     name.addEventListener('change', () => {
       try {
         localStorage.setItem('inkleaf.author', name.value.trim());
-      } catch {
-        // fine: comments just won't remember the name
+      } catch (err) {
+        // fine: comments just won't remember the name, but the log says why
+        logDebug(`could not remember the comment name: ${err instanceof Error ? err.message : String(err)}`);
       }
     });
 

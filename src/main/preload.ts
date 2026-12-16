@@ -72,6 +72,9 @@ const api: InkleafApi = {
   clearRecovery: (id) => ipcRenderer.send('recovery:clear', id),
   recoveries: () => ipcRenderer.invoke('recovery:list'),
   readRecovery: (id) => ipcRenderer.invoke('recovery:read', id),
+  onNotice: (handler) => {
+    ipcRenderer.on('app:notice', (_event, notice: { message: string }) => handler(notice));
+  },
   checkForUpdates: () => ipcRenderer.send('update:check'),
   updateState: () => ipcRenderer.invoke('update:state'),
   defaultAppState: () => ipcRenderer.invoke('default-app:state'),

@@ -15,6 +15,7 @@
 import { t } from '../shared/i18n';
 import { app, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import { execFile } from 'node:child_process';
+import { logDebug } from './debug-log';
 import { existsSync, mkdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -486,8 +487,10 @@ async function syncExplorerMenu(on: boolean) {
     writeFileSync(file, content);
     await run('reg', ['import', file]);
     host.write({ explorerMenuStamp: stamp });
-  } catch {
-    // tried again next start
+  } catch (err) {
+    // tried again next start, and written down: a refused registry write is
+    // why the Explorer entry silently never appears
+    logDebug(`could not install the Explorer menu: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     rmSync(file, { force: true });
   }
@@ -530,8 +533,9 @@ function updateJumpList() {
         ],
       },
     ]);
-  } catch {
+  } catch (err) {
     // an older Windows, or the list is turned off in taskbar settings
+    logDebug(`could not update the taskbar list: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

@@ -20,8 +20,15 @@
 //
 // It costs nothing while off: no listeners are attached at all.
 
+import { rememberSwitch } from '../shared/switch-memory';
+import { t } from '../shared/i18n';
+import { logDebug } from './debug-log';
+import { toast } from './ui';
+
 const GESTURE_LOG = false;
 const KEY = 'inkleaf.gestureLog';
+/** Set when the profile will not keep the switch, so this run still logs. */
+let sessionOn = false;
 const FLUSH_MS = 400;
 
 interface Host {
@@ -38,7 +45,7 @@ interface Host {
 }
 
 export function gestureLogOn(): boolean {
-  if (GESTURE_LOG) return true;
+  if (GESTURE_LOG || sessionOn) return true;
   try {
     return localStorage.getItem(KEY) === '1';
   } catch {
@@ -47,13 +54,16 @@ export function gestureLogOn(): boolean {
 }
 
 function setGestureLog(on: boolean) {
-  try {
-    if (on) localStorage.setItem(KEY, '1');
-    else localStorage.removeItem(KEY);
-  } catch {
-    // a profile that refuses storage simply cannot keep the switch
+  const kept = rememberSwitch(localStorage, KEY, on, logDebug);
+  if (kept) {
+    location.reload();
+    return;
   }
-  location.reload();
+  // the profile refused to keep it: turn it on for this run rather than
+  // reloading into a log that is off again, and say what happened
+  sessionOn = on;
+  toast(t('InkLeaf PDF could not remember that the input log is on. It is on until you close the app.'), 'error', 9000);
+  if (on) startGestureLog();
 }
 
 const describe = (el: Element | null): string => {

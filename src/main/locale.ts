@@ -9,6 +9,7 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setLocale, UI_LANGUAGES } from '../shared/i18n';
+import { logDebug } from './debug-log';
 
 export interface Catalog {
   locale: string;
@@ -42,8 +43,9 @@ export function loadLocale(choice: string | undefined): Catalog {
     try {
       const file = path.join(__dirname, 'renderer', 'i18n', `${code}.json`);
       strings = (JSON.parse(fs.readFileSync(file, 'utf8')) as { strings?: Record<string, string> }).strings ?? {};
-    } catch {
-      // a missing or broken file just means English
+    } catch (err) {
+      // a missing or broken file just means English, but not without a trace
+      logDebug(`could not load ${code}.json: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   current = { locale: code, strings };

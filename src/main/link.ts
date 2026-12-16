@@ -12,6 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { logDebug } from './debug-log';
 import {
   b64, encodePairing, LINK_PATH, LINK_PORT, newSecret, open, PAIRING_MINUTES, randomId, seal, unb64,
   type Envelope, type LinkDevice, type LinkEvent, type LinkMessage, type LinkReply, type LinkStatus,
@@ -170,8 +171,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       // not this key
     }
   }
-  // unknown sender or tampered message: say nothing useful
-  if (!message) return reply(res, 403, { ok: false });
+  // unknown sender or tampered message: say nothing useful, but write it down
+  if (!message) {
+    logDebug(`pairing message from ${String(envelope.from ?? 'nobody')} was refused: no key opened it`);
+    return reply(res, 403, { ok: false });
+  }
 
   const answer = async (body: LinkReply) => reply(res, 200, await seal(secret, body));
 

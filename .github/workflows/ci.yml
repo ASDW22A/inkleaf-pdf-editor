@@ -42,6 +42,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run typecheck
+      # the two failures that used to be silent: a settings write that cannot
+      # happen, and a switch the profile will not keep
+      - run: npm run test:debuglog
 
       - name: Cache the Rust build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

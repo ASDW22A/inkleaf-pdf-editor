@@ -10,6 +10,7 @@
 //   keeps it until it's picked up, or for 7 days at most.
 
 import { t } from '../shared/i18n';
+import { logDebug } from './debug-log';
 import { app } from 'electron';
 import dgram from 'node:dgram';
 import http from 'node:http';
@@ -213,7 +214,10 @@ export async function forgetPickup(id: string, deleteToken: string): Promise<voi
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, token: deleteToken }),
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
-    // it expires on its own anyway
+  } catch (err) {
+    // it expires on its own after a week, but the caller was told the code is
+    // dead, so this has to be said rather than assumed away
+    logDebug(`could not remove ${id} from the relay: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
   }
 }

@@ -5,6 +5,7 @@ import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { logDebug, setNoticeSink, useLogDirectory, writeJson } from './debug-log';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CombineRequest, DesktopSettings, OpenedFile, RecentFile, SessionState, ThemeSetting } from '../shared/api';
@@ -144,11 +145,19 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-function writeJson(file: string, value: unknown) {
-  try {
-    writeFileSync(file, JSON.stringify(value));
-  } catch {
-    // losing a setting isn't worth an error dialog
+/**
+ * Settings are the one small file whose loss a person will notice (theme,
+ * language, their open-folder choice), so a failure to write it is said out
+ * loud as well as logged. The rest are logged only: a toast per tab change
+ * would be worse than the loss.
+ */
+const settingsWrite = (value: unknown) =>
+  writeJson(settingsFile(), value, { tell: t('InkLeaf PDF could not save that setting. Your profile folder may be read-only or full.') });
+
+/** Says something to every open window, for a failure the person will notice. */
+function setNotice(message: string) {
+  for (const ctx of windows.values()) {
+    if (!ctx.win.isDestroyed()) ctx.win.webContents.send('app:notice', { message });
   }
 }
 
@@ -356,13 +365,20 @@ async function restoreSession(): Promise<boolean> {
       try {
         const data = await readBytes(tab.path);
         files.push({ path: tab.path, name: path.basename(tab.path), data, page: placeIn(tab.page) });
-      } catch {
-        // moved or unreadable since: skip it
+      } catch (err) {
+        // moved or unreadable since: skip it, but leave the reason behind
+        logDebug(`could not reopen ${tab.path}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     restored = true;
-    // couldn't read any of them after all: the empty window stays, as it would have anyway
-    if (!files.length) continue;
+    // couldn't read any of them after all: the empty window stays, as it would
+    // have anyway, and the person is told once rather than left wondering
+    if (!files.length) {
+      const message = t('InkLeaf PDF could not reopen the files from last time. Help ▸ Write Input Log for a Problem keeps a record.');
+      logDebug('session restore lost every tab of a window');
+      setImmediate(() => setNotice(message));
+      continue;
+    }
     for (const file of files) {
       ctx.allowedPaths.add(file.path!);
       deliver(ctx, file);
@@ -690,7 +706,7 @@ function registerIpc() {
     const failed: { name: string; message: string }[] = [];
     if (result.canceled || !result.filePaths.length) return { files, failed };
     // next time, the dialog starts here (even after a restart)
-    writeJson(settingsFile(), { ...readJson(settingsFile(), {}), openFolder: path.dirname(result.filePaths[0]) });
+    settingsWrite({ ...readJson(settingsFile(), {}), openFolder: path.dirname(result.filePaths[0]) });
     for (const filePath of result.filePaths) {
       try {
         const file = await readPdf(filePath);
@@ -959,15 +975,7 @@ function registerIpc() {
   // nothing. One file in the user data folder, rotated once at 256 KB, so it
   // can be left on. Nothing is written unless the renderer asks for it.
   ipcMain.on('gesture:log', (_event, text: string) => {
-    const dir = app.getPath('userData');
-    const file = path.join(dir, 'gesture.log');
-    const older = path.join(dir, 'gesture.1.log');
-    const line = String(text ?? '').slice(0, 8192);
-    if (!line) return;
-    fs.stat(file).then((st) => {
-      if (st.size > 256 * 1024) return fs.rename(file, older).then(() => undefined);
-      return undefined;
-    }).catch(() => undefined).then(() => fs.appendFile(file, line)).catch(() => undefined);
+    logDebug(String(text ?? ''));
   });
 
   // Diagnostic: where that file is. Asking for it from the Help menu is how
@@ -1076,7 +1084,7 @@ function registerIpc() {
   ipcMain.handle('i18n:choice', () => readJson<{ language?: string }>(settingsFile(), {}).language ?? 'system');
   ipcMain.handle('i18n:set', (_event, choice: unknown) => {
     if (typeof choice !== 'string' || !/^(system|[a-z]{2}(-[A-Z]{2})?)$/.test(choice)) return false;
-    writeJson(settingsFile(), { ...readJson(settingsFile(), {}), language: choice });
+    settingsWrite({ ...readJson(settingsFile(), {}), language: choice });
     // a clean restart, so every window and the menu switch together; the
     // usual "save your changes?" questions still come first
     app.relaunch();
@@ -1109,12 +1117,12 @@ function registerIpc() {
     return openForThisDevice(data);
   });
   ipcMain.on('default-app:dismiss', () => {
-    writeJson(settingsFile(), { ...readJson(settingsFile(), {}), defaultAppDismissed: true });
+    settingsWrite({ ...readJson(settingsFile(), {}), defaultAppDismissed: true });
   });
   ipcMain.handle('theme:get', () => readJson<{ theme?: ThemeSetting }>(settingsFile(), {}).theme ?? 'system');
   ipcMain.on('theme:set', (_event, theme: ThemeSetting) => {
     if (!['system', 'light', 'dark'].includes(theme)) return;
-    writeJson(settingsFile(), { ...readJson(settingsFile(), {}), theme });
+    settingsWrite({ ...readJson(settingsFile(), {}), theme });
     applyTheme(theme);
   });
   ipcMain.on('window:command', (event, command: WindowCommand) => {
@@ -1248,6 +1256,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    useLogDirectory(app.getPath('userData'));
+    setNoticeSink(setNotice);
     // tests on a Linux box without a keychain still need to store AI keys
     if (!app.isPackaged && process.env.INKLEAF_TEST_PLAIN_KEYS && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
     protocol.handle('app', serveAppFile);
@@ -1285,7 +1295,7 @@ if (!app.requestSingleInstanceLock()) {
 
     startDesktop({
       read: () => readJson<Record<string, unknown>>(settingsFile(), {}),
-      write: (values) => writeJson(settingsFile(), { ...readJson(settingsFile(), {}), ...values }),
+      write: (values) => settingsWrite({ ...readJson(settingsFile(), {}), ...values }),
       show: () => void showSomeWindow(),
       openDialog: () => void handleLaunch({ hidden: false, newWindow: false, openDialog: true, intent: 'open', files: [] }, false),
       newWindow: () => createWindow(),

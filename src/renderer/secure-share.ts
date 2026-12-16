@@ -300,7 +300,9 @@ export async function receiveFileDialog(open: (data: Uint8Array, name: string) =
     toast(t('That code doesn’t match the file it found, so it couldn’t be unlocked.'), 'error', 7000);
     return;
   }
-  void api().forgetPickup(pickup.id, pickup.deleteToken);
+  void api().forgetPickup(pickup.id, pickup.deleteToken).catch(() => {
+    toast(t('The file could not be removed from the relay. It stops working by itself in a week.'), 'error', 8000);
+  });
   toast(got.via === 'wifi' ? t('Got “{name}” over your Wi-Fi.', { name: opened.name }) : t('Got “{name}”.', { name: opened.name }), 'success', 4000);
   await open(opened.file, opened.name);
 }
