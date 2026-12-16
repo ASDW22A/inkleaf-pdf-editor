@@ -2626,14 +2626,17 @@ function buildMenu(items: (MenuItem | 'separator')[], level: number): HTMLElemen
   return menu;
 }
 
-function showMenu(anchor: HTMLElement, items: (MenuItem | 'separator')[]) {
-  const wasOpen = anchor.getAttribute('aria-expanded') === 'true';
+/** `at` opens the menu at a point on screen instead of under a button (a right-click). */
+function showMenu(anchor: HTMLElement | null, items: (MenuItem | 'separator')[], at?: { x: number; y: number }) {
+  const wasOpen = !!anchor && anchor.getAttribute('aria-expanded') === 'true';
   closeMenu();
   if (wasOpen) return;
   const menu = buildMenu(items, 0);
   $('#menus').append(menu);
   openMenus.push(menu);
-  const r = anchor.getBoundingClientRect();
+  const r = at
+    ? { left: at.x, right: at.x, top: at.y, bottom: at.y }
+    : anchor!.getBoundingClientRect();
   // lines up with the button's starting edge
   const left = isRtl() ? r.right - menu.offsetWidth : Math.min(r.left, window.innerWidth - menu.offsetWidth - 8);
   menu.style.left = `${Math.max(8, left)}px`;
@@ -2642,7 +2645,7 @@ function showMenu(anchor: HTMLElement, items: (MenuItem | 'separator')[]) {
   const upwards = menu.offsetHeight > below && above > below;
   menu.style.maxHeight = `${Math.max(120, upwards ? above : below)}px`;
   menu.style.top = upwards ? `${Math.max(8, r.top - 6 - menu.offsetHeight)}px` : `${r.bottom + 6}px`;
-  anchor.setAttribute('aria-expanded', 'true');
+  anchor?.setAttribute('aria-expanded', 'true');
   menu.querySelector<HTMLElement>('.menu-item')?.focus();
 }
 
@@ -2796,6 +2799,57 @@ function chooseTool(tool: Tool) {
   else if (tool === 'image') startImage();
   else editor.setTool(tool);
 }
+
+// --- a right-click on a mark -------------------------------------------------------------
+// Foxit's object menu, with only what this app can actually do: the four
+// clipboard commands and Delete are the same ones the keys run, the two
+// stacking commands move the mark in the page's own drawing order, and
+// Properties points at the panel where a mark's colour, width and text live.
+
+/** Puts the selected mark at the front or the back of its page, as one undo step. */
+function stackMark(where: 'front' | 'back') {
+  const d = doc;
+  const at = editor.selection;
+  if (!d || !at) return;
+  if (where === 'front') d.bringToFront(at.pageId, at.id);
+  else d.sendToBack(at.pageId, at.id);
+  d.commit();
+}
+
+/** Opens the properties panel, where the selected mark's own settings are, and shows the eye where it is. */
+function showMarkProperties() {
+  const panel = $('#inspector');
+  if (getComputedStyle(panel).visibility === 'hidden') void run('toggle-inspector');
+  requestAnimationFrame(() => {
+    panel.classList.remove('props-flash');
+    void panel.offsetWidth;
+    panel.classList.add('props-flash');
+    window.setTimeout(() => panel.classList.remove('props-flash'), 1400);
+  });
+}
+
+editor.addEventListener('mark-menu', (event) => {
+  const { clientX, clientY } = (event as CustomEvent<{ pageId: string; id: string; clientX: number; clientY: number }>).detail;
+  const mark = editor.selection && doc ? doc.findAnnot(editor.selection.id)?.annot ?? null : null;
+  // another app's mark is drawn by the file: it can be deleted, not copied
+  const foreign = !mark || mark.type === 'other';
+  const hint = (command: AppCommand) => {
+    const key = commandKey(command);
+    return key ? displayShortcut(key, isMac) : undefined;
+  };
+  showMenu(null, [
+    { label: t('Cut'), icon: 'scissors', hint: hint('cut'), action: () => run('cut'), disabled: foreign },
+    { label: t('Copy'), icon: 'copy', hint: hint('copy'), action: () => run('copy'), disabled: foreign },
+    { label: t('Paste'), icon: 'clipboard-paste', hint: hint('paste'), action: () => run('paste'), disabled: !editor.canPaste },
+    { label: t('Duplicate'), icon: 'layers', hint: hint('duplicate'), action: () => run('duplicate'), disabled: foreign },
+    { label: t('Delete'), icon: 'trash-2', hint: t('Del'), action: () => run('delete') },
+    'separator',
+    { label: t('Bring to front'), icon: 'arrow-up', action: () => stackMark('front') },
+    { label: t('Send to back'), icon: 'arrow-down', action: () => stackMark('back') },
+    'separator',
+    { label: t('Properties…'), icon: 'sliders-horizontal', action: () => showMarkProperties() },
+  ], { x: clientX, y: clientY });
+});
 
 editor.addEventListener('toolchange', updateToolButtons);
 // the ribbon's object-filter chips follow the filter the inspector shows

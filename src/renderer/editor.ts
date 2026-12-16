@@ -12,6 +12,7 @@ import { breakLines, lineText, originalFamily, paragraphOf, replacementFor, runA
 import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
+import { isMobile } from '../shared/platform';
 import type { PageView, Viewer } from './viewer';
 import type { HiddenPicture } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
@@ -912,6 +913,11 @@ export class Editor extends EventTarget {
 
   // --- deleting, copying -----------------------------------------------------------
 
+  /** Whether a copied mark is waiting to be pasted (the mark menu greys Paste out when not). */
+  get canPaste() {
+    return !!this.clipboard;
+  }
+
   deleteSelected() {
     const doc = this.doc;
     if (!doc || !this.selection) return false;
@@ -1048,9 +1054,22 @@ export class Editor extends EventTarget {
     });
     root.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     // a held finger selects words our way (text-select.ts); the phone's own
-    // long-press menu and selection handles would fight it
+    // long-press menu and selection handles would fight it. On a computer a
+    // right-click on a mark picks it and asks app.ts for its menu; the page
+    // and the page list have no menu of their own yet.
     root.addEventListener('contextmenu', (e) => {
       if ((e.target as HTMLElement).closest('.page-text')) e.preventDefault();
+      if (isMobile()) return;
+      const view = this.viewer.viewAt(e.target);
+      if (!view?.viewport || !this.doc) return;
+      const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
+      const hit = this.topmostAt(view, ux, uy);
+      if (!hit) return;
+      e.preventDefault();
+      this.select({ pageId: view.ref.id, id: hit.id });
+      this.dispatchEvent(new CustomEvent('mark-menu', {
+        detail: { pageId: view.ref.id, id: hit.id, clientX: e.clientX, clientY: e.clientY },
+      }));
     });
     root.addEventListener('pointerleave', () => {
       this.clearHover();

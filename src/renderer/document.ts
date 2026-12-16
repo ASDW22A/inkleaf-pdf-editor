@@ -447,6 +447,15 @@ export class EditorDoc extends EventTarget {
     this.emit({ kind: 'annots', pageIds: [pageId] });
   }
 
+  /** Moves an annotation to the bottom of the stack on its page. */
+  sendToBack(pageId: string, id: string) {
+    const list = this.annots(pageId);
+    const target = list.find((a) => a.id === id);
+    if (!target) return;
+    this.state.annots[pageId] = [target, ...list.filter((a) => a.id !== id)];
+    this.emit({ kind: 'annots', pageIds: [pageId] });
+  }
+
   setForm(name: string, value: FormValue) {
     this.state.forms = { ...this.state.forms, [name]: value };
     this.emit({ kind: 'forms' });
