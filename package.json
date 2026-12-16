@@ -39,6 +39,14 @@
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
+    "@tesseract.js-data/ara": "1.0.0",
+    "asn1js": "3.1.0",
+    "bwip-js": "4.11.4",
+    "node-forge": "1.4.4",
+    "pkijs": "3.4.3",
+    "quickjs-emscripten-core": "0.32.0",
+    "utif": "3.1.0",
     "@capacitor/android": "8.5.3",
     "@capacitor/app": "8.1.2",
     "@capacitor/browser": "8.0.5",
@@ -109,7 +117,7 @@
     },
     "compression": "maximum",
     "electronLanguages": [
-      "en",
+      "en-US",
       "ar"
     ],
     "files": [
@@ -155,6 +163,7 @@
     "beforePack": "build/before-pack.cjs",
     "nsis": {
       "oneClick": false,
+      "differentialPackage": true,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "artifactName": "${productName}-Setup.${ext}",
@@ -234,8 +243,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "priyanshdas",
-        "repo": "inkleaf-releases",
+        "owner": "ASDW22A",
+        "repo": "inkleaf-pdf-editor",
         "releaseType": "release"
       }
     ],
@@ -283,15 +292,7 @@
   },
   "desktopName": "inkleaf.desktop",
   "dependencies": {
-    "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
-    "@tesseract.js-data/ara": "1.0.0",
     "@vercel/blob": "2.8.2",
-    "asn1js": "3.1.0",
-    "bwip-js": "4.11.4",
-    "electron-updater": "6.8.10",
-    "node-forge": "1.4.4",
-    "pkijs": "3.4.3",
-    "quickjs-emscripten-core": "0.32.0",
-    "utif": "3.1.0"
+    "electron-updater": "6.8.10"
   }
 }
