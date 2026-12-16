@@ -10,7 +10,8 @@ import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
-import { scanPageObjects } from './object-scan';
+import { scanPageDrawn, scanPageObjects } from './object-scan';
+import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
 import { objectAt, stepObject } from './object-tool';
 import type { ObjectFilter, ObjectSelection } from './object-tool';
@@ -414,6 +415,25 @@ export class Editor extends EventTarget {
     this.dispatchEvent(new CustomEvent('selectionchange'));
   }
 
+  /**
+   * The pictures the page draws, cached against the page itself: the same page
+   * object keeps the same answer, and a new one (a display copy, say) does not.
+   */
+  private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
+
+  private scanImages(view: PageView): Promise<PageObject[]> {
+    const pageId = view.ref.id;
+    const cached = this.imageCache.get(pageId);
+    if (cached && cached.page === view.pdfPage) return Promise.resolve(cached.objects);
+    if (!view.pdfPage) return Promise.resolve([]);
+    const page = view.pdfPage;
+    return scanPageDrawn(page).then((objects) => {
+      const images = objects.filter((o) => o.kind === 'image');
+      this.imageCache.set(pageId, { page, objects: images });
+      return images;
+    });
+  }
+
   private scanObjects(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
     const cached = this.objectCache.get(pageId);
@@ -452,7 +472,7 @@ export class Editor extends EventTarget {
   private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number) {
     const doc = this.doc;
     if (!doc) return;
-    void this.scanObjects(view).then((objects) => {
+    void this.scanImages(view).then((objects) => {
       if (this.tool !== 'select' || !this.doc) return;
       const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
       if (!hit || hit.unavailable) {

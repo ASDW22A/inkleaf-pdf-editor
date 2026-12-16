@@ -15,7 +15,7 @@
 import { core } from './core';
 import type { EditorDoc } from './document';
 import { loadPdf } from './pdf';
-import { imagePlacement, placementSignature, placementsOn, sourcePlacements } from './placement';
+import { imagePlacement, movedPicture, placementSignature, sourcePlacements } from './placement';
 
 /** Quiet time after the last change before a display copy is made. */
 const DELAY = 40;
@@ -68,13 +68,18 @@ export class Projections {
     for (const page of doc.pages) {
       if (page.src !== what.srcId) continue;
       const annots = doc.annots(page.id);
-      const placements = placementsOn(annots).slice();
-      const picked = annots.find((a) => a.id === what.annotId);
-      if (picked && picked.type === 'image' && picked.native) {
-        const at = picked.native;
-        const matrix = imagePlacement({ ...picked, x: at.x, y: at.y, w: at.w, h: at.h });
-        matrix[5] += OFF_PAGE;
-        placements.push({ box: [at.x, at.y, at.x + at.w, at.y + at.h], matrix });
+      const placements: { box: [number, number, number, number]; matrix: number[] }[] = [];
+      for (const a of annots) {
+        if (a.type !== 'image' || !a.native) continue;
+        if (a.id === what.annotId) {
+          // the picture being dragged goes off the page, wherever the page has it now
+          const at = a.native;
+          const matrix = imagePlacement({ ...a, x: at.x, y: at.y, w: at.w, h: at.h });
+          matrix[5] += OFF_PAGE;
+          placements.push({ box: [at.x, at.y, at.x + at.w, at.y + at.h], matrix });
+        } else if (movedPicture(a)) {
+          placements.push({ box: [a.native.x, a.native.y, a.native.x + a.native.w, a.native.y + a.native.h], matrix: imagePlacement(a) });
+        }
       }
       if (placements.length) jobs.push({ page: page.index, rects: [], placements });
     }
