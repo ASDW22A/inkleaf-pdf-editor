@@ -66,13 +66,22 @@ jobs:
       # installers take the checked-in file. Rebuild it and fail when the two
       # disagree, rather than shipping a core that does not match its source.
       #
-      # The toolchain is pinned in core/rust-toolchain.toml so this compares
-      # the same compiler on both sides; bumping it is a commit that carries
-      # the rebuilt wasm.
+      # Two things make the rebuild comparable. The toolchain is pinned in
+      # core/rust-toolchain.toml, so both sides use the same compiler; bumping
+      # it is a commit that carries the rebuilt wasm. And scripts/build.mjs maps
+      # the cargo registry onto /cargo-registry, because rustc records the path
+      # of every dependency source file in the module: without that, the
+      # runner's home directory is baked into the bytes and this check can never
+      # pass. Build the core with `npm run build:core`; a plain `cargo build`
+      # leaves those paths in.
       - name: The Rust core's wasm matches its source
         run: |
           set -euo pipefail
           npm run build:core
+          if grep -qa -- "$HOME" core/prebuilt/inkleaf_core.wasm; then
+            echo "::error file=core/prebuilt/inkleaf_core.wasm::The wasm carries this machine's paths, so it was built with plain cargo rather than 'npm run build:core'."
+            exit 1
+          fi
           if ! git diff --quiet -- core/prebuilt/inkleaf_core.wasm; then
             echo "::error file=core/prebuilt/inkleaf_core.wasm::The checked-in wasm does not match what core/ builds now."
             echo "core/prebuilt/inkleaf_core.wasm is stale: the app would ship an old core."
