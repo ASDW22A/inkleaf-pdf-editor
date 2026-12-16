@@ -56,7 +56,7 @@ await win.waitForTimeout(600);
  * Presses on the picture, starts dragging `pause` ms later, and reports how
  * long the page took to stop showing the picture where it was.
  */
-const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, blank]) => {
+const press = (pageIndex, pause, hoverMs = 120) => win.evaluate(async ([pageIndex, pause, box, blank, hoverMs]) => {
   const { viewer, getDoc, editor } = window.__inkleaf;
   const doc = getDoc();
   const page = doc.pages[pageIndex];
@@ -91,6 +91,15 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
     return Math.abs(p[0] - paper[0]) <= 6 && Math.abs(p[1] - paper[1]) <= 6 && Math.abs(p[2] - paper[2]) <= 6;
   };
 
+  // a hand reaches the picture before it presses: a few moves onto it, then
+  // the button. With no hover at all the press is the first thing the page
+  // hears about, which is the worst case.
+  for (let i = hoverMs > 0 ? 4 : 0; i > 0; i--) {
+    const [hx, hy] = at(-40 * i, -30 * i);
+    fire('pointermove', hx, hy, 0);
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  if (hoverMs > 0) await new Promise((r) => setTimeout(r, hoverMs));
   const warmed = !!editor.imageCache?.get(page.id);
   const started = performance.now();
   const [x0, y0] = at(0, 0);
@@ -155,13 +164,13 @@ const press = (pageIndex, pause) => win.evaluate(async ([pageIndex, pause, box, 
     marks: doc.annots(page.id).length,
     debug,
   };
-}, [pageIndex, pause, box, blank]);
+}, [pageIndex, pause, box, blank, hoverMs]);
 
 const label = (r) => `clean in ${String(r.cleanMs).padStart(4)} ms (pick ${String(r.pickMs).padStart(4)}, cover set ${String(r.hiddenMs).padStart(4)}, scan cached ${r.warmed})  |  changed px ${String(r.changed).padStart(6)}  outside the box ${String(r.outside).padStart(5)}${r.outsideAt ? ` at ${r.outsideAt}` : ''}  |  worst frame ${String(r.worstFrame).padStart(3)} ms`;
 const results = {};
 
 if (which === 'all' || which === 'zero') {
-  results.zero = await press(0, 0);
+  results.zero = await press(0, 0, Number(process.env.COVER_HOVER ?? 120));
   console.log(`zero pause   ${label(results.zero)}   [picture ${results.zero.shows} -> ${results.zero.now}, paper ${results.zero.paper}]`);
   console.log('  debug', JSON.stringify(results.zero.debug));
   await win.waitForTimeout(1500);
