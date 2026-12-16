@@ -110,6 +110,14 @@ export async function scanPageObjects(page: PDFPageProxy): Promise<PageObject[]>
   return [...nonText, ...text];
 }
 
+/**
+ * Just the objects the page draws, with no text runs: what picking a picture
+ * needs, and cheaper than the whole page because the words are read separately.
+ */
+export async function scanPageDrawn(page: PDFPageProxy): Promise<PageObject[]> {
+  return scanNonText(page);
+}
+
 async function scanText(page: PDFPageProxy): Promise<PageObject[]> {
   const runs = await pageRuns(page);
   const out: PageObject[] = [];

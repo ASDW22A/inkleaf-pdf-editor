@@ -10,7 +10,8 @@ import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
-import { scanPageObjects } from './object-scan';
+import { scanPageDrawn, scanPageObjects } from './object-scan';
+import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
 import { objectAt, stepObject } from './object-tool';
 import type { ObjectFilter, ObjectSelection } from './object-tool';
@@ -384,6 +385,16 @@ export class Editor extends EventTarget {
   // --- the page's own objects (Edit object, E1) -----------------------------------
 
   /** The picked object, when it is on this page (the viewer draws its box). */
+  /** The picture a drag is carrying that the page itself still draws, if any. */
+  liftedNow(): { srcId: string; annotId: string } | null {
+    const drag = this.drag;
+    if (!drag || drag.kind !== 'move') return null;
+    const a = drag.original;
+    if (a.type !== 'image' || !a.native) return null;
+    const page = this.doc?.pages.find((p) => p.id === drag.view.ref.id);
+    return page ? { srcId: page.src, annotId: a.id } : null;
+  }
+
   objectSelectionFor(pageId: string): ObjectSelection | null {
     return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
   }
@@ -402,6 +413,25 @@ export class Editor extends EventTarget {
     const pages = [before, selection?.pageId].filter((p): p is string => !!p);
     this.viewer.redraw([...new Set(pages)]);
     this.dispatchEvent(new CustomEvent('selectionchange'));
+  }
+
+  /**
+   * The pictures the page draws, cached against the page itself: the same page
+   * object keeps the same answer, and a new one (a display copy, say) does not.
+   */
+  private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
+
+  private scanImages(view: PageView): Promise<PageObject[]> {
+    const pageId = view.ref.id;
+    const cached = this.imageCache.get(pageId);
+    if (cached && cached.page === view.pdfPage) return Promise.resolve(cached.objects);
+    if (!view.pdfPage) return Promise.resolve([]);
+    const page = view.pdfPage;
+    return scanPageDrawn(page).then((objects) => {
+      const images = objects.filter((o) => o.kind === 'image');
+      this.imageCache.set(pageId, { page, objects: images });
+      return images;
+    });
   }
 
   private scanObjects(view: PageView): Promise<PageObject[]> {
@@ -442,7 +472,7 @@ export class Editor extends EventTarget {
   private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number) {
     const doc = this.doc;
     if (!doc) return;
-    void this.scanObjects(view).then((objects) => {
+    void this.scanImages(view).then((objects) => {
       if (this.tool !== 'select' || !this.doc) return;
       const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
       if (!hit || hit.unavailable) {
@@ -1368,6 +1398,9 @@ export class Editor extends EventTarget {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
         if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
+        // the page still draws this picture: ask for it without it, so what
+        // moves with the pointer is the only copy on screen
+        if (!drag.moved && drag.original.type === 'image' && drag.original.native) this.dispatchEvent(new CustomEvent('lift'));
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
         break;
