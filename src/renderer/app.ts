@@ -3354,6 +3354,8 @@ async function start() {
   // for automated tests only: exposes internals without touching the UI
   (window as unknown as { __inkleaf: unknown }).__inkleaf = {
     getDoc, viewer, editor, exportPdf, autosave, t, tabCount: () => tabs.length, run: (c: Command) => run(c),
+    // the picture drawn under the pointer while a page picture is moved
+    dragComposite: { state: () => editor.dragComposite.state(), canvas: () => editor.dragComposite.element() },
     allDocs: () => tabs.map((t) => t.doc),
     openFile: (file: OpenedFile) => openFile(file),
     exportBatch: async (d: EditorDoc, groups: string[][]) => (await import('./exporter')).exportBatch(d, groups),

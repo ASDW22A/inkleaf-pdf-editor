@@ -5827,19 +5827,25 @@ async function imageMoveTest() {
   await win.mouse.down();
   await win.mouse.move(to.x, to.y, { steps: 8 });
 
-  // while the drag is live the page itself is drawn without the picture, so
-  // the copy under the pointer is the only one on screen and the old spot is
-  // empty from the first movement rather than after a document is read again
-  const covered = await win.waitForFunction(([cx, cy]) => {
+  // While the drag is live the picture is drawn over a copy of the page with
+  // its old place painted out (drag-composite.ts), so the copy under the
+  // pointer is the only one on screen and the old spot is empty from the first
+  // movement — and the page itself is not drawn again at all, which is the
+  // whole point: nothing in the drag waits on a raster.
+  const composed = await win.evaluate(([cx, cy]) => {
     const { viewer, getDoc } = window.__inkleaf;
     const view = viewer.views.get(getDoc().pages[0].id);
-    if (!view?.hidden) return false;
+    const canvas = window.__inkleaf.dragComposite.canvas();
+    if (!canvas) return { up: false };
     const [lx, ly] = viewer.toLocal(view, cx, cy);
-    const paper = view.sample(3, 3);
-    const there = view.sample(lx, ly);
-    return Math.abs(there[0] - paper[0]) < 8 && Math.abs(there[1] - paper[1]) < 8 && Math.abs(there[2] - paper[2]) < 8;
-  }, [centre.x, centre.y], { timeout: 5000 }).then(() => true, () => false);
-  check('the page is drawn without the picture while it is dragged', covered);
+    const r = canvas.getBoundingClientRect();
+    const scale = canvas.width / r.width;
+    const d = canvas.getContext('2d').getImageData(Math.round(lx * scale), Math.round(ly * scale), 1, 1).data;
+    return { up: true, at: [d[0], d[1], d[2]], hidden: !!view.hidden };
+  }, [centre.x, centre.y]);
+  const oldSpot = composed.up && composed.at[0] > 200 && composed.at[1] > 200 && composed.at[2] > 200;
+  check('the picture is under the pointer and its old place is page again', oldSpot, JSON.stringify(composed));
+  check('and the page itself is not drawn again during the drag', composed.up && !composed.hidden, JSON.stringify({ hidden: composed.hidden }));
 
   await win.mouse.up();
   const moved = await win.evaluate(() => {

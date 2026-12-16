@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { startAutoScroll } from './auto-scroll';
+import { DragComposite } from './drag-composite';
 import type { AutoScroll } from './auto-scroll';
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
@@ -21,7 +22,7 @@ import type { ObjectFilter, ObjectSelection } from './object-tool';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
-  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean; hidden?: HiddenPicture }
+  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean; hidden?: HiddenPicture; composite?: boolean }
   | { kind: 'handle'; view: PageView; original: Annot; index: number }
   | { kind: 'turn'; view: PageView; original: ImageAnnot; centre: Point; start: number }
   | { kind: 'ink'; view: PageView; id: string; points: Point[]; pressure: number[] | null; base: InkAnnot | null }
@@ -130,6 +131,11 @@ export class Editor extends EventTarget {
   private ghost: HTMLImageElement | null = null;
   /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
   private cutOuts = new Map<string, HTMLCanvasElement>();
+  /** The picture drawn under the pointer from a copy of the page (see drag-composite.ts). */
+  readonly dragComposite = new DragComposite({
+    // under the words and the marks, over the page and its own pictures
+    insert: (view, canvas) => view.el.insertBefore(canvas, view.text),
+  });
   /** When the last pointer event arrived, so a mouse-only drag can tell it is on its own. */
   private lastPointerAt = 0;
   /** The last mouse position a mouse-only drag was given. */
@@ -706,6 +712,24 @@ export class Editor extends EventTarget {
       this.cutOuts.set(annot.asset, cut);
     }
     doc.images.set(annot.asset, cut);
+  }
+
+  /**
+   * Keeps the composite up after the drop until the page draws the picture in
+   * its new place itself (projections.ts), so nothing flashes between the two.
+   */
+  private holdComposite(view: PageView) {
+    const key = view.renderedKey;
+    const until = performance.now() + 4000;
+    const step = () => {
+      if (!this.dragComposite.state().up) return;
+      if (view.renderedKey !== key || performance.now() > until) {
+        this.dragComposite.stop();
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   /**
@@ -1721,18 +1745,26 @@ export class Editor extends EventTarget {
       case 'move': {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
-        if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
         if (!drag.moved && drag.hidden) {
-          // the page still draws this picture: draw the page again without it,
-          // so the copy under the pointer is the only one on screen. The page
-          // is the one already open, so this costs a raster, not a parse.
-          // The copy is cut out of the page before it is redrawn, and it stays
-          // the picture until the page takes it back (settleHidden).
-          this.holdPicture(view, drag.original);
-          this.viewer.setHidden(pageId, drag.hidden);
+          // The picture itself follows the pointer: a copy of the page taken
+          // now, the picture cut out of it, and two drawImage calls a frame
+          // (drag-composite.ts). No page is drawn again, so nothing in the
+          // drag waits on a raster.
+          drag.composite = this.dragComposite.start(view, annotBounds(drag.original));
+        }
+        if (!drag.moved && !drag.composite) {
+          this.viewer.beginLive(pageId, drag.original.id);
+          if (drag.hidden) {
+            // the page still draws this picture: draw the page again without
+            // it, so the copy under the pointer is the only one on screen
+            this.holdPicture(view, drag.original);
+            this.viewer.setHidden(pageId, drag.hidden);
+          }
         }
         drag.moved = true;
-        doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
+        const moved = moveAnnot(drag.original, dx, dy);
+        doc.updateAnnot(pageId, moved);
+        if (drag.composite) this.dragComposite.draw(annotBounds(moved));
         break;
       }
       case 'turn': {
@@ -1836,6 +1868,7 @@ export class Editor extends EventTarget {
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');
+    if (drag?.kind === 'move' && drag.composite) this.holdComposite(drag.view);
     if (!doc || !drag || drag.kind === 'pan') return;
     const pageId = drag.view.ref.id;
 
@@ -1911,6 +1944,7 @@ export class Editor extends EventTarget {
   cancelDrag() {
     this.pick = null;
     this.liftOnMove = null;
+    this.dragComposite.stop();
     turnGuide.active = false;
     // the page drew itself without a picture for a drag that is now undone
     if (this.drag?.kind === 'move' && this.drag.hidden) this.viewer.setHidden(this.drag.view.ref.id, null);
