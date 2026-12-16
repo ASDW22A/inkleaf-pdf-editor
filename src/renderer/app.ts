@@ -769,15 +769,27 @@ async function openFile(file: OpenedFile) {
   return done;
 }
 
+/**
+ * The bytes of a file the main process handed over by path rather than by
+ * value (OpenedFile.stream): a big PDF goes from disk straight into this
+ * process, so it is copied once instead of twice on the way here.
+ */
+async function readOpenedFile(file: OpenedFile): Promise<Uint8Array> {
+  const res = await fetch(`app://inkleaf/@open?path=${encodeURIComponent(file.path ?? '')}`);
+  if (!res.ok) throw new Error(`Couldn’t read “${file.name}” (${res.status})`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 async function openFileNow(file: OpenedFile) {
   if (!/\.pdf$/i.test(file.name)) {
     // a Word file, spreadsheet, picture…: turn it into a PDF first
-    await convertFiles([file]);
+    await convertFiles([{ name: file.name, data: file.data ?? new Uint8Array() }]);
     return;
   }
   try {
+    if (!file.data) file = { ...file, data: await readOpenedFile(file) };
     const opened = await withBusy(t('Opening…'), async () => {
-      return withUnlocked(file.data, file.name, async (bytes, wasProtected) => {
+      return withUnlocked(file.data!, file.name, async (bytes, wasProtected) => {
         const next = await EditorDoc.open(bytes, file.name, file.path);
         next.wasProtected = wasProtected;
         return next;
@@ -1744,12 +1756,15 @@ async function combineFiles(request: CombineRequest) {
   const pdfs: { name: string; data: Uint8Array }[] = [];
   const notes = new Set<string>();
   for (const file of request.files) {
+    // every file in a combine request carries its bytes
+    const data = file.data;
+    if (!data) continue;
     if (/\.pdf$/i.test(file.name)) {
-      pdfs.push(file);
+      pdfs.push({ name: file.name, data });
       continue;
     }
     try {
-      const result = await withBusy(t('Converting “{name}”…', { name: file.name }), () => convertToPdf(file, progress));
+      const result = await withBusy(t('Converting “{name}”…', { name: file.name }), () => convertToPdf({ name: file.name, data }, progress));
       result.notes.forEach((n) => notes.add(n));
       pdfs.push({ name: file.name.replace(/\.[^.]+$/, '.pdf'), data: result.bytes });
     } catch (err) {
@@ -1920,13 +1935,15 @@ const REPAIR_NOTES: Record<'rebuilt' | 'reread' | 'redrawn', string> = {
 };
 
 /** Repairs a damaged PDF (picked now, or one that just failed to open) into a new tab. */
-async function repairFile(file?: { name: string; data: Uint8Array }) {
+async function repairFile(file?: { name: string; data?: Uint8Array; path?: string | null }) {
   if (!file) {
     [file] = await api.pickPdfs(t('Choose a damaged PDF to repair'));
     if (!file) return;
   }
+  const data = file.data ?? (file.path ? await readOpenedFile({ ...file, path: file.path }) : null);
+  if (!data) return;
   const { repairPdf } = await import('./repair');
-  const result = await withBusy(t('Repairing…'), () => repairPdf(file!.data, progress));
+  const result = await withBusy(t('Repairing…'), () => repairPdf(data, progress));
   const opened = await EditorDoc.open(result.bytes, file.name.replace(/(\.pdf)?$/i, ' (repaired).pdf'), null);
   opened.markUnsaved();
   addTab(opened);
@@ -1937,7 +1954,7 @@ async function repairFile(file?: { name: string; data: Uint8Array }) {
 async function unlockFile() {
   const [file] = await api.pickPdfs(t('Choose a protected PDF to unlock'));
   if (!file) return;
-  const done = await withUnlocked(file.data, file.name, async (bytes, wasProtected) => {
+  const done = await withUnlocked(file.data!, file.name, async (bytes, wasProtected) => {
     if (!wasProtected) {
       await modal({ title: t('Nothing to unlock'), body: t('“{name}” doesn’t have a password or any restrictions.', { name: file.name }) });
       return 'none' as const;

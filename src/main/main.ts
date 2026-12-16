@@ -4,7 +4,8 @@ import { app, clipboard, nativeImage, safeStorage, BrowserWindow, dialog, ipcMai
 import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { logDebug, setNoticeSink, useLogDirectory, writeJson } from './debug-log';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +44,14 @@ protocol.registerSchemesAsPrivileged([
 
 const rendererDir = path.join(__dirname, 'renderer');
 
+/**
+ * Files the page may read for itself, by full path: the ones just opened. A
+ * PDF is handed over by path rather than as bytes, so a 300 MB scan is copied
+ * once (from disk into the page) instead of three times (main's heap, the
+ * message to the page, and pdf.js's own copy). See serveAppFile's @open.
+ */
+const readableFiles = new Set<string>();
+
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -77,6 +86,22 @@ async function serveAppFile(request: Request): Promise<Response> {
   if (url.host !== 'inkleaf') return new Response('Not found', { status: 404 });
 
   const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
+
+  // a file being opened, read by the page itself (see readableFiles)
+  if (relative === '@open') {
+    const wanted = path.resolve(url.searchParams.get('path') ?? '');
+    if (!readableFiles.has(wanted)) return new Response('Forbidden', { status: 403 });
+    try {
+      const size = statSync(wanted).size;
+      // a megabyte at a time: a big file crosses to the page in a few hundred
+      // pieces instead of a few thousand, which is what makes this as quick as
+      // handing the bytes over in one go
+      const body = Readable.toWeb(createReadStream(wanted, { highWaterMark: 1 << 20 })) as unknown as ReadableStream;
+      return new Response(body, { headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(size) } });
+    } catch {
+      return new Response('Not found', { status: 404 });
+    }
+  }
   let file = path.normalize(path.join(rendererDir, relative));
   if (relative.startsWith('packs/')) {
     // language packs: the text-recognition models that ship with the app,
@@ -363,8 +388,10 @@ async function restoreSession(): Promise<boolean> {
     const files: OpenedFile[] = [];
     for (const tab of paths) {
       try {
-        const data = await readBytes(tab.path);
-        files.push({ path: tab.path, name: path.basename(tab.path), data, page: placeIn(tab.page) });
+        // check it is still there; the page reads the bytes itself
+        if (!existsSync(tab.path)) continue;
+        readableFiles.add(tab.path);
+        files.push({ path: tab.path, name: path.basename(tab.path), stream: true, page: placeIn(tab.page) });
       } catch (err) {
         // moved or unreadable since: skip it, but leave the reason behind
         logDebug(`could not reopen ${tab.path}: ${err instanceof Error ? err.message : String(err)}`);
@@ -458,14 +485,18 @@ async function readPdf(filePath: string): Promise<OpenedFile> {
   if (ext !== 'pdf' && !CONVERTIBLE.includes(ext)) {
     throw new Error(t('InkLeaf PDF opens PDFs, and documents, spreadsheets, slides, text and pictures it can turn into PDFs.'));
   }
-  const data = await readBytes(resolved);
-  if (ext !== 'pdf') {
-    // converted files open as new, unsaved PDFs: the original is never
-    // written to, so it doesn't get a path or a place in recent files
-    return { path: null, name: path.basename(resolved), data };
+  if (ext === 'pdf') {
+    // the page reads a PDF for itself: the file goes from disk into the page
+    // once, instead of into this process, through the message to the page,
+    // and then into pdf.js as well
+    readableFiles.add(resolved);
+    rememberRecent(resolved);
+    return { path: resolved, name: path.basename(resolved), stream: true };
   }
-  rememberRecent(resolved);
-  return { path: resolved, name: path.basename(resolved), data };
+  // converted files open as new, unsaved PDFs: the original is never written
+  // to, so it doesn't get a path or a place in recent files
+  const data = await readBytes(resolved);
+  return { path: null, name: path.basename(resolved), data };
 }
 
 /** A file sent from a paired phone: opens as a new, unsaved tab in the last window used. */

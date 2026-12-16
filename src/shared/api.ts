@@ -32,7 +32,14 @@ export interface AiConfig {
 export interface OpenedFile {
   path: string | null;
   name: string;
-  data: Uint8Array;
+  /**
+   * The file's bytes. Left out when `stream` is set: a big PDF is read by the
+   * page itself (app://inkleaf/@open), so the file never sits in the main
+   * process's heap on its way here.
+   */
+  data?: Uint8Array;
+  /** Read the bytes from app://inkleaf/@open?path=… instead of carrying them. */
+  stream?: boolean;
   /** Go here once it's open (page from 0, plus how far down it): reopening last session's files. */
   page?: number;
   /** Then run this: "Print with Inkleaf" or "Compress with Inkleaf" in File Explorer. */
