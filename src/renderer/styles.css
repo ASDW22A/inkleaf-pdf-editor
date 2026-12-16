@@ -700,6 +700,7 @@ button:disabled { cursor: default; }
    crosshair or an arrow while you work on it. The tip is the hotspot (2, 22);
    the crosshair after it is only for a browser that cannot use the picture. */
 .viewport[data-tool="select"] .page,
+.viewport[data-tool="object"] .page,
 .viewport[data-tool="pen"] .page,
 .viewport[data-tool="highlight"] .page,
 .viewport[data-tool="rect"] .page,
@@ -720,7 +721,7 @@ button:disabled { cursor: default; }
 /* While a drag is under way the pointer is captured by the viewport itself, so
    the page's cursor stops applying and the pointer would change shape in the
    middle of the gesture. The pen goes on the viewport too, for the same tools. */
-.viewport:is([data-tool="select"], [data-tool="pen"], [data-tool="highlight"], [data-tool="rect"], [data-tool="ellipse"], [data-tool="line"], [data-tool="arrow"], [data-tool="whiteout"], [data-tool="redact"], [data-tool="cloud"], [data-tool="poly"], [data-tool="shade"], [data-tool="callout"], [data-tool="note"]) {
+.viewport:is([data-tool="select"], [data-tool="object"], [data-tool="pen"], [data-tool="highlight"], [data-tool="rect"], [data-tool="ellipse"], [data-tool="line"], [data-tool="arrow"], [data-tool="whiteout"], [data-tool="redact"], [data-tool="cloud"], [data-tool="poly"], [data-tool="shade"], [data-tool="callout"], [data-tool="note"]) {
   cursor: url("assets/pen-cursor.svg") 2 22, crosshair;
 }
 .viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
