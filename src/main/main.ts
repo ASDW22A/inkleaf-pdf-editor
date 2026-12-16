@@ -955,6 +955,20 @@ function registerIpc() {
     shell.openPath(backupsDir());
   });
 
+  // Diagnostic: the renderer's input events, for a machine where a drag does
+  // nothing. One file in the user data folder, rotated once at 256 KB, so it
+  // can be left on. Nothing is written unless the renderer asks for it.
+  ipcMain.on('gesture:log', (_event, text: string) => {
+    const dir = app.getPath('userData');
+    const file = path.join(dir, 'gesture.log');
+    const older = path.join(dir, 'gesture.1.log');
+    const line = String(text ?? '').slice(0, 8192);
+    if (!line) return;
+    fs.stat(file).then((st) => {
+      if (st.size > 256 * 1024) return fs.rename(file, older).then(() => undefined);
+    }).catch(() => undefined).then(() => fs.appendFile(file, line)).catch(() => undefined);
+  });
+
   // Recovery: copies of unsaved work, written every minute or so, deleted
   // once the work is saved or the tab is closed. Anything left at start-up
   // means the app didn't close normally.

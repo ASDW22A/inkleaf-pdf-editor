@@ -18,6 +18,7 @@ import type { ReadingMode } from './viewer';
 import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands';
 import { ChangeDetail, EditorDoc } from './document';
 import { Editor } from './editor';
+import { installGestureLog } from './gesture-log';
 import { copySelectedText, onWholePageText, onWordsWanted, pageTextSelection, selectAllText } from './text-select';
 import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, StyleShortcut } from './shortcuts';
 import type { ExportOptions, ExportResult } from './exporter';
@@ -97,6 +98,8 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   },
 });
 const editor = new Editor(viewer, getDoc);
+// a diagnostic that is off unless asked for (see gesture-log.ts)
+installGestureLog({ editor, viewer, doc: getDoc });
 const forms = new FormLayer(viewer, getDoc);
 // XFA forms: laid out over their pages to be filled in (xfa.ts)
 const xfaPages = new XfaPages(getDoc, (d) => d.markUnsaved(), (d) => void regrowForm(d), (d, el, field) => paintSignatureField(el, field, signatureState(d, trustedRoots),

@@ -255,6 +255,8 @@ export interface InkleafApi {
   openBackup?(id: string): Promise<OpenedFile>;
   /** Keeps a copy of unsaved work; cleared once it's saved or closed. */
   writeRecovery(id: string, name: string, path: string | null, data: Uint8Array): Promise<void>;
+  /** Diagnostic: appends input-event lines to gesture.log in the user data folder. */
+  gestureLog?(lines: string): void;
   clearRecovery(id: string): void;
   /** Work left behind by a session that didn't close normally. */
   recoveries(): Promise<RecoveredFile[]>;

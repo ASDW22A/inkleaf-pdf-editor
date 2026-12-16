@@ -67,6 +67,7 @@ const api: InkleafApi = {
   backupOriginal: (path) => ipcRenderer.invoke('backup:original', path),
   openBackups: () => ipcRenderer.send('backup:open'),
   writeRecovery: (id, name, path, data) => ipcRenderer.invoke('recovery:write', id, name, path, data),
+  gestureLog: (lines) => ipcRenderer.send('gesture:log', lines),
   clearRecovery: (id) => ipcRenderer.send('recovery:clear', id),
   recoveries: () => ipcRenderer.invoke('recovery:list'),
   readRecovery: (id) => ipcRenderer.invoke('recovery:read', id),
