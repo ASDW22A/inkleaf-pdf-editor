@@ -791,7 +791,11 @@ export class Viewer extends EventTarget {
     const selected = live ? null : this.hooks.selected();
     const selectedAnnot = selected ? doc.annots(view.ref.id).find((a) => a.id === selected) : null;
 
-    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot);
+    // an object picked by the Edit object tool is drawn on this layer too, so
+    // the layer is needed even on a page that carries no marks of ours
+    const picked = live ? null : this.hooks.objectSelection();
+    const onThisPage = picked && picked.pageId === view.ref.id ? picked : null;
+    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || !!onThisPage);
     if (!marks) return;
     const transform = view.deviceTransform;
     drawAnnots(marks, transform, annots, doc.images, {
@@ -799,8 +803,7 @@ export class Viewer extends EventTarget {
       coverOnly: this.hooks.coverOnly(),
     });
     if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio);
-    const picked = live ? null : this.hooks.objectSelection();
-    if (picked && picked.pageId === view.ref.id) drawObjectSelection(marks, transform, picked.box, view.pixelRatio, picked.unavailable);
+    if (onThisPage) drawObjectSelection(marks, transform, onThisPage.box, view.pixelRatio, onThisPage.unavailable);
   }
 
   /**
