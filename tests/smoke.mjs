@@ -5633,6 +5633,58 @@ print(json.dumps({i.title: top(i) for i in r.outline if not isinstance(i, list)}
   await quit(app, win);
 }
 
+// --- replace ---------------------------------------------------------------------------
+
+async function findReplaceTest() {
+  console.log('\nReplace (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  const annots = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.pages.flatMap((p) => d.annots(p.id).map((a) => ({ type: a.type, text: a.text, original: a.original })));
+  });
+  const search = async (query) => {
+    await win.keyboard.press('Control+f');
+    await win.waitForTimeout(300);
+    await win.fill('.find-input', query);
+    await win.waitForTimeout(900);
+    return (await win.textContent('.find-count')).trim();
+  };
+
+  check('find still finds', /1 of 1/.test(await search('INV-2041')));
+  await win.click('.find-btn[title="Replace"]');
+  check('the replace row opens under the search box', await win.isVisible('.find-replace'));
+  await win.fill('.find-replace-input', 'INV-9000');
+  await win.locator('.find-action', { hasText: 'Replace' }).first().click();
+  await win.waitForTimeout(900);
+  const one = await annots();
+  check('Replace retypes the line it found',
+    one.length === 1 && one[0].type === 'replace' && /INV-9000/.test(one[0].text) && one[0].original === 'Invoice number: INV-2041 for Hotel Aurora',
+    JSON.stringify(one));
+  check('the line it replaced is not offered again', await win.locator('.find-action').first().isDisabled());
+
+  await win.evaluate(() => { for (let i = 0; i < 3; i++) void window.__inkleaf.run('undo'); });
+  await win.waitForTimeout(400);
+  await search('Page');
+  await win.fill('.find-replace-input', 'Sheet');
+  await win.locator('.find-action', { hasText: 'Replace all' }).click();
+  await win.waitForTimeout(1200);
+  const all = await annots();
+  check('Replace all writes one line per match', all.length === 2 && all.every((a) => /Sheet/.test(a.text)), JSON.stringify(all));
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(600);
+  check('one undo takes the whole replace-all back', (await annots()).length === 0);
+
+  // words that run across two lines cannot be written back: say so, do not do nothing
+  await search('nights Total');
+  const note = (await win.textContent('.find-note')).trim();
+  check('a match across two lines says why it cannot be replaced',
+    /run across two lines/.test(note) && (await win.locator('.find-action').first().isDisabled()), note);
+
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 async function findCjkTest() {
   console.log('\nFind in vertical Chinese (vertical.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'vertical.pdf'));
@@ -6062,7 +6114,7 @@ async function objectToolTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

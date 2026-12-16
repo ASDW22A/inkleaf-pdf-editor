@@ -3127,3 +3127,41 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   70% { box-shadow: inset 0 0 0 3px var(--leaf); }
   100% { box-shadow: inset 0 0 0 3px transparent; }
 }
+
+/* Replace (fork) ---------------------------------------------------------------
+   Find gets a second row, folded away behind the chevron: what to put in place
+   of the words, and a line that says why a match can't be replaced here. */
+.find-bar { flex-wrap: wrap; }
+.find-replace {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 2px 1px 22px;
+}
+.find-replace[hidden] { display: none; }
+.find-replace-input {
+  flex: 1 1 150px;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 14px var(--font);
+  outline: none;
+}
+.find-action {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--ink);
+  font: 12.5px var(--font);
+  cursor: pointer;
+}
+.find-action:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.find-action:disabled { opacity: 0.45; cursor: default; }
+.find-note { flex: 1 1 100%; color: var(--ink-3); font-size: 12px; }
+.find-note.warn { color: #b3261e; }
