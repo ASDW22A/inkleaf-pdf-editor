@@ -1762,7 +1762,8 @@ export class Editor extends EventTarget {
       if (!EDIT_TEXT_TOOLS.has(this.tool) || this.text.active) return;
       if (family) annot.family = family.key;
       doc.addAnnot(pageId, annot);
-      this.text.start(view, annot, { isNew: true, selectAll: true });
+      // the caret goes where he clicked, not the whole line selected
+      this.text.start(view, annot, { isNew: true, caretAt: { x: ux, y: uy } });
       if (!family) {
         // arrived late: switch over if the user is still in that box
         lookup.then((late) => {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
-import { cssFont, LINE_HEIGHT, measureText } from './fonts';
-import { roomAlong } from './geometry';
+import { boxLines, cssFont, LINE_HEIGHT, measureText } from './fonts';
+import { roomAlong, userToFrame } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
 import type { PageView, Viewer } from './viewer';
 
@@ -25,6 +25,13 @@ export class TextEditor {
   /** Told whenever editing ends; `byKey` is true for Esc or Ctrl+Enter. */
   /** Ctrl+B / I / U while typing; the editor turns these into style changes. */
   onStyleKey: ((name: 'bold' | 'italic' | 'underline') => void) | null = null;
+  /** The box's own undo history: one entry per change, so Ctrl+Z takes back a character at a time. */
+  private undo: { value: string; start: number; end: number }[] = [];
+  private redo: { value: string; start: number; end: number }[] = [];
+  /** The value and selection before the last change, for the box's own undo. */
+  private lastValue: string | null = null;
+  private lastStart = 0;
+  private lastEnd = 0;
   /** Told when a box opens for typing. */
   onStarted: (() => void) | null = null;
   onFinished: ((info: { pageId: string; id: string; kept: boolean; byKey: boolean }) => void) | null = null;
@@ -48,7 +55,7 @@ export class TextEditor {
     return a && (a.type === 'text' || a.type === 'replace' || a.type === 'callout') ? a : null;
   }
 
-  start(view: PageView, annot: Editable, options: { isNew?: boolean; selectAll?: boolean; onDone?: () => void } = {}) {
+  start(view: PageView, annot: Editable, options: { isNew?: boolean; selectAll?: boolean; onDone?: () => void; caretAt?: { x: number; y: number } } = {}) {
     this.finish();
     this.view = view;
     this.pageId = view.ref.id;
@@ -67,8 +74,30 @@ export class TextEditor {
     area.dir = 'auto';
     area.style.unicodeBidi = 'plaintext';
     area.style.textAlign = 'left';
-    area.addEventListener('input', () => this.onInput());
+    this.undo = [];
+    this.redo = [];
+    this.lastValue = area.value;
+    area.addEventListener('input', () => {
+      // the state before this change, so the box can take back one character at
+      // a time rather than the browser's whole typing run at once
+      this.undo.push({ value: this.lastValue ?? area.value, start: this.lastStart, end: this.lastEnd });
+      if (this.undo.length > 200) this.undo.shift();
+      this.redo = [];
+      this.lastValue = area.value;
+      this.lastStart = area.selectionStart;
+      this.lastEnd = area.selectionEnd;
+      this.onInput();
+    });
     area.addEventListener('keydown', (e) => {
+      // the box's own undo, before anything else: one change per step
+      const mod0 = e.metaKey || e.ctrlKey;
+      if (mod0 && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.shiftKey) this.redoStep();
+        else this.undoStep();
+        return;
+      }
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
         e.preventDefault();
         e.stopPropagation();
@@ -97,9 +126,92 @@ export class TextEditor {
     this.layout();
     this.viewer.redraw([this.pageId]);
     area.focus();
+    // Where the caret goes: between the two characters nearest the click, so a
+    // click into a line types where he pointed rather than selecting the line
+    // or jumping to its end.
+    const caret = options.caretAt ? this.caretOffset(annot, options.caretAt) : null;
     if (options.selectAll) area.select();
+    else if (caret !== null) area.setSelectionRange(caret, caret);
     else area.setSelectionRange(area.value.length, area.value.length);
     this.onStarted?.();
+  }
+
+  /**
+   * The character offset nearest a point on the page, in the text as the box
+   * holds it: the line the point falls on, then the character boundary closest
+   * to it along that line.
+   */
+  private caretOffset(annot: Editable, at: { x: number; y: number }): number | null {
+    const [lx, ly] = userToFrame(annot, at.x, at.y);
+    const lines = boxLines(annot);
+    if (!lines.length) return 0;
+    const lineHeight = annot.size * LINE_HEIGHT;
+    const index = Math.max(0, Math.min(lines.length - 1, Math.floor(ly / lineHeight)));
+    let offset = 0;
+    for (let i = 0; i < index; i++) offset += lines[i].length + 1;
+    const line = lines[index];
+    const widthOf = this.domMeasurer();
+    let best = 0;
+    let bestGap = Infinity;
+    for (let i = 0; i <= line.length; i++) {
+      const gap = Math.abs(widthOf(line.slice(0, i)) - lx);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = i;
+      }
+    }
+    return offset + best;
+  }
+
+  /**
+   * Measures a piece of a line the way the box will draw it, by asking the
+   * browser with the box's own font: the text area is laid out with the same
+   * font and size as the page's text, so its measurement is the one that
+   * matches where the caret will sit.
+   */
+  private domMeasurer(): (text: string) => number {
+    const area = this.area;
+    const ruler = document.createElement('span');
+    const style = area ? getComputedStyle(area) : null;
+    ruler.style.position = 'absolute';
+    ruler.style.visibility = 'hidden';
+    ruler.style.whiteSpace = 'pre';
+    ruler.style.left = '-10000px';
+    if (style) {
+      ruler.style.font = style.font;
+      ruler.style.letterSpacing = style.letterSpacing;
+    }
+    document.body.append(ruler);
+    return (text: string) => {
+      ruler.textContent = text;
+      return ruler.getBoundingClientRect().width;
+    };
+  }
+
+  private undoStep() {
+    const area = this.area;
+    const step = this.undo.pop();
+    if (!area || !step) return;
+    this.redo.push({ value: area.value, start: area.selectionStart, end: area.selectionEnd });
+    area.value = step.value;
+    this.lastValue = area.value;
+    this.lastStart = step.start;
+    this.lastEnd = step.end;
+    area.setSelectionRange(step.start, step.end);
+    this.onInput();
+  }
+
+  private redoStep() {
+    const area = this.area;
+    const step = this.redo.pop();
+    if (!area || !step) return;
+    this.undo.push({ value: area.value, start: area.selectionStart, end: area.selectionEnd });
+    area.value = step.value;
+    this.lastValue = area.value;
+    this.lastStart = step.start;
+    this.lastEnd = step.end;
+    area.setSelectionRange(step.start, step.end);
+    this.onInput();
   }
 
   /** Repositions and restyles the textarea (after zoom, or a style change). */
