@@ -27,8 +27,11 @@ export interface PageObject {
   opIndex: number;
   /** True for objects we can see but E1 cannot edit (inside a Form XObject). */
   unavailable?: boolean;
-  /** Images only: intrinsic pixel size when the operator list carries it. */
-  image?: { widthPx?: number; heightPx?: number };
+  /**
+   * Images only: intrinsic pixel size when the operator list carries it, and
+   * the name of the picture object the op paints.
+   */
+  image?: { widthPx?: number; heightPx?: number; ref?: string };
   /** Shading only: true when the box is the page box, not a clip path. */
   shading?: { approx: boolean };
 }
@@ -92,12 +95,18 @@ interface ImgLike {
   height?: number;
 }
 
-function imageInfo(img: ImgLike | undefined): PageObject['image'] {
-  if (!img) return undefined;
-  const info: PageObject['image'] = {};
-  if (typeof img.width === 'number') info.widthPx = img.width;
-  if (typeof img.height === 'number') info.heightPx = img.height;
-  return info.widthPx === undefined && info.heightPx === undefined ? undefined : info;
+function imageInfo(args: unknown[]): PageObject['image'] {
+  const first = args[0] as ImgLike | string | undefined;
+  const info: NonNullable<PageObject['image']> = {};
+  // a named picture's op carries [name, width, height]; an inline one carries
+  // the picture itself, which has no name to recognise it by
+  if (typeof first === 'string') info.ref = first;
+  const inline = typeof first === 'object' && first !== null ? first : undefined;
+  const w = typeof args[1] === 'number' ? args[1] : inline?.width;
+  const h = typeof args[2] === 'number' ? args[2] : inline?.height;
+  if (typeof w === 'number') info.widthPx = w;
+  if (typeof h === 'number') info.heightPx = h;
+  return Object.keys(info).length ? info : undefined;
 }
 
 /**
@@ -274,7 +283,7 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         const m = isMat(args[1]) ? args[1] : ctm;
         const box = unitBox(m);
         if (box.w > 0 && box.h > 0) {
-          objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args[0] as ImgLike) });
+          objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args) });
         }
         break;
       }
@@ -282,7 +291,7 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         const m = isMat(args[1]) ? args[1] : ctm;
         const box = unitBox(m);
         if (box.w > 0 && box.h > 0) {
-          objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args[0] as ImgLike) });
+          objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args) });
         }
         break;
       }
