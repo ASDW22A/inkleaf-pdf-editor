@@ -426,6 +426,9 @@ export class Editor extends EventTarget {
   /** Pages drawn without a picture, ready to be shown the moment a drag starts. */
   private backdrops = new Map<string, HTMLCanvasElement>();
 
+  /** Pictures whose page is being drawn right now, so a press waits for it instead of falling back. */
+  private backdropJobs = new Set<string>();
+
   private scanImages(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
     const cached = this.imageCache.get(pageId);
@@ -1412,7 +1415,8 @@ export class Editor extends EventTarget {
         // moves with the pointer is the only copy on screen
         if (!drag.moved && drag.original.type === 'image' && drag.original.native) {
           const shown = this.showBackdrop(view, drag.original as { x: number; y: number; w: number; h: number });
-          if (!shown) this.dispatchEvent(new CustomEvent('lift'));
+          const coming = this.backdropComing(view, drag.original as { x: number; y: number; w: number; h: number });
+          if (!shown && !coming) this.dispatchEvent(new CustomEvent('lift'));
         }
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
@@ -1671,6 +1675,8 @@ export class Editor extends EventTarget {
       if (this.drag) view.setBackdrop(ready);
       return;
     }
+    if (this.backdropJobs.has(key)) return;
+    this.backdropJobs.add(key);
     const off = 20000;
     const jobs = [{ page: page.index, rects: [], placements: [{ box: [box.x, box.y, box.x + box.w, box.y + box.h] as [number, number, number, number], matrix: [box.w, 0, 0, box.h, box.x, box.y + off] }] }];
     try {
@@ -1689,7 +1695,17 @@ export class Editor extends EventTarget {
       if (this.drag?.kind === 'move') view.setBackdrop(canvas);
     } catch {
       // the page stays as it is, with the copy following the pointer
+    } finally {
+      this.backdropJobs.delete(key);
     }
+  }
+
+  /** Is the page without this picture being drawn right now? */
+  private backdropComing(view: PageView, annot: { x: number; y: number; w: number; h: number }): boolean {
+    const page = this.doc?.pages.find((p) => p.id === view.ref.id);
+    if (!page) return false;
+    const key = `${page.id}|${annot.x.toFixed(2)},${annot.y.toFixed(2)},${annot.w.toFixed(2)},${annot.h.toFixed(2)}|${this.viewer.scale.toFixed(3)}`;
+    return this.backdropJobs.has(key);
   }
 
   /** Shows the prepared page without the picture a drag has just picked up. */
