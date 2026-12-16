@@ -130,6 +130,9 @@ const TABS: Tab[] = [
           { label: msg('Line'), icon: 'minus', tool: 'line' },
           { label: msg('Arrow'), icon: 'move-up-right', tool: 'arrow' },
           { label: msg('Cloud'), icon: 'cloud', tool: 'cloud', key: 'C' },
+          // the rail's gallery has all seven, so the ribbon has to as well:
+          // Polygon was the one with no button anywhere in this layout
+          { label: msg('Polygon'), icon: 'pentagon', tool: 'polygon', key: 'Y' },
         ],
       },
       {
