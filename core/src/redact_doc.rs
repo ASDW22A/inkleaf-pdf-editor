@@ -106,6 +106,15 @@ fn decoded(stream: &Stream) -> Option<Vec<u8>> {
     }
 }
 
+/// The boxes to take out, the pictures to move, and which of them have been
+/// placed already: the same three at every depth of a nested form, so they
+/// travel together rather than as three more arguments to every step.
+struct Walk<'a> {
+    rects: &'a [Rect],
+    placements: &'a [Placement],
+    used: &'a mut Vec<bool>,
+}
+
 /// Redacts one content stream and whatever it draws. Gives back the new
 /// stream (when its own text changed) and new resources (when something it
 /// draws had to be replaced).
@@ -113,16 +122,14 @@ fn redact_content(
     doc: &mut Document,
     data: &[u8],
     resources: &Dictionary,
-    rects: &[Rect],
-    placements: &[Placement],
-    used: &mut Vec<bool>,
+    walk: &mut Walk,
     ctm: Matrix,
     depth: usize,
     out: &mut PageOutcome,
 ) -> (Option<Vec<u8>>, Option<Dictionary>) {
     let fonts = fonts_of(doc, resources);
     let image_names = image_names(doc, resources);
-    let (_, report) = redact::redact_stream(data, &fonts, rects, ctm);
+    let (_, report) = redact::redact_stream(data, &fonts, walk.rects, ctm);
     out.removed_glyphs += report.removed_glyphs;
     out.cleaned_images += report.removed_inline_images;
     for f in report.skipped_fonts {
@@ -148,8 +155,8 @@ fn redact_content(
         let Some(Object::Reference(id)) = original.as_ref().and_then(|d| d.get(name).ok()).cloned() else { continue };
         let Ok(stream) = doc.get_object(id).and_then(Object::as_stream).cloned() else { continue };
         let replacement = match name_of(&stream.dict, b"Subtype") {
-            Some(b"Form") => redact_form(doc, &stream, resources, rects, placements, used, *at, depth, out),
-            Some(b"Image") => clean_image(doc, &stream, rects, *at, out, true),
+            Some(b"Form") => redact_form(doc, &stream, resources, walk, *at, depth, out),
+            Some(b"Image") => clean_image(doc, &stream, walk.rects, *at, out, true),
             _ => None,
         };
         if let Some(new_stream) = replacement {
@@ -175,8 +182,13 @@ fn redact_content(
         }
     }
     // one more pass: the new names, and the pictures to draw elsewhere
-    let edits = redact::StreamEdits { renames: &renames, image_names: &image_names, placements, used };
-    let (rewritten, report) = redact::redact_stream_edits(data, &fonts, rects, ctm, edits);
+    let edits = redact::StreamEdits {
+        renames: &renames,
+        image_names: &image_names,
+        placements: walk.placements,
+        used: &mut *walk.used,
+    };
+    let (rewritten, report) = redact::redact_stream_edits(data, &fonts, walk.rects, ctm, edits);
     out.placed += report.placed;
     if renames.is_empty() {
         return ((own_changed || report.placed > 0).then_some(rewritten), None);
@@ -212,9 +224,7 @@ fn redact_form(
     doc: &mut Document,
     stream: &Stream,
     parent_resources: &Dictionary,
-    rects: &[Rect],
-    placements: &[Placement],
-    used: &mut Vec<bool>,
+    walk: &mut Walk,
     at: Matrix,
     depth: usize,
     out: &mut PageOutcome,
@@ -228,8 +238,8 @@ fn redact_form(
     // left alone
     if let Some(b) = numbers(doc, &stream.dict, b"BBox").filter(|b| b.len() == 4) {
         let area = bounds(&ctm, b[0], b[1], b[2], b[3]);
-        let wanted = rects.iter().any(|r| r.overlaps(area))
-            || placements.iter().enumerate().any(|(i, p)| !used[i] && overlaps(p.box4, area));
+        let wanted = walk.rects.iter().any(|r| r.overlaps(area))
+            || walk.placements.iter().enumerate().any(|(i, p)| !walk.used[i] && overlaps(p.box4, area));
         if !wanted {
             return None;
         }
@@ -243,7 +253,7 @@ fn redact_form(
         return None;
     };
     let resources = dict_at(doc, &stream.dict, b"Resources").unwrap_or_else(|| parent_resources.clone());
-    let (content, new_resources) = redact_content(doc, &data, &resources, rects, placements, used, ctm, depth + 1, out);
+    let (content, new_resources) = redact_content(doc, &data, &resources, walk, ctm, depth + 1, out);
     if content.is_none() && new_resources.is_none() {
         return None;
     }
@@ -593,8 +603,10 @@ pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], pla
     let mut used = vec![false; placements.len()];
     let resources = page_resources(doc, page);
     let content = doc.get_page_content(page);
-    let (new_content, new_resources) =
-        redact_content(doc, &content, &resources, rects, placements, &mut used, IDENTITY, 0, &mut out);
+    let (new_content, new_resources) = {
+        let mut walk = Walk { rects, placements, used: &mut used };
+        redact_content(doc, &content, &resources, &mut walk, IDENTITY, 0, &mut out)
+    };
 
     if let Some(bytes) = new_content {
         let mut stream = Stream::new(Dictionary::new(), bytes);
@@ -740,7 +752,6 @@ mod tests {
     #[test]
     fn a_picture_is_drawn_elsewhere_without_its_bytes_changing() {
         let (mut doc, page) = sample();
-        let before = texts(&doc);
         let image_before = {
             let res = page_resources(&doc, page);
             let xobjects = dict_at(&doc, &res, b"XObject").unwrap();

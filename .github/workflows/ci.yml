@@ -79,5 +79,11 @@ jobs:
         working-directory: core
         run: cargo test --release
 
+      # The tests say the core does what it should; clippy says it is written
+      # the way Rust is written. Both, or the second one rots.
+      - name: Rust lints
+        working-directory: core
+        run: cargo clippy --all-targets -- -D warnings
+
       - name: End-to-end tests
         run: xvfb-run -a npm test

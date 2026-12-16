@@ -966,6 +966,7 @@ function registerIpc() {
     if (!line) return;
     fs.stat(file).then((st) => {
       if (st.size > 256 * 1024) return fs.rename(file, older).then(() => undefined);
+      return undefined;
     }).catch(() => undefined).then(() => fs.appendFile(file, line)).catch(() => undefined);
   });
 
