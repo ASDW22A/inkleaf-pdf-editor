@@ -91,6 +91,12 @@ export class Editor extends EventTarget {
   canUseTool: (tool: Tool) => boolean = () => true;
 
   private drag: Drag | null = null;
+  /**
+   * A press that landed on a picture the PDF drew, held until the scan that
+   * turns that picture into a mark comes back: the drag the press started
+   * begins as soon as the mark exists, so the first drag moves it.
+   */
+  private pick: { pointerId: number; ux: number; uy: number } | null = null;
   /** A polygon being drawn: the page and mark it lives in, and the corners so far. */
   private polygon: { pageId: string; id: string; points: Point[] } | null = null;
   private spaceDown = false;
@@ -433,13 +439,16 @@ export class Editor extends EventTarget {
    * that the save moves for real, so the file keeps its own bytes and nothing
    * under the picture is touched (see exporter.ts).
    */
-  private pickPageImage(view: PageView, ux: number, uy: number) {
+  private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number) {
     const doc = this.doc;
     if (!doc) return;
     void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'select' || !this.doc) return;
       const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
-      if (!hit || hit.unavailable) return;
+      if (!hit || hit.unavailable) {
+        this.pick = null;
+        return;
+      }
       const at = hit.box;
       const annot: ImageAnnot = {
         // the mark's own picture is a cut-out of the page, kept under this name
@@ -450,6 +459,19 @@ export class Editor extends EventTarget {
       doc.addAnnot(view.ref.id, annot);
       doc.commit();
       this.select({ pageId: view.ref.id, id: annot.id });
+      // The press that picked it up is still down. Until now that press only
+      // selected the picture and the drag that followed did nothing, which
+      // reads as the app ignoring the first drag: carry on into the move.
+      const pick = this.pick;
+      this.pick = null;
+      // a press that also started selecting the page's words keeps selecting them
+      if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc || this.selectingText) return;
+      this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false };
+      try {
+        this.viewer.container.setPointerCapture(pointerId);
+      } catch {
+        // the pointer has gone already: nothing to drag
+      }
     });
   }
 
@@ -893,6 +915,7 @@ export class Editor extends EventTarget {
         return;
 
       case 'select': {
+        this.pick = null;
         const turn = this.turnHandleAt(view, e.clientX, e.clientY);
         if (turn) {
           const [px, py] = this.viewer.local(view, e.clientX, e.clientY);
@@ -921,8 +944,10 @@ export class Editor extends EventTarget {
           capture();
         } else {
           this.select(null);
-          // a picture the PDF drew: picking it up makes it a mark the save can move
-          this.pickPageImage(view, ux, uy);
+          // a picture the PDF drew: picking it up makes it a mark the save can move,
+          // and the press carries on into a drag of it (see pickPageImage)
+          this.pick = { pointerId: e.pointerId, ux, uy };
+          this.pickPageImage(view, ux, uy, e.pointerId);
           // on a touch screen, dragging an empty spot scrolls the page
           // (holding a finger still on a word selects it instead)
           if (e.pointerType === 'touch') {
@@ -1434,6 +1459,7 @@ export class Editor extends EventTarget {
   private onPointerUp(_e: PointerEvent) {
     const doc = this.doc;
     const drag = this.drag;
+    this.pick = null;
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');
@@ -1509,6 +1535,7 @@ export class Editor extends EventTarget {
   }
 
   cancelDrag() {
+    this.pick = null;
     turnGuide.active = false;
     if (this.drag?.kind === 'crop') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
