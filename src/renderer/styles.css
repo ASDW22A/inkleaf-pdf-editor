@@ -3191,3 +3191,20 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   pointer-events: none !important;
 }
+
+/* Lining several marks up (inspector.ts) */
+.align-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.align-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.align-btn .icon { width: 16px; height: 16px; }
+.align-btn:hover { background: var(--panel-2); color: var(--ink); }
+.align-btn:active { background: var(--panel-2); }

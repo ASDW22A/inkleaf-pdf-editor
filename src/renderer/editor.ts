@@ -94,6 +94,25 @@ export interface Selection {
  */
 const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, select, button)';
 
+/** Which edge of the selection's own box the marks line up on. */
+export type AlignHow = 'left' | 'centre' | 'right' | 'top' | 'middle' | 'bottom';
+
+/** Which way round three or more marks are spread evenly. */
+export type DistributeAxis = 'across' | 'down';
+
+/** The box round a set of marks, which is what they line up against. */
+function unionBounds(marks: Annot[]): Box {
+  const boxes = marks.map(annotBounds);
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    w: Math.max(...boxes.map((b) => b.x + b.w)) - x,
+    h: Math.max(...boxes.map((b) => b.y + b.h)) - y,
+  };
+}
+
 /** Whether two boxes overlap at all, for the marquee. */
 function boxesMeet(a: Box, b: Box): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -436,6 +455,95 @@ export class Editor extends EventTarget {
   /** The ids on one page that are selected, for drawing a box round each. */
   selectedIds(pageId?: string): string[] {
     return this.selected.filter((s) => !pageId || s.pageId === pageId).map((s) => s.id);
+  }
+
+  /**
+   * Lines the selected marks up on one edge, or on the middle, of the
+   * selection's own box: the group stays where it is and only the marks
+   * inside it move. Marks on another page line up within their own page's
+   * group, because one page's coordinates say nothing about another's.
+   */
+  alignSelected(how: AlignHow): boolean {
+    return this.shiftSelected((marks) => {
+      if (marks.length < 2) return null;
+      const box = unionBounds(marks);
+      return marks.map((a): [Annot, number, number] => {
+        const b = annotBounds(a);
+        const dx = how === 'left' ? box.x - b.x
+          : how === 'centre' ? box.x + (box.w - b.w) / 2 - b.x
+            : how === 'right' ? box.x + box.w - b.x - b.w
+              : 0;
+        const dy = how === 'top' ? box.y - b.y
+          : how === 'middle' ? box.y + (box.h - b.h) / 2 - b.y
+            : how === 'bottom' ? box.y + box.h - b.y - b.h
+              : 0;
+        return [a, dx, dy];
+      });
+    });
+  }
+
+  /**
+   * Spreads three or more marks so the gaps between them are equal, leaving
+   * the two outermost where they are. Two marks have nowhere to spread to.
+   */
+  distributeSelected(axis: DistributeAxis): boolean {
+    return this.shiftSelected((marks) => {
+      if (marks.length < 3) return null;
+      const along = axis === 'across';
+      const boxes = marks.map((a) => annotBounds(a));
+      const order = marks.map((_, i) => i).sort((i, j) => (along ? boxes[i].x - boxes[j].x : boxes[i].y - boxes[j].y));
+      const first = boxes[order[0]];
+      const last = boxes[order[order.length - 1]];
+      const span = along ? last.x + last.w - first.x : last.y + last.h - first.y;
+      const used = boxes.reduce((n, b) => n + (along ? b.w : b.h), 0);
+      const gap = (span - used) / (marks.length - 1);
+      const steps: [Annot, number, number][] = [];
+      let cursor = along ? first.x : first.y;
+      for (const i of order) {
+        const b = boxes[i];
+        const step = cursor - (along ? b.x : b.y);
+        steps.push([marks[i], along ? step : 0, along ? 0 : step]);
+        cursor += (along ? b.w : b.h) + gap;
+      }
+      return steps;
+    });
+  }
+
+  /**
+   * Moves marks as one undo step. The plan is made per page, from where each
+   * mark is now, and returns where it should go.
+   */
+  private shiftSelected(plan: (marks: Annot[]) => [Annot, number, number][] | null): boolean {
+    const doc = this.doc;
+    if (!doc) return false;
+    let moved = false;
+    for (const [pageId, marks] of this.selectionByPage()) {
+      const steps = plan(marks);
+      if (!steps) continue;
+      for (const [a, dx, dy] of steps) {
+        if (!dx && !dy) continue;
+        doc.updateAnnot(pageId, moveAnnot(a, dx, dy));
+        moved = true;
+      }
+    }
+    if (moved) doc.commit();
+    return moved;
+  }
+
+  /** The selected marks of each page, in the order they were picked. */
+  private selectionByPage(): [string, Annot[]][] {
+    const doc = this.doc;
+    const byPage = new Map<string, Annot[]>();
+    if (!doc) return [];
+    for (const s of this.selected) {
+      const a = doc.annots(s.pageId).find((x) => x.id === s.id);
+      // another app's mark cannot be moved, so it takes no part in a group move
+      if (!a || a.type === 'other') continue;
+      const list = byPage.get(s.pageId);
+      if (list) list.push(a);
+      else byPage.set(s.pageId, [a]);
+    }
+    return [...byPage];
   }
 
   selectedAnnot(): Annot | null {

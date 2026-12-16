@@ -6243,10 +6243,100 @@ async function multiSelectTest() {
   await quit(app, win);
 }
 
+// --- lining several marks up ------------------------------------------------
+
+async function alignTest() {
+  console.log('\nLining up several marks (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+
+  const boxes = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.annots(d.pages[0].id).map((a) => ({ id: a.id, x: a.x, y: a.y, w: a.w, h: a.h }));
+  });
+  const spots = (...pts) => win.evaluate((points) => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const view = viewer.views.get(getDoc().pages[0].id);
+    const box = viewer.container.getBoundingClientRect();
+    const [fx, fy] = viewer.toLocal(view, points[0][0], points[0][1]);
+    let r = view.el.getBoundingClientRect();
+    viewer.container.scrollTop += r.top + fy - (box.top + box.height / 2);
+    viewer.container.scrollLeft += r.left + fx - (box.left + box.width / 2);
+    r = view.el.getBoundingClientRect();
+    return points.map(([x, y]) => {
+      const [lx, ly] = viewer.toLocal(view, x, y);
+      return { x: r.left + lx, y: r.top + ly };
+    });
+  }, pts);
+
+  // three rectangles, ragged left edges and different widths
+  for (const [x, y, w, h] of [[60, 620, 100, 80], [220, 600, 80, 60], [340, 640, 140, 50]]) {
+    const [a, b] = await spots([x, y], [x + w, y + h]);
+    await win.evaluate(() => window.__inkleaf.editor.setTool('rect'));
+    await drag(win, a, b, 6);
+    await win.waitForTimeout(200);
+  }
+  await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+  const ragged = await boxes();
+  check('three rectangles, ragged', ragged.length === 3 && new Set(ragged.map((b) => Math.round(b.x))).size === 3, JSON.stringify(ragged));
+
+  // with one mark there is no align row at all
+  const [onFirst] = await spots([110, 660]);
+  await win.mouse.click(onFirst.x, onFirst.y);
+  await win.waitForTimeout(300);
+  check('one mark selected: no align row', (await win.locator('#inspector .align-btn').count()) === 0);
+
+  await win.keyboard.press('Control+a');
+  await win.waitForTimeout(400);
+  const row = await win.evaluate(() => [...document.querySelectorAll('#inspector .align-btn')].map((b) => b.getAttribute('aria-label')));
+  check('three selected: six align buttons and the two spreading ones',
+    row.length === 8 && row[0] === 'Align left' && row[6] === 'Distribute across', JSON.stringify(row));
+
+  const click = async (label) => {
+    await win.locator(`#inspector .align-btn[aria-label="${label}"]`).click();
+    await win.waitForTimeout(400);
+  };
+
+  // align left: every left edge on the group's own left edge, widths untouched
+  const minX = Math.min(...ragged.map((b) => b.x));
+  await click('Align left');
+  const left = await boxes();
+  check('Align left lines the left edges up',
+    left.every((b) => Math.abs(b.x - minX) < 0.6) && left.every((b, i) => Math.abs(b.w - ragged[i].w) < 0.2), JSON.stringify(left.map((b) => [b.x, b.w])));
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(500);
+  check('one Ctrl+Z puts the whole group back',
+    (await boxes()).every((b, i) => Math.abs(b.x - ragged[i].x) < 0.3 && Math.abs(b.y - ragged[i].y) < 0.3), JSON.stringify(await boxes()));
+
+  // distribute: the outermost two stay put, the gaps between them even out
+  const maxR = Math.max(...ragged.map((b) => b.x + b.w));
+  await click('Distribute across');
+  const spread = await boxes();
+  const gaps = [];
+  for (let i = 1; i < spread.length; i++) gaps.push(spread[i].x - (spread[i - 1].x + spread[i - 1].w));
+  check('Distribute across leaves equal gaps and keeps the ends',
+    gaps.every((g) => Math.abs(g - gaps[0]) < 0.6) && Math.abs(spread[0].x - minX) < 0.6 && Math.abs(spread[2].x + spread[2].w - maxR) < 0.6,
+    `${JSON.stringify(gaps)} ${JSON.stringify(spread.map((b) => [b.x, b.x + b.w]))}`);
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(500);
+  check('one Ctrl+Z takes the spread back',
+    (await boxes()).every((b, i) => Math.abs(b.x - ragged[i].x) < 0.3), JSON.stringify((await boxes()).map((b) => b.x)));
+
+  // the other edges
+  await click('Align bottom');
+  const feet = (await boxes()).map((b) => b.y + b.h);
+  check('Align bottom lines the bottoms up', feet.every((f) => Math.abs(f - feet[0]) < 0.6), JSON.stringify(feet));
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(400);
+
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

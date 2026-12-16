@@ -95,6 +95,9 @@ const iconNames = [
   'clipboard-paste', 'chevron-up', 'ratio', 'app-window', 'fullscreen', 'settings-2', 'file-down',
   'git-branch', 'message-circle', 'messages-square',
   'locate', 'wrap-text', 'strikethrough', 'image-plus', 'waves', 'cloud', 'pentagon',
+  'align-start-vertical', 'align-center-vertical', 'align-end-vertical',
+  'align-start-horizontal', 'align-center-horizontal', 'align-end-horizontal',
+  'align-horizontal-distribute-center', 'align-vertical-distribute-center',
 ];
 
 function writeIcons() {

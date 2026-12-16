@@ -667,6 +667,33 @@ export class Inspector {
         h('dt', {}, t('Kinds')), h('dd', {}, kinds.join(', ')))),
     ];
 
+    // lining the group up: the selection's own box is the reference, so the
+    // outermost marks stay put. Two marks have nowhere to spread out to, so
+    // the two spreading buttons only appear for three or more.
+    const align: [string, string, () => void][] = [
+      ['align-start-vertical', msg('Align left'), () => editor.alignSelected('left')],
+      ['align-center-vertical', msg('Align centre'), () => editor.alignSelected('centre')],
+      ['align-end-vertical', msg('Align right'), () => editor.alignSelected('right')],
+      ['align-start-horizontal', msg('Align top'), () => editor.alignSelected('top')],
+      ['align-center-horizontal', msg('Align middle'), () => editor.alignSelected('middle')],
+      ['align-end-horizontal', msg('Align bottom'), () => editor.alignSelected('bottom')],
+    ];
+    if (marks.length > 2) {
+      align.push(
+        ['align-horizontal-distribute-center', msg('Distribute across'), () => editor.distributeSelected('across')],
+        ['align-vertical-distribute-center', msg('Distribute down'), () => editor.distributeSelected('down')],
+      );
+    }
+    parts.push(this.section(msg('Alignment'), h('div', { class: 'align-row' },
+      ...align.map(([iconName, label, run]) => {
+        const b = h('button', { class: 'align-btn', title: label, 'aria-label': label }, icon(iconName));
+        b.addEventListener('click', () => {
+          run();
+          this.render();
+        });
+        return b;
+      }))));
+
     // a colour goes to every selected mark, or the section says why it cannot
     const withColour = marks.filter((m) => 'color' in m.annot);
     if (withColour.length === marks.length) {
