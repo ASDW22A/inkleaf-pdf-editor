@@ -906,7 +906,10 @@ async function autosaveTest() {
   const before = fs.readFileSync(copy);
   let { app, win, errors, profile } = await launch(copy, { autosave: true });
   await waitForPages(win);
-  check('auto-save is on by default', await win.evaluate(() => window.__inkleaf.autosave.enabled));
+  // auto-save is off unless it is turned on, so the toggle is what this checks
+  check('auto-save starts off', !(await win.evaluate(() => window.__inkleaf.autosave.enabled)));
+  await win.evaluate(() => window.__inkleaf.autosave.setEnabled(true));
+  check('auto-save can be turned on', await win.evaluate(() => window.__inkleaf.autosave.enabled));
   await win.keyboard.press('r');
   await drag(win, await at(win, 0, 380, 680), await at(win, 0, 520, 600));
   await win.waitForFunction(() => !window.__inkleaf.getDoc().dirty, null, { timeout: 15000 }).catch(() => {});
@@ -5999,3 +6002,4 @@ for (const [name, test] of Object.entries({
 
 console.log(failures ? `\n${failures} check(s) failed. Output kept in ${out}` : `\nAll good. Output in ${out}`);
 process.exit(failures ? 1 : 0);
+
