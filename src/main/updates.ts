@@ -48,6 +48,12 @@ function loadUpdater(): Updater | null {
   }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
+  // every release of this fork is tagged `v<version>-fork4`, and electron-updater
+  // reads a suffix on the tag as a pre-release: left at its default it skips
+  // those releases and never sees an update at all. It also looks for a
+  // `fork4.yml` in that release first, and falls back to `latest.yml` when it
+  // isn't there, which is the file the build writes.
+  updater.allowPrerelease = true;
   updater.on('checking-for-update', () => manual && report({ state: 'checking' }));
   updater.on('update-not-available', () => {
     if (manual) report({ state: 'none' });
