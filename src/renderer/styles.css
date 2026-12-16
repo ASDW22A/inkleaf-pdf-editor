@@ -2080,6 +2080,28 @@ kbd {
   background: var(--panel-3, rgba(0, 0, 0, 0.12));
 }
 .update-state .update-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
+
+/* The download, in the one place he cannot miss: a thin line across the top of
+   the window. Small, no text, and it never takes the pointer, so a drag or a
+   keystroke passes straight through it. */
+.update-bar {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  z-index: 60;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.update-bar[hidden] { display: none; }
+.update-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.18s linear;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
 @keyframes spin { to { transform: rotate(360deg); } }
 .recover-list { margin: 12px 0 0; padding-inline-start: 18px; color: var(--ink-2); line-height: 1.6; }
 .recover-list strong { color: var(--ink); font-weight: 600; }

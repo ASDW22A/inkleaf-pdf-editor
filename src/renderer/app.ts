@@ -2213,7 +2213,24 @@ let runningVersion = '';
  * itself and never takes the pointer, so a drag or a keystroke is never
  * interrupted by an update; it is there whenever he looks.
  */
+/** When the download started, so a quick one is still seen rather than flickering past. */
+let downloadStartedAt = 0;
+/** Shortest time the bar stays up once a download begins. */
+const BAR_MIN_MS = 1200;
+
+function renderUpdateBar() {
+  const bar = $('#update-bar');
+  const i = bar.firstElementChild as HTMLElement | null;
+  const downloading = update?.state === 'downloading';
+  bar.hidden = !downloading;
+  if (downloading && i) {
+    const percent = update?.state === 'downloading' ? update.percent : 0;
+    i.style.width = `${Math.max(4, Math.min(100, percent))}%`;
+  }
+}
+
 function renderUpdate() {
+  renderUpdateBar();
   const el = $('#update-state');
   const state = update?.state;
   el.dataset.state = state === 'downloading' || state === 'ready' || state === 'error' ? state : 'idle';
@@ -2263,6 +2280,7 @@ $('#update-state').addEventListener('click', () => {
 
 function onUpdate(state: UpdateState) {
   update = state;
+  if (state.state !== 'downloading') downloadStartedAt = 0;
   if ((state.state === 'downloading' || state.state === 'ready') && state.version) updateVersion = state.version;
   switch (state.state) {
     case 'checking':
@@ -2271,11 +2289,28 @@ function onUpdate(state: UpdateState) {
     case 'none':
       toast(t('InkLeaf PDF is up to date.'), 'success');
       break;
-    case 'ready':
-      // a line that goes away, and a chip that stays until it is installed
-      toast(t('InkLeaf PDF {version} is ready to install.', { version: state.version || updateVersion }), 'success', 8000);
+    case 'ready': {
+      // He asked for this one to be a prompt, with the two choices spelled
+      // out. It arrives after the bar has been up long enough to be seen,
+      // so a download that takes a tenth of a second still reads as a
+      // download and not as a jump.
+      const version = state.version || updateVersion;
+      const wait = Math.max(0, BAR_MIN_MS - (Date.now() - downloadStartedAt));
+      window.setTimeout(() => {
+        toast(t('InkLeaf PDF {version} is ready to install.', { version }), 'success', 8000);
+        void modal({
+          title: t('Update {version} is ready', { version }),
+          body: t('InkLeaf PDF {version} has downloaded. Install it now and the app restarts into it, or keep working and use it next time.', { version }),
+          buttons: [{ label: t('Later'), value: 'later' }, { label: t('Install now'), value: 'install', primary: true }],
+        }).then((choice) => {
+          if (choice !== 'install') return;
+          void saveAllBeforeClose().then((ok) => ok && api.installUpdate());
+        });
+      }, wait);
       break;
+    }
     case 'downloading':
+      if (!downloadStartedAt) downloadStartedAt = Date.now();
       break;
     case 'error':
       // the chip says so and holds the message; a modal only when he asked
