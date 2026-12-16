@@ -153,10 +153,22 @@ export class EditorDoc extends EventTarget {
     if (this.history.length !== 1) return;
 
     const annots = { ...this.state.annots };
+    // Ids already in play, so a mark read back from the file cannot take one.
+    const taken = new Set<string>();
+    for (const page of this.state.pages) for (const a of this.state.annots[page.id] ?? []) taken.add(a.id);
+    // The id in the file is the mark's own, and keeping it is what makes a mark
+    // the same mark after a save: the selection, the undo history and the
+    // properties panel all refer to it by that id. Only a file that carries the
+    // same id twice gets a fresh one.
+    const keep = (a: Annot): string => {
+      const id = a.id && !taken.has(a.id) ? a.id : newId(a.type === 'image' ? 'img' : 'mk');
+      taken.add(id);
+      return id;
+    };
     for (const page of this.state.pages) {
       if (page.src !== this.mainSource) continue;
       const mine = (own?.pages.get(page.index) ?? []).map((a): Annot => (
-        a.type === 'image' ? { ...a, id: newId('img'), asset: assetFor.get(a.asset) ?? a.asset } : { ...a, id: newId('mk') }
+        a.type === 'image' ? { ...a, id: keep(a), asset: assetFor.get(a.asset) ?? a.asset } : { ...a, id: keep(a) }
       ));
       // a text mark is saved as a real PDF annotation too (exporter.ts), so it
       // comes back as somebody's annotation as well; the description above
