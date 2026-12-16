@@ -94,6 +94,8 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
     // an XFA page's words arrive a moment later; mark Find's hits once they're there
     if (xfaOf(doc)) void xfaPages.layout(view).then(() => findBar.layout(view));
     if (editor.text.active) editor.text.layout();
+    // a page's pictures are read while it is drawn, not while a press waits
+    editor.warmImageScan(view);
   },
 });
 const editor = new Editor(viewer, getDoc);

@@ -424,6 +424,20 @@ export class Editor extends EventTarget {
    */
   private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
 
+  /**
+   * Reads a page's pictures now rather than when the pointer first presses on
+   * one. A press cannot start a drag until it knows what it pressed, and on a
+   * page carrying a photo that read costs more than the redraw it enables; the
+   * page is drawn anyway, so it can be done while nothing is waiting on it.
+   */
+  warmImageScan(view: PageView) {
+    if (!this.doc || !view.pdfPage || !view.renderedKey) return;
+    if (this.imageCache.get(view.ref.id)?.page === view.pdfPage) return;
+    this.scanImages(view).catch(() => {
+      // a page whose pictures cannot be read is one nothing can be picked on
+    });
+  }
+
   private scanImages(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
     const cached = this.imageCache.get(pageId);
