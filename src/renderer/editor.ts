@@ -555,6 +555,69 @@ export class Editor extends EventTarget {
     });
   }
 
+  /**
+   * What a press with the Edit object tool lifts, once it has travelled far
+   * enough to be a drag. A text object becomes a mark carrying its words, a
+   * picture is lifted as a picture, and a shape or a shading is left alone:
+   * nothing the app can draw holds a vector path, so there is no mark to lift
+   * it into (see the object panel's own words).
+   */
+  private liftUnderPointer(view: PageView, ux: number, uy: number, pointerId: number) {
+    const objects = this.objectCache.get(view.ref.id);
+    const hit = objects ? objectAt(objects, ux, uy, this.objectFilter, this.tolerance()) : null;
+    if (hit?.kind === 'text') {
+      this.liftTextObject(view, ux, uy, pointerId);
+      return;
+    }
+    if (hit && hit.kind !== 'image') {
+      // a shape or a shading: picked, not moved, and nothing is lifted from the
+      // page under it either
+      this.pick = null;
+      return;
+    }
+    this.pickPageImage(view, ux, uy, pointerId);
+  }
+
+  /**
+   * Lifts a line of the page's own words into a mark that can be moved: the
+   * same replacement the text editor builds, plus the deletion box that keeps
+   * the original words out of the file. The words are read asynchronously, so
+   * the press becomes a drag when they land; a press whose words never arrive
+   * leaves nothing behind.
+   */
+  private liftTextObject(view: PageView, ux: number, uy: number, pointerId: number) {
+    const doc = this.doc;
+    if (!doc) return;
+    void textRuns(view).then((runs) => {
+      if (!this.doc || this.doc !== doc || this.tool !== 'object' || this.drag) {
+        this.pick = null;
+        return;
+      }
+      const run = runAt(runs, ux, uy, this.tolerance());
+      if (!run) {
+        this.pick = null;
+        return;
+      }
+      const annot = replacementFor(this.viewer, view, run);
+      doc.addAnnot(view.ref.id, annot);
+      // the original words have to leave the page as well as the file, or they
+      // stay where they were while the copy moves away from them
+      const cover = runBox(run);
+      const pad = 1;
+      doc.addAnnot(view.ref.id, {
+        id: newId('obj'), type: 'redact', x: cover.x - pad, y: cover.y - pad, w: cover.w + pad * 2, h: cover.h + pad * 2,
+        color: '#ffffff', objectDelete: true,
+      });
+      this.select({ pageId: view.ref.id, id: annot.id });
+      this.drag = { kind: 'move', view, original: annot, start: [ux, uy], moved: false };
+      try {
+        this.viewer.container.setPointerCapture(pointerId);
+      } catch {
+        // the pointer has gone already
+      }
+    });
+  }
+
   /** Lifts the page's own picture under the point into a mark, and drags it. */
   private startPictureDrag(view: PageView, ux: number, uy: number, pointerId: number, objects: readonly PageObject[]) {
     const doc = this.doc;
@@ -1085,7 +1148,7 @@ export class Editor extends EventTarget {
     // them: the ends of a short line sit a few pixels apart, so a dot in the
     // middle of the line is a target you have to hunt for. The words wrap to
     // the new width and their size never changes, so the text stays readable.
-    const bounds = a.type === 'text' ? annotBounds(a) : null;
+    const bounds = a.type === 'text' || a.type === 'replace' ? annotBounds(a) : null;
     let edge: { top: number; bottom: number; left: number; right: number } | null = null;
     if (bounds) {
       const [x0, y0] = this.viewer.toLocal(view, bounds.x, bounds.y);
@@ -1628,7 +1691,7 @@ export class Editor extends EventTarget {
         const [mx, my] = this.viewer.toUser(lift.view, e.clientX, e.clientY);
         if (Math.hypot(mx - pick.ux, my - pick.uy) * this.viewer.scale >= 3) {
           this.liftOnMove = null;
-          this.pickPageImage(lift.view, pick.ux, pick.uy, lift.pointerId);
+          this.liftUnderPointer(lift.view, pick.ux, pick.uy, lift.pointerId);
           if (this.drag) this.onPointerMove(e);
           return;
         }

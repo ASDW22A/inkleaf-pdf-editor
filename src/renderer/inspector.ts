@@ -514,6 +514,13 @@ export class Inspector {
       sel.kind === 'image' && !sel.unavailable ? h('dt', {}, t('Note')) : null,
       sel.kind === 'image' && !sel.unavailable
         ? h('dd', {}, t('Replacing this picture removes it, and anything underneath it, from the file.'))
+        : null,
+      // a shape is a drawing, not words or a picture: nothing the app can draw
+      // holds a vector path, so there is nothing to move it into. Say so rather
+      // than offering a drag that does nothing.
+      (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable ? h('dt', {}, t('Note')) : null,
+      (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable
+        ? h('dd', {}, t('This is a drawing rather than words or a picture, so it can be picked and deleted but not moved.'))
         : null);
   }
 

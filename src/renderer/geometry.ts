@@ -439,8 +439,10 @@ export function handlesFor(a: Annot): Point[] {
       const b = unionBox(inkStrokes(a).flatMap((s) => s.points));
       return [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]];
     }
-    case 'text': {
-      // halfway down the start and the end of the lines
+    case 'text':
+    case 'replace': {
+      // halfway down the start and the end of the lines; a line lifted out of
+      // the page is widened the same way a text box is
       const { width, height } = measureText(a);
       return [frameToUser(a, 0, height / 2), frameToUser(a, width, height / 2)];
     }
@@ -468,7 +470,7 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
     sy = Math.max(0.05, sy);
     return mapInk(a, ([px, py]) => [fx + (px - fx) * sx, fy + (py - fy) * sy]) as T;
   }
-  if (a.type === 'text') {
+  if (a.type === 'text' || a.type === 'replace') {
     // the ends of a text box set how wide it is, and the words wrap to fit;
     // dragging the start end moves the box too, so the other end stays put
     const width = measureText(a).width;
