@@ -73,8 +73,6 @@ const boxUnion = (boxes: readonly Box[]): Box => {
 const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
-/** How long a dropped picture waits for its display copy before the page draws it again. */
-const COVER_WAIT_MS = 4000;
 
 export interface Selection {
   pageId: string;
@@ -580,11 +578,13 @@ export class Editor extends EventTarget {
    * The page draws the picture itself again, so the copy cut out of it can go.
    * With no source given, only copies whose mark has gone.
    */
-  forgetPictures(srcId?: string) {
+  forgetPictures(srcId?: string, pageId?: string) {
     const doc = this.doc;
     for (const assetId of [...this.cutOuts.keys()]) {
       const mark = this.markWithAsset(assetId);
-      const stale = !mark || (srcId !== undefined && doc?.pages.find((p) => p.id === mark.pageId)?.src === srcId);
+      const stale = !mark
+        || (srcId !== undefined && doc?.pages.find((p) => p.id === mark.pageId)?.src === srcId)
+        || (pageId !== undefined && mark.pageId === pageId);
       if (!stale) continue;
       this.cutOuts.delete(assetId);
       doc?.images.delete(assetId);
@@ -592,17 +592,17 @@ export class Editor extends EventTarget {
   }
 
   /**
-   * A dropped picture keeps its page drawn without it until the display copy
-   * with it in its new place arrives (projections.ts): the only copy on screen
-   * is then the one that was just dropped, and nothing shows in the old spot.
+   * A dropped picture stays a layer where it was dropped: the page keeps
+   * drawing itself without it and the mark keeps drawing it, the way a PDF
+   * viewer keeps its content and its objects apart. Nothing waits for the page
+   * to be redrawn, so the drop is finished the moment the button comes up.
    *
-   * Dropped back where the file has it, there is nothing to wait for. And if
-   * the display copy never comes (the core refusing the move, say), the page
-   * draws its own picture again rather than stay empty for good.
+   * The page takes the picture back when it has been drawn with it in its new
+   * place (projections.ts, from the change handler). Dropped back where the
+   * file has it, it takes it back at once: there is nothing to wait for.
    */
   private settleHidden(drag: Extract<Drag, { kind: 'move' }>) {
-    const hidden = drag.hidden;
-    if (!hidden) return;
+    if (!drag.hidden) return;
     const pageId = drag.view.ref.id;
     const a = this.doc?.annots(pageId).find((x) => x.id === drag.original.id);
     const img = a && a.type === 'image' ? a : null;
@@ -610,15 +610,9 @@ export class Editor extends EventTarget {
     const back = !img || (!!native &&
       Math.abs(img.x - native.x) < 0.5 && Math.abs(img.y - native.y) < 0.5 &&
       Math.abs(img.w - native.w) < 0.5 && Math.abs(img.h - native.h) < 0.5);
-    if (back) {
-      this.viewer.setHidden(pageId, null);
-      return;
-    }
-    window.setTimeout(() => {
-      if (this.drag?.kind === 'move') return;
-      const still = this.viewer.views.get(pageId)?.hidden;
-      if (still && still.box.x === hidden.box.x && still.box.y === hidden.box.y) this.viewer.setHidden(pageId, null);
-    }, COVER_WAIT_MS);
+    if (!back) return;
+    this.viewer.setHidden(pageId, null);
+    this.forgetPictures(pageId);
   }
 
   private markWithAsset(assetId: string): { pageId: string; annot: Annot } | null {
@@ -1452,10 +1446,15 @@ export class Editor extends EventTarget {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
         if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
-        // the page still draws this picture: draw the page again without it,
-        // so what moves with the pointer is the only copy on screen. The page
-        // is the one already open, so this costs a raster, not a parse.
-        if (!drag.moved && drag.hidden) this.viewer.setHidden(pageId, drag.hidden);
+        if (!drag.moved && drag.hidden) {
+          // the page still draws this picture: draw the page again without it,
+          // so the copy under the pointer is the only one on screen. The page
+          // is the one already open, so this costs a raster, not a parse.
+          // The copy is cut out of the page before it is redrawn, and it stays
+          // the picture until the page takes it back (settleHidden).
+          this.holdPicture(view, drag.original);
+          this.viewer.setHidden(pageId, drag.hidden);
+        }
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
         break;
