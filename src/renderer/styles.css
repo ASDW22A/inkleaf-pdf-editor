@@ -3180,3 +3180,14 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .find-action:disabled { opacity: 0.45; cursor: default; }
 .find-note { flex: 1 1 100%; color: var(--ink-3); font-size: 12px; }
 .find-note.warn { color: #b3261e; }
+
+/* Marquee (fork) ---------------------------------------------------------------
+   Drag on empty page space with Select and the box selects every mark it
+   touches. */
+.marquee {
+  position: absolute;
+  z-index: 4;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none !important;
+}

@@ -327,6 +327,8 @@ export interface ViewerHooks {
   hidden(): Set<string>;
   coverOnly(): Set<string>;
   selected(): string | null;
+  /** Every selected mark on the page: one box each, the primary one with handles. */
+  selectedIds?(): string[];
   /** Whether the selected mark's resize handles are drawn: they belong to the tool that resizes. */
   handlesShown(): boolean;
   /** The native PDF object the Edit object tool picked, if it is on this page. */
@@ -918,12 +920,14 @@ export class Viewer extends EventTarget {
     const annots = [...decorTexts(doc, view.ref), ...doc.annots(view.ref.id).filter((a) => !tints(a) && a.id !== live)];
     const selected = live ? null : this.hooks.selected();
     const selectedAnnot = selected ? doc.annots(view.ref.id).find((a) => a.id === selected) : null;
+    // everything selected on this page gets a box; only the primary one gets handles
+    const alsoChosen = live ? [] : (this.hooks.selectedIds?.() ?? []).filter((id) => id !== selected);
 
     // an object picked by the Edit object tool is drawn on this layer too, so
     // the layer is needed even on a page that carries no marks of ours
     const picked = live ? null : this.hooks.objectSelection();
     const onThisPage = picked && picked.pageId === view.ref.id ? picked : null;
-    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || !!onThisPage);
+    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || alsoChosen.length > 0 || !!onThisPage);
     if (!marks) return;
     const transform = view.deviceTransform;
     drawAnnots(marks, transform, annots, doc.images, {
@@ -931,6 +935,10 @@ export class Viewer extends EventTarget {
       coverOnly: this.hooks.coverOnly(),
     });
     if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio, this.hooks.handlesShown());
+    for (const id of alsoChosen) {
+      const a = doc.annots(view.ref.id).find((x) => x.id === id);
+      if (a) drawSelection(marks, transform, a, view.pixelRatio, false);
+    }
     if (onThisPage) drawObjectSelection(marks, transform, onThisPage.box, view.pixelRatio, onThisPage.unavailable);
   }
 

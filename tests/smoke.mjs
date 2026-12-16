@@ -6111,10 +6111,142 @@ async function objectToolTest() {
   await quit(app, win);
 }
 
+// --- selecting several marks -----------------------------------------------
+
+async function multiSelectTest() {
+  console.log('\nSelecting several marks at once (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+
+  const rects = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.annots(d.pages[0].id).filter((a) => a.type === 'rect').map((a) => ({ id: a.id, x: a.x, y: a.y, color: a.color }));
+  });
+  const chosen = () => win.evaluate(() => window.__inkleaf.editor.selections.map((s) => s.id));
+  const panel = () => win.textContent('#inspector');
+
+  // screen positions for page points, scrolled once so all of them show
+  const spots = (...pts) => win.evaluate((points) => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const view = viewer.views.get(getDoc().pages[0].id);
+    const box = viewer.container.getBoundingClientRect();
+    const [fx, fy] = viewer.toLocal(view, points[0][0], points[0][1]);
+    let r = view.el.getBoundingClientRect();
+    viewer.container.scrollTop += r.top + fy - (box.top + box.height / 2);
+    viewer.container.scrollLeft += r.left + fx - (box.left + box.width / 2);
+    r = view.el.getBoundingClientRect();
+    return points.map(([x, y]) => {
+      const [lx, ly] = viewer.toLocal(view, x, y);
+      return { x: r.left + lx, y: r.top + ly };
+    });
+  }, pts);
+
+  // three rectangles, side by side
+  for (const x of [120, 260, 400]) {
+    const [a, b] = await spots([x, 620], [x + 80, 660]);
+    await win.evaluate(() => window.__inkleaf.editor.setTool('rect'));
+    await drag(win, a, b, 6);
+    await win.waitForTimeout(200);
+  }
+  await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+  const boxes = await rects();
+  check('three rectangles to select', boxes.length === 3, JSON.stringify(boxes));
+
+  // shift-click adds a mark, and shift-clicking it again takes it out
+  const [one, two] = await spots([160, 640], [300, 640]);
+  await win.mouse.click(one.x, one.y);
+  await win.waitForTimeout(250);
+  check('a click selects one mark', (await chosen()).length === 1);
+  await win.keyboard.down('Shift');
+  await win.mouse.click(two.x, two.y);
+  await win.waitForTimeout(250);
+  const pair = await chosen();
+  check('shift-click adds a second mark', pair.length === 2, JSON.stringify(pair));
+  await win.mouse.click(two.x, two.y);
+  await win.waitForTimeout(250);
+  check('shift-clicking a selected mark takes it out again', (await chosen()).length === 1, JSON.stringify(await chosen()));
+  await win.mouse.click(two.x, two.y);
+  await win.keyboard.up('Shift');
+  await win.waitForTimeout(300);
+
+  // the panel counts them, and does not pretend to show one mark's own settings
+  const groupPanel = await panel();
+  check('the panel says how many marks are selected', /2 marks selected/.test(groupPanel), groupPanel.slice(0, 160));
+  check('and it shows no single mark\u2019s own fields', !/Width/.test(groupPanel) && !/Height/.test(groupPanel), groupPanel.slice(0, 300));
+
+  // a colour picked here goes to every one of them
+  const swatches = win.locator('#inspector .swatch');
+  const swatchCount = await swatches.count();
+  check('the colour section is offered when every mark takes a colour', swatchCount > 2, `count ${swatchCount}`);
+  await swatches.nth(2).click();
+  await win.waitForTimeout(400);
+  const coloured = (await rects()).filter((b) => pair.includes(b.id)).map((b) => b.color);
+  check('the colour goes to every selected mark', coloured.length === 2 && coloured[0] === coloured[1], JSON.stringify(coloured));
+
+  // a marquee drawn on empty space is shown while dragging, then selects
+  const [from, to] = await spots([100, 540], [380, 700]);
+  await win.mouse.move(from.x, from.y);
+  await win.mouse.down();
+  await win.mouse.move(to.x, to.y, { steps: 10 });
+  await win.waitForTimeout(150);
+  const box = await win.evaluate(() => {
+    const el = document.querySelector('.marquee');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height) };
+  });
+  check('a marquee is drawn while dragging', !!box && box.w > 40 && box.h > 20, JSON.stringify(box));
+  await win.mouse.up();
+  await win.waitForTimeout(400);
+  const marqueed = await chosen();
+  check('letting go selects the marks it touched',
+    marqueed.length === 2 && pair.every((id) => marqueed.includes(id)), JSON.stringify(marqueed));
+
+  // Ctrl+A takes everything on the page
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(200);
+  await win.keyboard.press('Control+a');
+  await win.waitForTimeout(400);
+  const all = await chosen();
+  check('Ctrl+A selects every mark on the page', all.length === 3, JSON.stringify(all));
+
+  // dragging one of them moves them all, as one undo step
+  const [grab, drop] = await spots([160, 640], [220, 600]);
+  await drag(win, grab, drop);
+  await win.waitForTimeout(500);
+  const moved = await rects();
+  const movedTogether = boxes.every((b) => {
+    const m = moved.find((x) => x.id === b.id);
+    return m && Math.abs(m.x - (b.x + 60)) < 4 && Math.abs(m.y - (b.y - 40)) < 4;
+  });
+  check('dragging one of them moves them all', movedTogether, `${JSON.stringify(boxes)} -> ${JSON.stringify(moved)}`);
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(500);
+  const undone = await rects();
+  check('one undo puts all three back',
+    boxes.every((b) => {
+      const u = undone.find((x) => x.id === b.id);
+      return u && u.x === b.x && u.y === b.y;
+    }), JSON.stringify(undone));
+
+  // Delete takes them all, as one undo step
+  await win.keyboard.press('Control+a');
+  await win.waitForTimeout(300);
+  await win.keyboard.press('Delete');
+  await win.waitForTimeout(400);
+  check('Delete removes every selected mark', (await rects()).length === 0, JSON.stringify(await rects()));
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(500);
+  check('one undo brings all three back', (await rects()).length === 3, JSON.stringify(await rects()));
+
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

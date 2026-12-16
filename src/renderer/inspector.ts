@@ -152,6 +152,12 @@ export class Inspector {
     const active = editor.activeAnnot();
     const tool = editor.tool;
     const parts: (HTMLElement | null)[] = [];
+    // several marks at once: the panel says how many and what can be done to
+    // all of them, instead of pretending to describe one of them
+    if (editor.selections.length > 1 && !editor.text.active) {
+      this.root.replaceChildren(...this.multiPanel(doc));
+      return;
+    }
     // The Edit object tool works on the page's own object. Picking one also
     // lifts it into a mark so it can be moved, but the panel stays about the
     // object: that is what the tool is for.
@@ -639,6 +645,47 @@ export class Inspector {
       this.actionButton('trash-2', msg('Delete'), () => editor.deleteSelected(), { danger: true, hint: t('Del') }),
     );
     return list;
+  }
+
+  /**
+   * Several marks at once. It says how many and what kind, offers the actions
+   * that work on all of them, and says plainly when a change cannot go to all
+   * of them rather than showing one mark's settings as if they were shared.
+   */
+  private multiPanel(doc: EditorDoc): HTMLElement[] {
+    const editor = this.editor;
+    const chosen = editor.selections;
+    const marks = chosen
+      .map((s) => ({ pageId: s.pageId, annot: doc.annots(s.pageId).find((a) => a.id === s.id) }))
+      .filter((m): m is { pageId: string; annot: Annot } => !!m.annot);
+    const kinds = [...new Set(marks.map((m) => t(ANNOT_NAMES[m.annot.type])))];
+    const parts: HTMLElement[] = [
+      this.header('layers', t('{count} marks selected', { count: chosen.length }),
+        msg('They move, delete and duplicate together. Pick one of them to see its own settings.')),
+      this.section(msg('Selected'), h('dl', { class: 'facts' },
+        h('dt', {}, t('Marks')), h('dd', {}, String(chosen.length)),
+        h('dt', {}, t('Kinds')), h('dd', {}, kinds.join(', ')))),
+    ];
+
+    // a colour goes to every selected mark, or the section says why it cannot
+    const withColour = marks.filter((m) => 'color' in m.annot);
+    if (withColour.length === marks.length) {
+      const current = (marks[0].annot as { color?: string }).color ?? '';
+      parts.push(this.section(msg('Colour'), this.swatches(INK_COLORS, current, (color) => {
+        for (const m of marks) doc.updateAnnot(m.pageId, { ...m.annot, color } as Annot);
+        doc.commit();
+        this.render();
+      })));
+    } else {
+      parts.push(this.section(msg('Colour'), h('p', { class: 'hint' },
+        msg('Only some of these marks take a colour, so there is nothing here that would change all of them.'))));
+    }
+
+    parts.push(this.section(msg('Actions'), h('div', { class: 'insp-actions' },
+      this.actionButton('copy', msg('Duplicate'), () => editor.duplicateSelected(), { hint: isMobile() ? undefined : t('Ctrl+D') }),
+      this.actionButton('trash-2', msg('Delete'), () => editor.deleteSelected(), { danger: true, hint: t('Del') }),
+    )));
+    return parts;
   }
 
   private documentPanel(doc: EditorDoc): HTMLElement[] {

@@ -89,6 +89,7 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   hidden: () => editor.hidden(),
   coverOnly: () => editor.coverOnly(),
   selected: () => editor.selectedId(),
+  selectedIds: () => editor.selectedIds(),
   // moving and resizing a picture belong to the Edit object tool, so Select
   // shows the box without the handles that would promise a resize
   handlesShown: () => editor.tool === 'object',
@@ -1524,13 +1525,22 @@ async function run(command: Command) {
       return;
     case 'duplicate': return void editor.duplicateSelected();
     case 'select-all-pages': return thumbs.selectAll();
-    case 'select-all':
-      // in a box being typed into, its own text; in the page list, every page; otherwise every page's words
+    case 'select-all': {
+      // in a box being typed into, its own text; in the page list, every page
       if (isTyping() || isModalOpen()) return api.nativeEdit('selectAll');
       if (!doc) return;
       if (document.activeElement?.closest('#thumbs, .thumbs')) return thumbs.selectAll();
       if (editor.tool !== 'select' && editor.tool !== 'highlight') editor.setTool('select');
+      // every mark on the page in view; on a page with no marks, every word on
+      // it, which is what Ctrl+A did before marks could be picked in numbers
+      const pageId = viewer.currentPageId ?? doc.pages[0]?.id;
+      const marks = pageId ? doc.annots(pageId).filter((a) => a.type !== 'other') : [];
+      if (marks.length) {
+        editor.selectMany(marks.map((a) => ({ pageId, id: a.id })));
+        return;
+      }
       return selectAllText(viewer.pagesEl);
+    }
 
     case 'zoom-in': return viewer.setScale(nextZoom(1));
     case 'zoom-out': return viewer.setScale(nextZoom(-1));

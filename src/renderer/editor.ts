@@ -30,7 +30,9 @@ type Drag =
   | { kind: 'box'; view: PageView; id: string; start: Point }
   | { kind: 'line'; view: PageView; id: string; start: Point }
   | { kind: 'erase'; view: PageView; erased: number }
-  | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement };
+  | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement }
+  | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean }
+  | { kind: 'marquee'; view: PageView; start: Point; el: HTMLDivElement; moved: boolean };
 
 /** Who new comments are from; set in the comments panel. */
 export function commentAuthor(): string {
@@ -92,9 +94,19 @@ export interface Selection {
  */
 const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, select, button)';
 
+/** Whether two boxes overlap at all, for the marquee. */
+function boxesMeet(a: Box, b: Box): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
 export class Editor extends EventTarget {
   tool: Tool = 'select';
-  selection: Selection | null = null;
+  /**
+   * Everything selected, in the order it was picked. The last one is the mark
+   * the panel and the handles describe (see `selection`), so one mark selected
+   * behaves exactly as it always did.
+   */
+  private selected: Selection[] = [];
   /** What the Edit object tool has picked, of the page's own PDF objects. */
   objectSelection: ObjectSelection | null = null;
   /** Which kinds of native object the Edit object tool can pick. */
@@ -366,12 +378,64 @@ export class Editor extends EventTarget {
     }
   }
 
+  /** The mark the panel, the handles and the keys are about: the last one picked. */
+  get selection(): Selection | null {
+    return this.selected[this.selected.length - 1] ?? null;
+  }
+
+  /** Everything selected. Shift-click adds to it, a marquee fills it. */
+  get selections(): readonly Selection[] {
+    return this.selected;
+  }
+
+  isSelected(pageId: string, id: string): boolean {
+    return this.selected.some((s) => s.pageId === pageId && s.id === id);
+  }
+
   select(selection: Selection | null) {
-    const before = this.selection;
-    this.selection = selection;
-    const pages = [before?.pageId, selection?.pageId].filter((p): p is string => !!p);
-    this.viewer.redraw([...new Set(pages)]);
+    this.setSelection(selection ? [selection] : []);
+  }
+
+  selectMany(list: readonly Selection[]) {
+    this.setSelection([...list]);
+  }
+
+  /** Shift-click: adds a mark to the selection, or takes it out again. */
+  toggleSelected(selection: Selection) {
+    const at = this.selected.findIndex((s) => s.pageId === selection.pageId && s.id === selection.id);
+    this.setSelection(at >= 0 ? this.selected.filter((_, i) => i !== at) : [...this.selected, selection]);
+  }
+
+  /** Makes a mark the primary one (the last) without letting go of the others. */
+  private makePrimary(selection: Selection) {
+    const rest = this.selected.filter((s) => s.pageId !== selection.pageId || s.id !== selection.id);
+    this.setSelection([...rest, selection]);
+  }
+
+  private setSelection(next: Selection[]) {
+    const same = next.length === this.selected.length
+      && next.every((s, i) => s.pageId === this.selected[i].pageId && s.id === this.selected[i].id);
+    if (same) return;
+    const before = this.selected;
+    this.selected = next;
+    const pages = new Set([...before, ...next].map((s) => s.pageId));
+    this.viewer.redraw([...pages]);
     this.dispatchEvent(new CustomEvent('selectionchange'));
+  }
+
+  /** The marks of the selection that live on one page, as they are now. */
+  private selectedAnnots(pageId?: string): Annot[] {
+    const doc = this.doc;
+    if (!doc) return [];
+    return this.selected
+      .filter((s) => !pageId || s.pageId === pageId)
+      .map((s) => doc.annots(s.pageId).find((a) => a.id === s.id))
+      .filter((a): a is Annot => !!a);
+  }
+
+  /** The ids on one page that are selected, for drawing a box round each. */
+  selectedIds(pageId?: string): string[] {
+    return this.selected.filter((s) => !pageId || s.pageId === pageId).map((s) => s.id);
   }
 
   selectedAnnot(): Annot | null {
@@ -920,8 +984,9 @@ export class Editor extends EventTarget {
 
   deleteSelected() {
     const doc = this.doc;
-    if (!doc || !this.selection) return false;
-    doc.removeAnnot(this.selection.pageId, this.selection.id);
+    if (!doc || !this.selected.length) return false;
+    // every selected mark goes in one undo step
+    for (const sel of this.selected) doc.removeAnnot(sel.pageId, sel.id);
     doc.commit();
     this.select(null);
     return true;
@@ -957,12 +1022,19 @@ export class Editor extends EventTarget {
   }
 
   duplicateSelected() {
-    if (!this.copySelected()) return false;
-    const pageId = this.selection!.pageId;
-    const current = this.viewer.currentPageId;
-    this.viewer.currentPageId = pageId;
-    this.paste();
-    this.viewer.currentPageId = current;
+    const doc = this.doc;
+    if (!doc) return false;
+    const originals = this.selectedAnnots().filter((a) => a.type !== 'other');
+    if (!originals.length) return false;
+    const copies: Selection[] = [];
+    for (const a of originals) {
+      const where = this.selected.find((s) => s.id === a.id)!;
+      const copy = { ...moveAnnot(structuredClone(a), 12, -12), id: newId('a') } as Annot;
+      doc.addAnnot(where.pageId, copy);
+      copies.push({ pageId: where.pageId, id: copy.id });
+    }
+    doc.commit();
+    this.selectMany(copies);
     return true;
   }
 
@@ -985,14 +1057,20 @@ export class Editor extends EventTarget {
     return true;
   }
 
-  nudge(dxPx: number, dyPx: number) {    const doc = this.doc;
-    const a = this.selectedAnnot();
-    const view = this.selection && this.viewer.views.get(this.selection.pageId);
-    if (!doc || !a || a.type === 'other' || !view?.viewport) return;
+  nudge(dxPx: number, dyPx: number) {
+    const doc = this.doc;
+    const at = this.selection;
+    const view = at && this.viewer.views.get(at.pageId);
+    if (!doc || !at || !view?.viewport) return;
     // convert a screen-direction nudge into user space, honouring rotation
     const [x0, y0] = view.viewport.convertToPdfPoint(0, 0);
     const [x1, y1] = view.viewport.convertToPdfPoint(dxPx * this.viewer.scale, dyPx * this.viewer.scale);
-    doc.updateAnnot(this.selection!.pageId, moveAnnot(a, x1 - x0, y1 - y0));
+    // every selected mark steps together; the key's release commits one step
+    for (const sel of this.selected) {
+      const a = doc.annots(sel.pageId).find((x) => x.id === sel.id);
+      if (!a || a.type === 'other') continue;
+      doc.updateAnnot(sel.pageId, moveAnnot(a, x1 - x0, y1 - y0));
+    }
   }
 
   // --- pointer handling -----------------------------------------------------------
@@ -1270,8 +1348,20 @@ export class Editor extends EventTarget {
         }
         const hit = this.topmostAt(view, ux, uy);
         if (hit) {
-          // another app's mark can be picked too, to delete it; neither moves
-          this.select({ pageId, id: hit.id });
+          // another app's mark can be picked too, to delete it
+          const picked = { pageId, id: hit.id };
+          if (e.shiftKey) {
+            // shift-click adds it to the selection, or takes it out again
+            this.toggleSelected(picked);
+            return;
+          }
+          // pressing one of several keeps them all, so the drag can move the group
+          if (this.isSelected(pageId, hit.id)) this.makePrimary(picked);
+          else this.select(picked);
+          if (this.selected.length > 1 && hit.type !== 'other') {
+            this.drag = { kind: 'move-many', view, originals: this.selectedAnnots(), start: [ux, uy], moved: false };
+            capture();
+          }
         } else {
           this.select(null);
           // a picture the PDF drew: picking it up makes it a mark the save can move,
@@ -1288,8 +1378,16 @@ export class Editor extends EventTarget {
               this.viewer.container.classList.remove('panning');
             });
           }
-          // on or beside the page's own words, select them to copy
-          else this.selectingText = startTextSelect(e);
+          // on or beside the page's own words, select them to copy; anywhere
+          // else, drag a marquee round the marks it touches
+          else if (startTextSelect(e)) this.selectingText = true;
+          else {
+            const el = document.createElement('div');
+            el.className = 'marquee';
+            view.overlay.append(el);
+            this.drag = { kind: 'marquee', view, start: [ux, uy], el, moved: false };
+            capture();
+          }
         }
         return;
       }
@@ -1768,6 +1866,26 @@ export class Editor extends EventTarget {
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
 
     switch (drag.kind) {
+      case 'marquee': {
+        const [ax, ay] = this.viewer.toLocal(view, drag.start[0], drag.start[1]);
+        const [bx, by] = this.viewer.toLocal(view, ux, uy);
+        Object.assign(drag.el.style, {
+          left: `${Math.min(ax, bx)}px`,
+          top: `${Math.min(ay, by)}px`,
+          width: `${Math.abs(bx - ax)}px`,
+          height: `${Math.abs(by - ay)}px`,
+        });
+        drag.moved = true;
+        return;
+      }
+      case 'move-many': {
+        const dx = ux - drag.start[0], dy = uy - drag.start[1];
+        if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
+        drag.moved = true;
+        // every mark moves by the same amount, each from where it was at the press
+        for (const original of drag.originals) doc.updateAnnot(pageId, moveAnnot(original, dx, dy));
+        return;
+      }
       case 'move': {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
@@ -1911,6 +2029,22 @@ export class Editor extends EventTarget {
     }
 
     switch (drag.kind) {
+      case 'move-many':
+        // one undo step for the whole group, however many marks moved
+        if (drag.moved) doc.commit();
+        break;
+      case 'marquee': {
+        drag.el.remove();
+        if (!drag.moved) break;
+        const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
+        const box = normBox(drag.start[0], drag.start[1], ux, uy);
+        // everything the marquee touched, not only what it swallowed
+        const touched = doc.annots(pageId)
+          .filter((a) => boxesMeet(annotBounds(a), box))
+          .map((a) => ({ pageId, id: a.id }));
+        this.selectMany(touched);
+        break;
+      }
       case 'move':
         if (drag.moved) {
           doc.commit();
