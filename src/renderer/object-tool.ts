@@ -34,18 +34,35 @@ export function matching(objects: readonly PageObject[], filter: ObjectFilter): 
 }
 
 /**
- * The object under a point, in PDF user space. The smallest box wins, so a
- * small image on top of a large shaded background picks the image.
+ * The object under a point, in PDF user space.
+ *
+ * Words win over whatever they are printed on. Otherwise the tightest box
+ * wins, so a picture is picked out of the panel behind it; when two objects
+ * cover very nearly the same place — a picture and the frame or clipping
+ * shape drawn around it — the one drawn last wins, because that is the one
+ * the reader can see.
  */
 export function objectAt(objects: readonly PageObject[], x: number, y: number, filter: ObjectFilter, tolerance = 2): PageObject | null {
-  let best: PageObject | null = null;
-  for (const o of matching(objects, filter)) {
+  const inside = matching(objects, filter).filter((o) => {
     const b = o.box;
-    if (x < b.x - tolerance || x > b.x + b.w + tolerance) continue;
-    if (y < b.y - tolerance || y > b.y + b.h + tolerance) continue;
-    if (!best || b.w * b.h <= best.box.w * best.box.h) best = o;
-  }
-  return best;
+    return x >= b.x - tolerance && x <= b.x + b.w + tolerance
+      && y >= b.y - tolerance && y <= b.y + b.h + tolerance;
+  });
+  if (!inside.length) return null;
+  const words = inside.filter((o) => o.kind === 'text');
+  if (words.length) return tightest(words);
+  const byArea = [...inside].sort((a, b) => area(a) - area(b));
+  // opIndex is the drawing order within one scan of one page (object-scan.ts),
+  // so the highest of the near-equal boxes is the object on top
+  const near = byArea.filter((o) => area(o) <= area(byArea[0]) * 1.2 + 1);
+  return near.reduce((top, o) => (o.opIndex >= top.opIndex ? o : top));
+}
+
+const area = (o: PageObject): number => o.box.w * o.box.h;
+
+/** The tightest of a set of boxes, for the words under one point. */
+function tightest(list: PageObject[]): PageObject {
+  return list.reduce((best, o) => (area(o) <= area(best) ? o : best));
 }
 
 function sameBox(a: Box, b: Box): boolean {
