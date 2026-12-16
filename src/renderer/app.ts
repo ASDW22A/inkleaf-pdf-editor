@@ -3448,6 +3448,9 @@ async function start() {
     xfaScripts: () => scriptsOf(xfaOf(doc)),
     debug: {
       boxLines: (a: TextAnnot) => boxLines(a),
+      /** The lines a text or replacement mark lays itself out in, as drawn. */
+      textLines: (a: { text: string; size: number; wrap?: number; font: string; bold?: boolean; italic?: boolean }) =>
+        (a.wrap ? boxLines(a as unknown as TextAnnot) : (a.text || '').split('\n')),
       /** Where a text box's middle and its two ends are on the screen. */
       textEnds: (a: TextAnnot) => {
         const page = doc!.pages.find((p) => doc!.annots(p.id).some((x) => x.id === a.id))!;

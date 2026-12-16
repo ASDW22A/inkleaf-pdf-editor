@@ -48,8 +48,9 @@ const height = () => win.evaluate(() => {
   const doc = window.__inkleaf.getDoc();
   const a = doc.annots(doc.pages[0].id).find((x) => x.type === 'replace');
   if (!a) return null;
-  const ends = window.__inkleaf.debug.textEnds(a);
-  return { lines: a.text.split('\n').length, text: a.text };
+  // the lines the mark lays itself out in, as drawn on the page
+  const lines = window.__inkleaf.debug.textLines(a);
+  return { lines: lines.length, text: a.text, laid: lines };
 });
 
 console.log('\nEditing a line of the page\'s own paragraph');
@@ -73,7 +74,7 @@ await win.waitForTimeout(600);
 await win.keyboard.press('Escape');
 await win.waitForTimeout(800);
 const short = await height();
-check('shortened, the paragraph takes fewer lines', short && before && short.text.split('\n').length <= before.text.split('\n').length, JSON.stringify({ before, short }));
+check('shortened, the paragraph takes fewer lines', short && before && short.lines < before.lines, JSON.stringify({ before: before.lines, short: short.lines }));
 
 // --- lengthen it again: it wraps, in the same block
 // the paragraph moved up when it got shorter, so aim at where it is now
@@ -87,7 +88,7 @@ await win.waitForTimeout(600);
 await win.keyboard.press('Escape');
 await win.waitForTimeout(800);
 const long = await height();
-check('lengthened, the words are all there', long && long.text.includes('behind glass'), JSON.stringify({ long }));
+check('lengthened, the words are all there and it lays out again', long && long.text.includes('behind glass') && long.lines >= 3, JSON.stringify({ lines: long?.lines }));
 const box = (await marks()).find((a) => a.type === 'replace');
 check('and the block keeps its left margin and width', box && Math.abs(box.wrap - (paragraph?.wrap ?? 0)) <= 1, JSON.stringify({ was: paragraph?.wrap, now: box?.wrap }));
 
@@ -106,13 +107,38 @@ const readBack = await win.evaluate(async () => {
   const text = await page.getTextContent();
   return text.items.map((i) => ({ str: i.str, x: Math.round(i.transform[4]), y: Math.round(i.transform[5]) })).filter((i) => i.str.trim());
 });
-const wanted = readBack.filter((i) => i.str.includes('behind glass') || i.str.includes('lobby'));
-check('the saved file carries the new words', wanted.length > 0, JSON.stringify(readBack.slice(0, 6)));
+const whole = readBack.map((i) => i.str).join(' ');
+check('the saved file carries the new words', whole.includes('behind glass'), JSON.stringify(readBack.slice(0, 6)));
+check('and the old words are gone from it, not hidden under a box', !whole.includes('return it to the shelf') && !whole.includes('where you did'), whole.slice(0, 200));
 const ys = [...new Set(readBack.map((i) => i.y))].sort((a, b) => b - a);
-// measured, not asserted yet: the file's own baselines for the paragraph. The
-// screen re-wraps (above), and how many lines the exporter's drawing lands on
-// is the open question this number answers.
-console.log(`  · the file draws the paragraph on ${ys.length} baselines: ${ys.join(', ')}`);
+check('the file draws it on the same number of lines the screen does', ys.length === long?.lines, JSON.stringify({ file: ys.length, screen: long?.lines, baselines: ys }));
+
+// --- the safety rule the other way: a column of separate entries
+await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), path.join(root, 'tests/fixtures/column.pdf'));
+await win.waitForTimeout(1800);
+await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+await win.waitForTimeout(300);
+// where the table's own first words are, from the page's text
+const cellPoint = await win.evaluate(async () => {
+  const { viewer, getDoc } = window.__inkleaf;
+  const view = viewer.views.get(getDoc().pages[0].id);
+  const text = await view.pdfPage.getTextContent();
+  const item = text.items.find((i) => i.str && i.str.trim().length > 2);
+  const x = item.transform[4] + 6, y = item.transform[5] + 2;
+  const [lx, ly] = viewer.toLocal(view, x, y);
+  const r = view.el.getBoundingClientRect();
+  return { x: r.left + lx, y: r.top + ly, words: item.str };
+});
+await win.mouse.dblclick(cellPoint.x, cellPoint.y);
+await win.waitForTimeout(1200);
+const told = await win.evaluate(() => document.body.innerText.includes('will not re-flow'));
+const cellMark = await win.evaluate(() => {
+  const doc = window.__inkleaf.getDoc();
+  const a = doc.annots(doc.pages[0].id).find((x) => x.type === 'replace' || x.type === 'text');
+  return a ? { type: a.type, text: a.text, wrap: a.wrap } : null;
+});
+check('a column of separate entries says the words will not re-flow', told, JSON.stringify(cellMark));
+check('and it still edits a line at a time', !!cellMark && !String(cellMark.text).includes('\n'), JSON.stringify(cellMark));
 
 check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll good.');
