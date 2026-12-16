@@ -10,6 +10,7 @@ import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
+import type { HiddenPicture } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
 import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
@@ -18,7 +19,7 @@ import type { ObjectFilter, ObjectSelection } from './object-tool';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
-  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean }
+  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean; hidden?: HiddenPicture }
   | { kind: 'handle'; view: PageView; original: Annot; index: number }
   | { kind: 'turn'; view: PageView; original: ImageAnnot; centre: Point; start: number }
   | { kind: 'ink'; view: PageView; id: string; points: Point[]; pressure: number[] | null; base: InkAnnot | null }
@@ -52,7 +53,17 @@ export interface Placement {
   then: Tool;
 }
 
-/** The box that holds all of these boxes. */
+/** The box that holds all of these boxes. *//**
+ * The page's own copy of a picture mark, as the page draws it now: what a drag
+ * of that mark leaves out of the page until it is dropped. A mark made from the
+ * file's picture (ImageAnnot.native) is drawn by the page itself, so there is
+ * nothing else on screen to hide it with.
+ */
+function nativeCover(a: Annot): HiddenPicture | undefined {
+  if (a.type !== 'image' || !a.native) return undefined;
+  return { box: { x: a.x, y: a.y, w: a.w, h: a.h } };
+}
+
 const boxUnion = (boxes: readonly Box[]): Box => {
   const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
   const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
@@ -62,6 +73,8 @@ const boxUnion = (boxes: readonly Box[]): Box => {
 const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
+/** How long a dropped picture waits for its display copy before the page draws it again. */
+const COVER_WAIT_MS = 4000;
 
 export interface Selection {
   pageId: string;
@@ -385,16 +398,6 @@ export class Editor extends EventTarget {
   // --- the page's own objects (Edit object, E1) -----------------------------------
 
   /** The picked object, when it is on this page (the viewer draws its box). */
-  /** The picture a drag is carrying that the page itself still draws, if any. */
-  liftedNow(): { srcId: string; annotId: string } | null {
-    const drag = this.drag;
-    if (!drag || drag.kind !== 'move') return null;
-    const a = drag.original;
-    if (a.type !== 'image' || !a.native) return null;
-    const page = this.doc?.pages.find((p) => p.id === drag.view.ref.id);
-    return page ? { srcId: page.src, annotId: a.id } : null;
-  }
-
   objectSelectionFor(pageId: string): ObjectSelection | null {
     return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
   }
@@ -480,6 +483,9 @@ export class Editor extends EventTarget {
         return;
       }
       const at = hit.box;
+      // the picture as the page draws it, so the page can be drawn again
+      // without it while the drag is live (Viewer.setHidden)
+      const hidden: HiddenPicture = { box: at, widthPx: hit.image?.widthPx, heightPx: hit.image?.heightPx };
       const annot: ImageAnnot = {
         // the mark's own picture is a cut-out of the page, kept under this name
         // while it is dragged (see cutOut); nothing else is stored for it
@@ -496,7 +502,7 @@ export class Editor extends EventTarget {
       this.pick = null;
       // a press that also started selecting the page's words keeps selecting them
       if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc || this.selectingText) return;
-      this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false };
+      this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false, hidden };
       try {
         this.viewer.container.setPointerCapture(pointerId);
       } catch {
@@ -565,6 +571,36 @@ export class Editor extends EventTarget {
       this.cutOuts.delete(assetId);
       doc?.images.delete(assetId);
     }
+  }
+
+  /**
+   * A dropped picture keeps its page drawn without it until the display copy
+   * with it in its new place arrives (projections.ts): the only copy on screen
+   * is then the one that was just dropped, and nothing shows in the old spot.
+   *
+   * Dropped back where the file has it, there is nothing to wait for. And if
+   * the display copy never comes (the core refusing the move, say), the page
+   * draws its own picture again rather than stay empty for good.
+   */
+  private settleHidden(drag: Extract<Drag, { kind: 'move' }>) {
+    const hidden = drag.hidden;
+    if (!hidden) return;
+    const pageId = drag.view.ref.id;
+    const a = this.doc?.annots(pageId).find((x) => x.id === drag.original.id);
+    const img = a && a.type === 'image' ? a : null;
+    const native = img?.native ?? null;
+    const back = !img || (!!native &&
+      Math.abs(img.x - native.x) < 0.5 && Math.abs(img.y - native.y) < 0.5 &&
+      Math.abs(img.w - native.w) < 0.5 && Math.abs(img.h - native.h) < 0.5);
+    if (back) {
+      this.viewer.setHidden(pageId, null);
+      return;
+    }
+    window.setTimeout(() => {
+      if (this.drag?.kind === 'move') return;
+      const still = this.viewer.views.get(pageId)?.hidden;
+      if (still && still.box.x === hidden.box.x && still.box.y === hidden.box.y) this.viewer.setHidden(pageId, null);
+    }, COVER_WAIT_MS);
   }
 
   private markWithAsset(assetId: string): { pageId: string; annot: Annot } | null {
@@ -970,7 +1006,7 @@ export class Editor extends EventTarget {
           this.select({ pageId, id: hit.id });
         } else if (hit) {
           this.select({ pageId, id: hit.id });
-          this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false };
+          this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
           capture();
         } else {
           this.select(null);
@@ -1398,9 +1434,10 @@ export class Editor extends EventTarget {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
         if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
-        // the page still draws this picture: ask for it without it, so what
-        // moves with the pointer is the only copy on screen
-        if (!drag.moved && drag.original.type === 'image' && drag.original.native) this.dispatchEvent(new CustomEvent('lift'));
+        // the page still draws this picture: draw the page again without it,
+        // so what moves with the pointer is the only copy on screen. The page
+        // is the one already open, so this costs a raster, not a parse.
+        if (!drag.moved && drag.hidden) this.viewer.setHidden(pageId, drag.hidden);
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
         break;
@@ -1515,6 +1552,7 @@ export class Editor extends EventTarget {
       case 'move':
         if (drag.moved) {
           doc.commit();
+          this.settleHidden(drag);
         } else if (drag.editOnClick) {
           const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
           if (a && (a.type === 'text' || a.type === 'replace')) {
@@ -1570,6 +1608,8 @@ export class Editor extends EventTarget {
   cancelDrag() {
     this.pick = null;
     turnGuide.active = false;
+    // the page drew itself without a picture for a drag that is now undone
+    if (this.drag?.kind === 'move' && this.drag.hidden) this.viewer.setHidden(this.drag.view.ref.id, null);
     if (this.drag?.kind === 'crop') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);

@@ -5795,6 +5795,21 @@ async function imageMoveTest() {
   await win.mouse.move(from.x, from.y);
   await win.mouse.down();
   await win.mouse.move(to.x, to.y, { steps: 8 });
+
+  // while the drag is live the page itself is drawn without the picture, so
+  // the copy under the pointer is the only one on screen and the old spot is
+  // empty from the first movement rather than after a document is read again
+  const covered = await win.waitForFunction(([cx, cy]) => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const view = viewer.views.get(getDoc().pages[0].id);
+    if (!view?.hidden) return false;
+    const [lx, ly] = viewer.toLocal(view, cx, cy);
+    const paper = view.sample(3, 3);
+    const there = view.sample(lx, ly);
+    return Math.abs(there[0] - paper[0]) < 8 && Math.abs(there[1] - paper[1]) < 8 && Math.abs(there[2] - paper[2]) < 8;
+  }, [centre.x, centre.y], { timeout: 5000 }).then(() => true, () => false);
+  check('the page is drawn without the picture while it is dragged', covered);
+
   await win.mouse.up();
   const moved = await win.evaluate(() => {
     const doc = window.__inkleaf.getDoc();
@@ -5810,6 +5825,11 @@ async function imageMoveTest() {
     return !!doc.projectionFor(doc.pages[0].src);
   }, null, { timeout: 20000 }).then(() => true, () => false);
   check('the page is drawn with the picture moved, before any save', redrawn);
+  check('and the page draws its own picture again once it is dropped', await win.waitForFunction(() => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const doc = getDoc();
+    return !!doc.projectionFor(doc.pages[0].src) && !viewer.views.get(doc.pages[0].id)?.hidden;
+  }, null, { timeout: 20000 }).then(() => true, () => false));
   check('and nothing is laid over the picture any more', await win.evaluate(() => {
     const doc = window.__inkleaf.getDoc();
     const a = doc.annots(doc.pages[0].id)[0];
