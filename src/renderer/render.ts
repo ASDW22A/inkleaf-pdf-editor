@@ -359,8 +359,10 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       break;
     case 'whiteout':
     case 'redact':
-      // the invisible box the Edit object tool adds for a deleted object
-      if (a.type === 'redact' && a.objectDelete) break;
+      // The box the Edit object tool puts over a deleted object. The save
+      // strips what is under it, so the page is left as it was around it, and
+      // drawing it here is what makes the object go away the moment it is
+      // deleted instead of only after the next save.
       ctx.save();
       if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
       ctx.fillStyle = a.color;
@@ -511,10 +513,13 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   const size = 8 * dpr;
   if (withHandles) {
     ctx.fillStyle = '#fff';
+    // a text box is widened by its two ends, so they are drawn as bars down the
+    // side of the box: a thing to grab, not a dot to find
+    const bar = a.type === 'text' ? size * 2.5 : size;
     for (const [hx, hy] of handlesFor(a)) {
       const [px, py] = apply(transform, hx, hy);
       ctx.beginPath();
-      ctx.rect(px - size / 2, py - size / 2, size, size);
+      ctx.rect(px - size / 2, py - bar / 2, size, bar);
       ctx.fill();
       ctx.stroke();
     }

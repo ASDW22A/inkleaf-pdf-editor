@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { startAutoScroll } from './auto-scroll';
+import type { AutoScroll } from './auto-scroll';
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
 import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
@@ -105,6 +107,8 @@ export class Editor extends EventTarget {
   canUseTool: (tool: Tool) => boolean = () => true;
 
   private drag: Drag | null = null;
+  /** The middle-click scroll, while one is running. */
+  private autoScroll: AutoScroll | null = null;
   /** A press with the Edit object tool that will lift a page picture on its first move. */
   private liftOnMove: { view: PageView; pointerId: number } | null = null;
   /**
@@ -701,9 +705,15 @@ export class Editor extends EventTarget {
     const sel = this.objectSelection;
     const doc = this.doc;
     if (!sel || !doc) return false;
-    const box = sel.box;
+    // a hair wider than the object: the box comes from the operator that drew
+    // it, and the edge pixels can fall a fraction outside it, which would leave
+    // a sliver of the deleted object behind
+    const pad = 1;
+    const box = { x: sel.box.x - pad, y: sel.box.y - pad, w: sel.box.w + pad * 2, h: sel.box.h + pad * 2 };
     doc.addAnnot(sel.pageId, {
-      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
+      // white: the save strips what is under the box, so the page is left as
+      // it was around it, and the screen shows the object gone at once
+      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
     });
     doc.commit();
     this.objectCache.delete(sel.pageId);
@@ -721,14 +731,17 @@ export class Editor extends EventTarget {
     const asset = doc?.assets.get(assetId);
     const view = sel && this.viewer.views.get(sel.pageId);
     if (!sel || !doc || !asset || !view) return false;
-    const box = sel.box;
+    const pad = 1;
+    const box = { x: sel.box.x - pad, y: sel.box.y - pad, w: sel.box.w + pad * 2, h: sel.box.h + pad * 2 };
     const annot: ImageAnnot = {
       id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h, angle: doc.displayRotation(view.ref), asset: asset.id,
     };
     doc.addAnnot(sel.pageId, annot);
     // the picture it replaces has to leave the file, or both would be drawn
     doc.addAnnot(sel.pageId, {
-      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
+      // white: the save strips what is under the box, so the page is left as
+      // it was around it, and the screen shows the object gone at once
+      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
     });
     doc.commit();
     this.objectCache.delete(sel.pageId);
@@ -1042,7 +1055,23 @@ export class Editor extends EventTarget {
     if (a.type === 'image' && this.tool !== 'object') return -1;
     const [px, py] = this.viewer.local(view, clientX, clientY);
     const handles = handlesFor(a);
+    // A text box is widened by its ends, and the whole side of the box grabs
+    // them: the ends of a short line sit a few pixels apart, so a dot in the
+    // middle of the line is a target you have to hunt for. The words wrap to
+    // the new width and their size never changes, so the text stays readable.
+    const bounds = a.type === 'text' ? annotBounds(a) : null;
+    let edge: { top: number; bottom: number; left: number; right: number } | null = null;
+    if (bounds) {
+      const [x0, y0] = this.viewer.toLocal(view, bounds.x, bounds.y);
+      const [x1, y1] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y + bounds.h);
+      edge = { top: Math.min(y0, y1) - 4, bottom: Math.max(y0, y1) + 4, left: Math.min(x0, x1), right: Math.max(x0, x1) };
+    }
     for (let i = 0; i < handles.length; i++) {
+      if (edge) {
+        const side = i === 0 ? edge.left : edge.right;
+        if (Math.abs(px - side) <= 7 && py >= edge.top && py <= edge.bottom) return i;
+        continue;
+      }
       const [hx, hy] = this.viewer.toLocal(view, ...handles[i]);
       if (Math.abs(hx - px) <= 7 && Math.abs(hy - py) <= 7) return i;
     }
@@ -1064,7 +1093,7 @@ export class Editor extends EventTarget {
 
   private onPointerDown(e: PointerEvent) {
     const doc = this.doc;
-    if (!doc || e.button === 1 || (e.button === 0 && this.spaceDown)) {
+    if (!doc || (e.button === 0 && this.spaceDown)) {
       if (doc) this.startPan(e);
       return;
     }
@@ -1699,7 +1728,16 @@ export class Editor extends EventTarget {
     }
   }
 
-  private onPointerUp(_e: PointerEvent) {
+  private onPointerUp(e: PointerEvent) {
+    // a middle click starts a scroll that runs by itself (see auto-scroll.ts):
+    // the button going up is the click, so nothing scrolls while it is held
+    if (e.button === 1) {
+      if (this.doc) {
+        this.autoScroll?.stop();
+        this.autoScroll = startAutoScroll(this.viewer.container, e.clientX, e.clientY);
+      }
+      return;
+    }
     const doc = this.doc;
     const drag = this.drag;
     this.pick = null;
@@ -1711,7 +1749,7 @@ export class Editor extends EventTarget {
     const pageId = drag.view.ref.id;
 
     if (drag.kind === 'crop') {
-      const [ux, uy] = this.viewer.toUser(drag.view, _e.clientX, _e.clientY);
+      const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
       const box = normBox(drag.start[0], drag.start[1], ux, uy);
       if (box.w * this.viewer.scale < 12 || box.h * this.viewer.scale < 12) {
         drag.el.remove();
