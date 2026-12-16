@@ -18,7 +18,7 @@ import { loadPdf } from './pdf';
 import { placementSignature, sourcePlacements } from './placement';
 
 /** Quiet time after the last change before a display copy is made. */
-const DELAY = 180;
+const DELAY = 40;
 
 export interface ProjectionHost {
   doc(): EditorDoc | null;
