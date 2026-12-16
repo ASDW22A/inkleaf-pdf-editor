@@ -20,7 +20,8 @@ import { ChangeDetail, EditorDoc } from './document';
 import { Editor } from './editor';
 import { gestureLogRunning, installGestureLog, startGestureLog } from './gesture-log';
 import { copySelectedText, onWholePageText, onWordsWanted, pageTextSelection, selectAllText } from './text-select';
-import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, StyleShortcut } from './shortcuts';
+import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, showKey, StyleShortcut, toolKey } from './shortcuts';
+import { SHAPES, SHAPE_TOOLS, paintShapeButton, rememberShape } from './shape-menu';
 import type { ExportOptions, ExportResult } from './exporter';
 import { boxLines, loadFontMetrics } from './fonts';
 import { FormLayer, SignFieldRequest } from './forms';
@@ -2570,7 +2571,9 @@ const openMenus: HTMLElement[] = [];
 function closeMenu(level = 0) {
   while (openMenus.length > level) openMenus.pop()!.remove();
   if (level === 0) {
-    document.querySelectorAll('[data-menu][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    // the buttons a menu hangs off: the menus themselves, and the rail's Shapes
+    // gallery, which is one button with seven tools behind it
+    document.querySelectorAll('[data-menu][aria-expanded="true"], [data-shapes][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   }
 }
 
@@ -2775,12 +2778,11 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
 
 // --- toolbar wiring -------------------------------------------------------------------------
 
-const SHAPE_TOOLS = new Set<Tool>(['rect', 'ellipse', 'line', 'arrow']);
-
+/** The rail's Shapes button keeps the last shape you drew with on it (shape-menu.ts). */
 function updateToolButtons() {
   const tool = editor.tool;
-  const shapes = $('[data-shapes]');
-  if (SHAPE_TOOLS.has(tool)) shapes.dataset.tool = tool; // remembers the last shape
+  if (SHAPE_TOOLS.has(tool)) rememberShape(tool);
+  paintShapeButton($('[data-shapes]'));
   document.querySelectorAll<HTMLElement>('#rail [data-tool], #qat [data-tool]').forEach((b) => {
     const pressed = b.hasAttribute('data-shapes') ? SHAPE_TOOLS.has(tool) : b.dataset.tool === tool;
     b.setAttribute('aria-pressed', String(pressed));
@@ -2799,9 +2801,29 @@ editor.addEventListener('toolchange', updateToolButtons);
 // the ribbon's object-filter chips follow the filter the inspector shows
 editor.addEventListener('objectfilter', updateRibbon);
 
+/** The gallery behind the rail's Shapes button: every shape, with its own letter. */
+function shapeMenuItems(button: HTMLElement): MenuItems {
+  const now = editor.tool;
+  const showing = SHAPE_TOOLS.has(now) ? now : button.dataset.tool;
+  return SHAPES.map((shape) => {
+    const key = toolKey(shape.tool);
+    return {
+      label: t(shape.label),
+      icon: shape.icon,
+      hint: key ? showKey(key) : undefined,
+      checked: shape.tool === showing,
+      action: () => chooseTool(shape.tool),
+    };
+  });
+}
+
 $('#rail').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');
-  if (button) chooseTool(button.dataset.tool as Tool);
+  if (!button) return;
+  // one button, a gallery behind it (the ribbon and the letters still pick one
+  // shape directly, and the button keeps showing the last one you used)
+  if (button.hasAttribute('data-shapes')) return showMenu(button, shapeMenuItems(button));
+  chooseTool(button.dataset.tool as Tool);
 });
 
 document.addEventListener('click', (e) => {

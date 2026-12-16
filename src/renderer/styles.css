@@ -3091,3 +3091,29 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    off the screen with it. The column is capped at the window instead, and each
    of those rows deals with its own overflow (the ribbon scrolls). */
 #app { grid-template-columns: minmax(0, 1fr); }
+
+/* Shapes gallery (fork) -------------------------------------------------------
+   The rail has one button for seven shapes, so it says there is more behind
+   it: a small triangle in its corner, as Word and Foxit draw on a split
+   button. It points down in the narrow rail and right in the wide one. */
+.rail-tool[data-shapes]::after {
+  content: '';
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0.6;
+  pointer-events: none;
+}
+.rail-wide .rail-tool[data-shapes]::after {
+  right: 9px;
+  bottom: auto;
+  top: 50%;
+  margin-top: -2px;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentColor;
+}
