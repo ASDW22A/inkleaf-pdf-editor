@@ -481,6 +481,10 @@ async function readBytes(file: string): Promise<Uint8Array> {
 
 async function readPdf(filePath: string): Promise<OpenedFile> {
   const resolved = path.resolve(filePath);
+  // A window can name any path with one of these extensions (a drop, the
+  // command line, a recent file). The extension is the gate; this line is
+  // what makes a surprising open visible in a report afterwards.
+  if (!recentList().some((r) => r.path === resolved)) logDebug(`opening ${resolved} (not in Recents)`);
   const ext = path.extname(resolved).toLowerCase().slice(1);
   if (ext !== 'pdf' && !CONVERTIBLE.includes(ext)) {
     throw new Error(t('InkLeaf PDF opens PDFs, and documents, spreadsheets, slides, text and pictures it can turn into PDFs.'));

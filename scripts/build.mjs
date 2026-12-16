@@ -210,10 +210,15 @@ function copyStatic() {
 
   // OCR runs fully offline: the engine, its worker and the language models
   // all ship with the app. Only the LSTM builds are needed (that's the
-  // recognition mode we use), with and without SIMD for older CPUs.
+  // recognition mode we use).
+  //
+  // Two of the three engine builds, not three: the plain one exists for
+  // browsers without WebAssembly SIMD, and every Electron Chromium has had it
+  // since version 91. It was 3.7 MB of the app for a machine that cannot run
+  // this app at all.
   const ocr = path.join(renderer, 'vendor', 'tesseract');
   copy(nm('tesseract.js', 'dist', 'worker.min.js'), path.join(ocr, 'worker.min.js'));
-  for (const core of ['tesseract-core-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js', 'tesseract-core-relaxedsimd-lstm.wasm.js']) {
+  for (const core of ['tesseract-core-simd-lstm.wasm.js', 'tesseract-core-relaxedsimd-lstm.wasm.js']) {
     copy(nm('tesseract.js-core', core), path.join(ocr, 'core', core));
   }
   for (const lang of OCR_LANGUAGES) {

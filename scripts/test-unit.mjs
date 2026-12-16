@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Runs the unit tests: the small ones that need no display, no window and no
+// network of their own. Each is an ordinary script that prints what it checked
+// and exits non-zero when something is wrong, so a new one only has to be
+// added to the list below.
+//
+//   npm run test:unit
+
+import { spawnSync } from 'node:child_process';
+
+/** The scripts, in the order they run. */
+const suites = [
+  ['test:formcalc', 'XFA form calculations'],
+  ['test:debuglog', 'the debug log and a settings write that fails'],
+  ['test:updateflow', 'the update path with fake events'],
+  ['test:urlguard', 'what printing a web page refuses to reach'],
+];
+
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+let failed = 0;
+
+for (const [script, what] of suites) {
+  const started = Date.now();
+  const run = spawnSync(npm, ['run', '--silent', script], { stdio: 'inherit', shell: process.platform === 'win32' });
+  const ms = Date.now() - started;
+  if (run.status === 0) {
+    console.log(`✓ ${what} (${ms} ms)`);
+  } else {
+    failed++;
+    console.log(`✗ ${what} failed (${ms} ms)`);
+  }
+}
+
+console.log(failed ? `\n${failed} of ${suites.length} failed` : `\nAll ${suites.length} unit suites passed.`);
+process.exit(failed ? 1 : 0);

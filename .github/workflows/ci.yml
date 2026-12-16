@@ -44,9 +44,11 @@ jobs:
       - run: npm run typecheck
       # the two failures that used to be silent: a settings write that cannot
       # happen, and a switch the profile will not keep
-      - run: npm run test:debuglog
       # the update path with fake events: offer, click, progress, ready, install
       - run: npm run test:updateflow
+      # the small tests that need no display: form calculations, the debug log,
+      # and what printing a web page refuses to reach
+      - run: npm run test:unit
 
       - name: Cache the Rust build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -27,6 +27,8 @@
     "test:formcalc": "node tests/formcalc.mjs",
     "test:debuglog": "node --experimental-strip-types tests/debug-log.mjs",
     "test:updateflow": "esbuild tests/update-flow.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/update-flow.mjs && node node_modules/.test-build/update-flow.mjs",
+    "test:urlguard": "esbuild tests/url-guard.mjs --bundle --platform=node --format=esm --alias:electron=./tests/fake-electron.mjs --log-level=error --outfile=node_modules/.test-build/url-guard.mjs && node node_modules/.test-build/url-guard.mjs",
+    "test:unit": "node scripts/test-unit.mjs",
     "dist": "node scripts/build.mjs && electron-builder --publish never",
     "dist:win": "node scripts/build.mjs && electron-builder --win --publish never",
     "dist:win:test": "node scripts/build.mjs && electron-builder --win nsis --publish never -c.compression=store",

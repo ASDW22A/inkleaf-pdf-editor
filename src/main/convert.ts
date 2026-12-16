@@ -10,6 +10,7 @@
 //   can't run scripts or reach the network.
 
 import { t } from '../shared/i18n';
+import { lookup } from 'node:dns/promises';
 import { app, BrowserWindow, session } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -162,6 +163,23 @@ export function isLocalOrPrivate(hostname: string): boolean {
 }
 
 /**
+ * Whether the name resolves to somewhere on this computer or its own network.
+ * A public name can point at 127.0.0.1 or at the router, so the address the
+ * browser would actually connect to has to be looked at, not just the name.
+ */
+export async function resolvesLocal(hostname: string): Promise<boolean> {
+  const host = hostname.replace(/^\[|\]$/g, '');
+  if (isLocalOrPrivate(host)) return true;
+  try {
+    const addresses = await lookup(host, { all: true, verbatim: true });
+    return addresses.some((a) => isLocalOrPrivate(a.address));
+  } catch {
+    // a name that does not resolve reaches nothing: the load itself will say so
+    return false;
+  }
+}
+
+/**
  * Prints a web page from the internet to a PDF. It loads in its own private
  * session (no cookies or logins from anywhere else), with scripts on so
  * modern pages render, but it can't open windows or navigate away from
@@ -175,7 +193,7 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     throw new Error(t('That doesn’t look like a web address.'));
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(t('Only web addresses (http or https) can be printed.'));
-  if (isLocalOrPrivate(url.hostname)) throw new Error(t('That address is on this computer or your own network. Printing a web page is for pages on the internet.'));
+  if (await resolvesLocal(url.hostname)) throw new Error(t('That address is on this computer or your own network. Printing a web page is for pages on the internet.'));
 
   const ses = session.fromPartition(`inkleaf-web-${Date.now()}`);
   ses.setPermissionRequestHandler((_wc, _permission, done) => done(false));
@@ -186,9 +204,32 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     webPreferences: { javascript: true, sandbox: true, session: ses, spellcheck: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (event, next) => {
-    if (!/^https?:/i.test(next)) event.preventDefault();
-  });
+  // Every hop is checked the same way as the address he typed: a page that
+  // redirects to 127.0.0.1 or to a name that resolves there is refused, and
+  // the hop is only followed once its address is known to be on the internet.
+  const verified = new Set([url.hostname]);
+  const onHop = (event: Electron.Event, next: string) => {
+    let target: URL;
+    try {
+      target = new URL(next);
+    } catch {
+      event.preventDefault();
+      return;
+    }
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+      event.preventDefault();
+      return;
+    }
+    if (verified.has(target.hostname)) return;
+    event.preventDefault();
+    void resolvesLocal(target.hostname).then((local) => {
+      if (local || win.isDestroyed()) return;
+      verified.add(target.hostname);
+      void win.loadURL(next).catch(() => undefined);
+    });
+  };
+  win.webContents.on('will-navigate', onHop);
+  win.webContents.on('will-redirect', onHop);
   try {
     await Promise.race([
       win.loadURL(url.href),
