@@ -4,7 +4,7 @@
 
 ## Repo facts
 
-- **This repo:** `ASDW22A/inkleaf4` — **private copy of `ASDW22A/inkleaf2`**, taken on 2026-12-14 from `inkleaf2@c9957d9` with its git history. `inkleaf2` is itself a private, standalone copy of the Inkleaf v3.4.1 codebase (Electron + TypeScript PDF editor, GPL-3.0, Node 22). App code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`, Rust core in `core/`.
+- **This repo:** `ASDW22A/inkleaf-pdf-editor` — **private copy of `ASDW22A/inkleaf2`**, taken on 2026-12-14 from `inkleaf2@c9957d9` with its git history. `inkleaf2` is itself a private, standalone copy of the Inkleaf v3.4.1 codebase (Electron + TypeScript PDF editor, GPL-3.0, Node 22). App code in `src/renderer/`, main process in `src/main/`, shared types in `src/shared/`, Rust core in `core/`.
 - **Not a fork:** no fork network, no "Sync fork" button. Upstream sync is manual git (see last section).
 - **Product goal: Windows only.** No Android, macOS, Linux, or Flatpak builds — ever, unless the maintainer reverses this in writing.
 - **Execution goal: GitHub Actions does the heavy work.** The agent never runs installs/builds/tests on the maintainer's PC (see PC-LIGHT MODE below).
