@@ -11,6 +11,8 @@ import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAn
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
+import { core } from './core';
+import { loadPdf } from './pdf';
 import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
 import { objectAt, stepObject } from './object-tool';
@@ -386,13 +388,13 @@ export class Editor extends EventTarget {
 
   /** The picked object, when it is on this page (the viewer draws its box). */
   /** The picture a drag is carrying that the page itself still draws, if any. */
-  liftedNow(): { srcId: string; annotId: string } | null {
+  liftedNow(): { srcId: string; pageId: string; annotId: string } | null {
     const drag = this.drag;
     if (!drag || drag.kind !== 'move') return null;
     const a = drag.original;
     if (a.type !== 'image' || !a.native) return null;
     const page = this.doc?.pages.find((p) => p.id === drag.view.ref.id);
-    return page ? { srcId: page.src, annotId: a.id } : null;
+    return page ? { srcId: page.src, pageId: page.id, annotId: a.id } : null;
   }
 
   objectSelectionFor(pageId: string): ObjectSelection | null {
@@ -420,6 +422,48 @@ export class Editor extends EventTarget {
    * object keeps the same answer, and a new one (a display copy, say) does not.
    */
   private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
+
+  /** Pages redrawn without a picture, ready to show the moment a drag starts. */
+  private backdrops = new Map<string, HTMLCanvasElement>();
+
+  /**
+   * Draws the page without one picture into a canvas, so a drag of that picture
+   * can show the page with the picture already gone instead of showing it in its
+   * old place until the drop. Nothing is written: the drop commits the move.
+   */
+  private async prepareBackdrop(view: PageView, box: { x: number; y: number; w: number; h: number }) {
+    const doc = this.doc;
+    if (!doc || !view.viewport || doc.xfaSaveBase !== null) return;
+    const page = doc.pages.find((p) => p.id === view.ref.id);
+    if (!page) return;
+    const source = doc.sources.get(page.src);
+    if (!source) return;
+    const key = `${page.id}|${box.x.toFixed(2)},${box.y.toFixed(2)},${box.w.toFixed(2)},${box.h.toFixed(2)}|${this.viewer.scale.toFixed(3)}`;
+    const ready = this.backdrops.get(key);
+    if (ready) {
+      if (this.drag) view.setBackdrop(ready);
+      return;
+    }
+    const off = 20000;
+    const jobs = [{ page: page.index, rects: [], placements: [{ box: [box.x, box.y, box.x + box.w, box.y + box.h] as [number, number, number, number], matrix: [box.w, 0, 0, box.h, box.x, box.y + off] }] }];
+    try {
+      const { pdf: bytes } = await core.redact(source.bytes, jobs);
+      const parsed = await loadPdf(bytes);
+      const drawn = await parsed.getPage(page.index + 1);
+      const canvas = await this.viewer.renderBackdrop(view, drawn);
+      parsed.loadingTask.destroy();
+      if (!canvas || this.doc !== doc) return;
+      this.backdrops.set(key, canvas);
+      while (this.backdrops.size > 4) {
+        const oldest = this.backdrops.keys().next().value as string | undefined;
+        if (oldest === undefined) break;
+        this.backdrops.delete(oldest);
+      }
+      if (this.drag?.kind === 'move') view.setBackdrop(canvas);
+    } catch {
+      // the page stays as it is, with the copy following the pointer
+    }
+  }
 
   private scanImages(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
@@ -489,6 +533,8 @@ export class Editor extends EventTarget {
       doc.addAnnot(view.ref.id, annot);
       doc.commit();
       this.select({ pageId: view.ref.id, id: annot.id });
+      // get the page without this picture ready now, so a drag of it is live
+      void this.prepareBackdrop(view, at);
       // The press that picked it up is still down. Until now that press only
       // selected the picture and the drag that followed did nothing, which
       // reads as the app ignoring the first drag: carry on into the move.
