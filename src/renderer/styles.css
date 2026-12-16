@@ -717,6 +717,12 @@ button:disabled { cursor: default; }
 .viewport[data-tool="field"] .page {
   cursor: url("assets/pen-cursor.svg") 2 22, crosshair;
 }
+/* While a drag is under way the pointer is captured by the viewport itself, so
+   the page's cursor stops applying and the pointer would change shape in the
+   middle of the gesture. The pen goes on the viewport too, for the same tools. */
+.viewport:is([data-tool="select"], [data-tool="pen"], [data-tool="highlight"], [data-tool="rect"], [data-tool="ellipse"], [data-tool="line"], [data-tool="arrow"], [data-tool="whiteout"], [data-tool="redact"], [data-tool="cloud"], [data-tool="poly"], [data-tool="shade"], [data-tool="callout"], [data-tool="note"]) {
+  cursor: url("assets/pen-cursor.svg") 2 22, crosshair;
+}
 .viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
 .viewport.panning, .viewport.panning .page { cursor: grabbing; }
 .viewport[data-tool="text"] .page { cursor: text; }
