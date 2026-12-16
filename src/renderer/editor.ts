@@ -384,6 +384,16 @@ export class Editor extends EventTarget {
   // --- the page's own objects (Edit object, E1) -----------------------------------
 
   /** The picked object, when it is on this page (the viewer draws its box). */
+  /** The picture a drag is carrying that the page itself still draws, if any. */
+  liftedNow(): { srcId: string; annotId: string } | null {
+    const drag = this.drag;
+    if (!drag || drag.kind !== 'move') return null;
+    const a = drag.original;
+    if (a.type !== 'image' || !a.native) return null;
+    const page = this.doc?.pages.find((p) => p.id === drag.view.ref.id);
+    return page ? { srcId: page.src, annotId: a.id } : null;
+  }
+
   objectSelectionFor(pageId: string): ObjectSelection | null {
     return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
   }
@@ -1368,6 +1378,9 @@ export class Editor extends EventTarget {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
         if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
+        // the page still draws this picture: ask for it without it, so what
+        // moves with the pointer is the only copy on screen
+        if (!drag.moved && drag.original.type === 'image' && drag.original.native) this.dispatchEvent(new CustomEvent('lift'));
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
         break;

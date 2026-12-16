@@ -194,12 +194,15 @@ const autosave = new AutoSave({
 const projections = new Projections({
   doc: () => doc,
   busy: () => editor.gesturing || isModalOpen(),
+  lifted: () => editor.liftedNow(),
   changed: (srcId) => {
     editor.forgetPictures(srcId);
     viewer.invalidateSource(srcId);
     thumbs.schedule();
   },
 });
+
+editor.addEventListener('lift', () => void projections.lift());
 
 const SAVE_LABELS: Record<SaveState, [string, string]> = {
   saved: ['check', msg('Saved')],

@@ -15,10 +15,13 @@
 import { core } from './core';
 import type { EditorDoc } from './document';
 import { loadPdf } from './pdf';
-import { placementSignature, sourcePlacements } from './placement';
+import { imagePlacement, placementSignature, placementsOn, sourcePlacements } from './placement';
 
 /** Quiet time after the last change before a display copy is made. */
 const DELAY = 40;
+
+/** Far enough off the page that a picture drawn there is not on it at all. */
+const OFF_PAGE = 20000;
 
 export interface ProjectionHost {
   doc(): EditorDoc | null;
@@ -26,6 +29,8 @@ export interface ProjectionHost {
   busy(): boolean;
   /** A source's display copy was installed or dropped, so its pages have to be drawn again. */
   changed(srcId: string): void;
+  /** The picture a drag is carrying right now, while the page itself still draws it. */
+  lifted?(): { srcId: string; annotId: string } | null;
 }
 
 export class Projections {
@@ -35,10 +40,59 @@ export class Projections {
 
   constructor(private host: ProjectionHost) {}
 
-  /** Called after every change to the document in front: brings its copies up to date. */
-  schedule() {
+  /**
+   * Called after every change to the document in front: brings its copies up to
+   * date. `now` skips the quiet time, for the change that lifts a picture off
+   * the page when it is picked up: the drag that follows is already moving, and
+   * every millisecond here is a millisecond the page still shows the old one.
+   */
+  schedule(now = false) {
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => void this.run(), DELAY);
+    this.timer = window.setTimeout(() => void this.run(), now ? 0 : DELAY);
+  }
+
+  /**
+   * The page still draws the picture the pointer just picked up. Asking for a
+   * copy that draws it far off the page takes it out of its old place at once,
+   * so the drag shows the real picture moving with the pointer instead of a
+   * copy over a picture that stayed behind. Nothing is written: the drop puts
+   * the real placement back through the ordinary display copy.
+   */
+  async lift() {
+    const doc = this.host.doc();
+    const what = this.host.lifted?.();
+    if (!doc || !what) return;
+    const source = doc.sources.get(what.srcId);
+    if (!source) return;
+    const jobs: { page: number; rects: { x0: number; y0: number; x1: number; y1: number }[]; placements: { box: [number, number, number, number]; matrix: number[] }[] }[] = [];
+    for (const page of doc.pages) {
+      if (page.src !== what.srcId) continue;
+      const annots = doc.annots(page.id);
+      const placements = placementsOn(annots).slice();
+      const picked = annots.find((a) => a.id === what.annotId);
+      if (picked && picked.type === 'image' && picked.native) {
+        const at = picked.native;
+        const matrix = imagePlacement({ ...picked, x: at.x, y: at.y, w: at.w, h: at.h });
+        matrix[5] += OFF_PAGE;
+        placements.push({ box: [at.x, at.y, at.x + at.w, at.y + at.h], matrix });
+      }
+      if (placements.length) jobs.push({ page: page.index, rects: [], placements });
+    }
+    if (!jobs.length) return;
+    let bytes: Uint8Array;
+    try {
+      ({ pdf: bytes } = await core.redact(source.bytes, jobs));
+    } catch {
+      // the page stays as it is, with the copy following the pointer
+      return;
+    }
+    const pdf = await loadPdf(bytes);
+    if (this.host.doc() !== doc) {
+      pdf.loadingTask.destroy();
+      return;
+    }
+    if (doc.setProjection(what.srcId, 'lift:' + what.annotId, pdf)) this.host.changed(what.srcId);
+    else pdf.loadingTask.destroy();
   }
 
   /** The document in front is gone: drop what was queued for it. */
