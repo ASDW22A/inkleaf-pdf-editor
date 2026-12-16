@@ -128,34 +128,33 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
   let ctm = identity();
   let path: Pt[] = [];
   let clipBox: Box | null = null;
-  /** Index of the last constructPath, until the op after it says what it was for. */
+  /** Index of the last constructPath that may still turn out to be a clip. */
   let pendingAt = -1;
+  /** The box of that path, worked out when it was read. */
+  let pendingBox: Box | null = null;
+  /** True while the fill colour is a shading pattern (a gradient panel). */
+  let fillShading = false;
 
-  const flushShape = (opIndex: number) => {
-    if (path.length >= 2) {
-      const box = boxFromPoints(path, ctm);
-      if (box.w > 0 && box.h > 0) objects.push({ kind: 'shape', box, opIndex });
-    }
-    path = [];
+  /** Records a painted path: a shading when it is filled with a pattern, else a shape. */
+  const pushPath = (box: Box | null, opIndex: number) => {
+    if (!box || box.w <= 0 || box.h <= 0) return;
+    if (fillShading) objects.push({ kind: 'shading', box, opIndex, shading: { approx: false } });
+    else objects.push({ kind: 'shape', box, opIndex });
   };
 
   for (let i = 0; i < fnArray.length; i++) {
     const fn = fnArray[i];
     const args = argsArray[i] as unknown[];
 
-    // pdf.js bundles a whole path into one constructPath op, and the operator
-    // that follows says what the path was for: a clip, a shading's clip box,
-    // or a painted shape when no separate fill op follows.
+    // A path that painted nothing is only there to clip what comes next (the
+    // clip op follows its constructPath), and a shading fill uses that clip as
+    // its own box. Painted paths are recorded where they are read.
     if (pendingAt >= 0) {
-      const at = pendingAt;
+      const box = pendingBox;
       pendingAt = -1;
-      if (fn === OPS.clip || fn === OPS.shadingFill) {
-        if (path.length >= 2) clipBox = boxFromPoints(path, ctm);
-        path = [];
-      } else if (fn === OPS.endPath) {
-        path = [];
-      } else if (fn !== OPS.fill && fn !== OPS.stroke && fn !== OPS.fillStroke && fn !== OPS.eoFill && fn !== OPS.eoFillStroke) {
-        flushShape(at);
+      pendingBox = null;
+      if (fn === OPS.clip || fn === OPS.eoClip || fn === OPS.shadingFill) {
+        if (box) clipBox = box;
       }
     }
 
@@ -193,21 +192,26 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
       case OPS.closePath:
         break;
       case OPS.constructPath: {
-        // pdf.js bundles a whole path into one op. Its operands are
-        // [opCount, [commandList], minMax]; minMax is [x0, y0, x1, y1] in the
-        // space of the path, so it is the box we want. Without it, take every
-        // pair of numbers in the command list as a point.
+        // pdf.js bundles a whole path into one op: [paint, [commands], minMax].
+        // The paint operand says what the path was for — a fill, a stroke, or
+        // nothing at all when a clip follows (endPath) — and minMax is the
+        // path's own box, [x0, y0, x1, y1], so that is the box we want.
+        const paint = args[0] as number;
         const minMax = args[2] as ArrayLike<number> | undefined;
+        let box: Box | null = null;
         if (minMax && typeof minMax.length === 'number' && minMax.length === 4 && typeof minMax[0] === 'number') {
-          path = [{ x: minMax[0], y: minMax[1] }, { x: minMax[2], y: minMax[3] }];
-        } else {
-          const list = args[1] as ArrayLike<ArrayLike<number>> | undefined;
-          const flat = list && typeof list.length === 'number' ? Array.from(list[0] ?? []) : [];
-          const nums = flat.filter((n) => typeof n === 'number');
-          path = [];
-          for (let k = 0; k + 1 < nums.length; k += 2) path.push({ x: nums[k], y: nums[k + 1] });
+          box = boxFromPoints([{ x: minMax[0], y: minMax[1] }, { x: minMax[2], y: minMax[3] }], ctm);
+        } else if (path.length >= 2) {
+          // an older pdf.js leaves the path in the ops before this one
+          box = boxFromPoints(path, ctm);
         }
-        pendingAt = i;
+        path = [];
+        if (paint === OPS.fill || paint === OPS.eoFill || paint === OPS.stroke || paint === OPS.fillStroke || paint === OPS.eoFillStroke) {
+          pushPath(box, i);
+        } else {
+          pendingAt = i;
+          pendingBox = box;
+        }
         break;
       }
       case OPS.rectangle: {
@@ -220,7 +224,9 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
       case OPS.fillStroke:
       case OPS.eoFill:
       case OPS.eoFillStroke:
-        flushShape(i);
+        // only an older pdf.js paints a path with a separate op
+        pushPath(path.length >= 2 ? boxFromPoints(path, ctm) : null, i);
+        path = [];
         break;
       case OPS.endPath:
         path = [];
@@ -229,7 +235,7 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
       case OPS.eoClip:
         // Clipping intersects the current clip with this path but does not
         // consume it (endPath follows); remember it for a following shFill.
-        if (path.length >= 2) clipBox = boxFromPoints(path, ctm);
+        // The path itself was read with the constructPath above.
         break;
       case OPS.shadingFill: {
         const hadClip = clipBox !== null;
@@ -241,6 +247,19 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         }
         break;
       }
+      case OPS.setFillColorSpace:
+        // a pattern colour space says the next colour is a pattern, not a plain colour
+        fillShading = false;
+        break;
+      case OPS.setFillColorN:
+        // ['Shading', patternId, matrix] for a gradient, ['Pattern', …] otherwise
+        fillShading = args[0] === 'Shading';
+        break;
+      case OPS.setFillRGBColor:
+      case OPS.setFillGray:
+      case OPS.setFillCMYKColor:
+        fillShading = false;
+        break;
       case OPS.paintImageXObject: {
         // args are [image] (transform already applied via OPS.transform) or
         // [image, transform] depending on the pdf.js version's evaluator.
