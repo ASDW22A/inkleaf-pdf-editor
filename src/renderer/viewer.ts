@@ -812,9 +812,12 @@ export class Viewer extends EventTarget {
           continue;
         }
 
-        // pass 2: sharp renders, but not mid-scroll
+        // pass 2: sharp renders, but not mid-scroll. A page a press is waiting
+        // on is drawn now: the settle is there to keep a fast scroll cheap, and
+        // a press is not a scroll.
+        const waiting = pages.some((v) => v.hidden);
         const sinceScroll = performance.now() - this.lastScroll;
-        if (sinceScroll < SETTLE_MS) {
+        if (!waiting && sinceScroll < SETTLE_MS) {
           this.scheduleRender(SETTLE_MS - sinceScroll + 5);
           return;
         }

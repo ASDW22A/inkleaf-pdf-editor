@@ -1,0 +1,22 @@
+{
+  "start → app ready": 1023,
+  "open → tab appears": 312,
+  "open → first page sharp": 717,
+  "jump to page (avg of 5)": 784,
+  "smooth scroll 60 steps → sharp": 6929,
+  "  long tasks while scrolling": 25,
+  "  worst long task (scroll)": 68,
+  "zoom change → sharp (avg of 5)": 593,
+  "pen stroke, 300 moves": 5053,
+  "  long tasks while drawing": 0,
+  "drag a mark, 120 moves": 2104,
+  "  long tasks while dragging": 0,
+  "undo ×20": 113,
+  "typing 180 characters": 673,
+  "  long tasks while typing": 0,
+  "save (600 marks, 300 pages)": 825,
+  "save with a redaction": 812,
+  "save after reordering": 1214,
+  "extract 10 pages": 154,
+  "split into 30 files of 10": 1012
+}

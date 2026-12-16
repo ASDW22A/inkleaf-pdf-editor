@@ -424,6 +424,24 @@ export class Editor extends EventTarget {
    */
   private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
 
+  /**
+   * Reads a page's pictures before the pointer presses on one. A press cannot
+   * start a drag until it knows what it pressed, and on a page carrying a photo
+   * that read costs more than the redraw it enables.
+   *
+   * Called as the pointer moves over a page rather than as the page is drawn: a
+   * hand reaches the picture over a few frames, which is enough, and pages
+   * scrolled past without the pointer on them cost nothing. Reading every page
+   * as it was drawn made scrolling a 300-page document about 9% slower.
+   */
+  warmImageScan(view: PageView) {
+    if (!this.doc || this.tool !== 'select' || !view.pdfPage || !view.renderedKey) return;
+    if (this.imageCache.get(view.ref.id)?.page === view.pdfPage) return;
+    this.scanImages(view).catch(() => {
+      // a page whose pictures cannot be read is one nothing can be picked on
+    });
+  }
+
   private scanImages(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
     const cached = this.imageCache.get(pageId);
@@ -1696,6 +1714,8 @@ export class Editor extends EventTarget {
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
 
     if (this.tool === 'select') {
+      // the picture a press is heading for is read on the way, not on the press
+      this.warmImageScan(view);
       const onTurn = !!this.turnHandleAt(view, e.clientX, e.clientY);
       const onHandle = !onTurn && this.handleAt(view, e.clientX, e.clientY) >= 0;
       const onAnnot = !onTurn && !onHandle && !!this.topmostAt(view, ux, uy);
