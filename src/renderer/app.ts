@@ -88,6 +88,9 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   hidden: () => editor.hidden(),
   coverOnly: () => editor.coverOnly(),
   selected: () => editor.selectedId(),
+  // moving and resizing a picture belong to the Edit object tool, so Select
+  // shows the box without the handles that would promise a resize
+  handlesShown: () => editor.tool === 'object',
   objectSelection: () => editor.objectSelection,
   afterRender: (view) => {
     forms.layout(view);

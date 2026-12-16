@@ -327,6 +327,8 @@ export interface ViewerHooks {
   hidden(): Set<string>;
   coverOnly(): Set<string>;
   selected(): string | null;
+  /** Whether the selected mark's resize handles are drawn: they belong to the tool that resizes. */
+  handlesShown(): boolean;
   /** The native PDF object the Edit object tool picked, if it is on this page. */
   objectSelection(): ObjectSelection | null;
   /** Lets forms.ts lay out its fields after a page renders. */
@@ -928,7 +930,7 @@ export class Viewer extends EventTarget {
       skip: this.hooks.hidden(),
       coverOnly: this.hooks.coverOnly(),
     });
-    if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio);
+    if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio, this.hooks.handlesShown());
     if (onThisPage) drawObjectSelection(marks, transform, onThisPage.box, view.pixelRatio, onThisPage.unavailable);
   }
 
@@ -996,7 +998,7 @@ export class Viewer extends EventTarget {
     ctx.setTransform(...transform);
     drawAnnot(ctx, annot, doc.images);
     ctx.restore();
-    if (this.hooks.selected() === annot.id) drawSelection(ctx, transform, annot, view.pixelRatio);
+    if (this.hooks.selected() === annot.id) drawSelection(ctx, transform, annot, view.pixelRatio, this.hooks.handlesShown());
     view.liveDirty = this.deviceBox(view, annot);
   }
 

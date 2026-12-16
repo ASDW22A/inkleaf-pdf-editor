@@ -152,6 +152,10 @@ export class Inspector {
     const active = editor.activeAnnot();
     const tool = editor.tool;
     const parts: (HTMLElement | null)[] = [];
+    // The Edit object tool works on the page's own object. Picking one also
+    // lifts it into a mark so it can be moved, but the panel stays about the
+    // object: that is what the tool is for.
+    const picked = tool === 'object' ? editor.objectSelection : null;
 
     if (active?.annot.type === 'other') {
       // made in another app: the file draws it, so it can be deleted but not restyled
@@ -166,7 +170,10 @@ export class Inspector {
       this.root.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
       return;
     }
-    if (active) {
+    if (picked) {
+      const info = TOOLS[tool];
+      parts.push(this.header(info.icon, info.title, info.hint));
+    } else if (active) {
       parts.push(this.header(active.annot.type === 'image' ? 'image' : TOOLS[toolFor(active.annot.type)].icon,
         editor.text.active ? t('Editing: {what}', { what: t(ANNOT_NAMES[active.annot.type]) }) : ANNOT_NAMES[active.annot.type],
         editor.text.active ? msg('Press Esc or click outside when you’re done.') : null));
@@ -179,9 +186,8 @@ export class Inspector {
       parts.push(this.section(msg('Shape'), this.shapePicker(tool)));
     }
 
-    if (!active && tool === 'object') {
+    if (tool === 'object') {
       parts.push(this.section(msg('Show'), this.objectFilters()));
-      const picked = editor.objectSelection;
       if (picked) {
         parts.push(this.section(msg('Object'), this.objectFacts(picked)));
         parts.push(this.section(msg('Actions'), this.objectActions(picked)));

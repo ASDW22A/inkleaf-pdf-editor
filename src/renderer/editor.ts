@@ -103,6 +103,8 @@ export class Editor extends EventTarget {
   canUseTool: (tool: Tool) => boolean = () => true;
 
   private drag: Drag | null = null;
+  /** A press with the Edit object tool that will lift a page picture on its first move. */
+  private liftOnMove: { view: PageView; pointerId: number } | null = null;
   /**
    * A press that landed on a picture the PDF drew, held until the scan that
    * turns that picture into a mark comes back: the drag the press started
@@ -337,7 +339,18 @@ export class Editor extends EventTarget {
     this.viewer.setTextSelectable(tool === 'select' || tool === 'highlight');
     if (tool !== 'select') clearPageText();
     this.clearHover();
+    // A press on a picture must start its drag inside the press, so the pages
+    // on screen have their pictures read as soon as a tool that picks them is
+    // chosen, not only when the pointer happens to rest on one.
+    if (tool === 'select' || tool === 'object') this.warmVisiblePages();
     this.dispatchEvent(new CustomEvent('toolchange'));
+  }
+
+  /** Reads the pictures of every page that is on screen now. */
+  private warmVisiblePages() {
+    for (const view of this.viewer.views.values()) {
+      if (view.pdfPage && view.renderedKey) this.warmOnePage(view);
+    }
   }
 
   select(selection: Selection | null) {
@@ -437,7 +450,7 @@ export class Editor extends EventTarget {
    * as it was drawn made scrolling a 300-page document about 9% slower.
    */
   warmImageScan(view: PageView) {
-    if (!this.doc || this.tool !== 'select' || !view.pdfPage || !view.renderedKey) return;
+    if (!this.doc || (this.tool !== 'select' && this.tool !== 'object') || !view.pdfPage || !view.renderedKey) return;
     this.warmOnePage(view);
     // and the pages either side: a press that lands on the next page as it
     // scrolls in is then as quick as one on the page the pointer is on. Only
@@ -531,7 +544,7 @@ export class Editor extends EventTarget {
     // A page whose pictures have not been read yet: the press still works, and
     // the drag begins the moment the read lands, without a second press.
     void this.scanImages(view).then((objects) => {
-      if (this.tool !== 'select' || !this.doc) return;
+      if (!this.doc || (this.tool !== 'select' && this.tool !== 'object')) return;
       this.startPictureDrag(view, ux, uy, pointerId, objects);
     });
   }
@@ -556,15 +569,21 @@ export class Editor extends EventTarget {
       asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
     };
     doc.addAnnot(view.ref.id, annot);
-    doc.commit();
+    // Select commits the lift at once, because a click with Select is how a
+    // page picture is picked up. The Edit object tool records it with the
+    // move, on release, so one gesture is one step.
+    if (this.tool !== 'object') doc.commit();
     this.select({ pageId: view.ref.id, id: annot.id });
     // The press that picked it up is still down. Until now that press only
     // selected the picture and the drag that followed did nothing, which
     // reads as the app ignoring the first drag: carry on into the move.
     const pick = this.pick;
     this.pick = null;
-    // a press that also started selecting the page's words keeps selecting them
-    if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc || this.selectingText) return;
+    // Select picks the picture up so it can be acted on, but does not drag it:
+    // moving is the Edit object tool's job. A press that started selecting the
+    // page's words keeps selecting them.
+    if (this.tool !== 'object' || this.selectingText) return;
+    if (!pick || pick.pointerId !== pointerId || this.doc !== doc) return;
     this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false, hidden };
     try {
       this.viewer.container.setPointerCapture(pointerId);
@@ -1016,6 +1035,9 @@ export class Editor extends EventTarget {
   private handleAt(view: PageView, clientX: number, clientY: number): number {
     const a = this.selectedAnnot();
     if (!a || this.selection!.pageId !== view.ref.id) return -1;
+    // a picture is resized with the Edit object tool; a text box's ends belong
+    // to the text tools that made it
+    if (a.type === 'image' && this.tool !== 'object') return -1;
     const [px, py] = this.viewer.local(view, clientX, clientY);
     const handles = handlesFor(a);
     for (let i = 0; i < handles.length; i++) {
@@ -1028,6 +1050,7 @@ export class Editor extends EventTarget {
   /** The selected picture's turning handle, if the pointer is on it. */
   private turnHandleAt(view: PageView, clientX: number, clientY: number): { original: ImageAnnot; centre: Point } | null {
     const a = this.selectedAnnot();
+    if (this.tool !== 'object') return null;
     if (a?.type !== 'image' || this.selection!.pageId !== view.ref.id) return null;
     const b = annotBounds(a);
     const corners = ([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]] as Point[])
@@ -1070,15 +1093,9 @@ export class Editor extends EventTarget {
 
       case 'select': {
         this.pick = null;
-        const turn = this.turnHandleAt(view, e.clientX, e.clientY);
-        if (turn) {
-          const [px, py] = this.viewer.local(view, e.clientX, e.clientY);
-          this.drag = { kind: 'turn', view, original: turn.original, centre: turn.centre, start: Math.atan2(py - turn.centre[1], px - turn.centre[0]) };
-          Object.assign(turnGuide, { active: true, pointer: [px, py], snapped: false });
-          this.viewer.beginLive(pageId, this.selection!.id);
-          capture();
-          return;
-        }
+        // Select is for selecting: a picture is moved and resized with the Edit
+        // object tool (see the 'object' case below). A text box keeps the ends
+        // that make it wider or narrower, because that belongs to its text.
         const handle = this.handleAt(view, e.clientX, e.clientY);
         if (handle >= 0) {
           const original = this.selectedAnnot()!;
@@ -1089,13 +1106,9 @@ export class Editor extends EventTarget {
           return;
         }
         const hit = this.topmostAt(view, ux, uy);
-        if (hit?.type === 'other') {
-          // another app's mark: it can be picked (to delete), not moved
+        if (hit) {
+          // another app's mark can be picked too, to delete it; neither moves
           this.select({ pageId, id: hit.id });
-        } else if (hit) {
-          this.select({ pageId, id: hit.id });
-          this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
-          capture();
         } else {
           this.select(null);
           // a picture the PDF drew: picking it up makes it a mark the save can move,
@@ -1217,7 +1230,42 @@ export class Editor extends EventTarget {
 
       case 'object': {
         e.preventDefault();
+        this.pick = null;
+        // what the panel describes, whatever the press does next: the object
+        // under the pointer, picked by the tool's own scan
         this.pickObject(view, ux, uy);
+        // the turning handle, then the resize handles, then the picture itself
+        const turn = this.turnHandleAt(view, e.clientX, e.clientY);
+        if (turn) {
+          const [px, py] = this.viewer.local(view, e.clientX, e.clientY);
+          this.drag = { kind: 'turn', view, original: turn.original, centre: turn.centre, start: Math.atan2(py - turn.centre[1], px - turn.centre[0]) };
+          Object.assign(turnGuide, { active: true, pointer: [px, py], snapped: false });
+          this.viewer.beginLive(pageId, this.selection!.id);
+          capture();
+          return;
+        }
+        const handle = this.handleAt(view, e.clientX, e.clientY);
+        if (handle >= 0) {
+          const original = this.selectedAnnot()!;
+          this.drag = { kind: 'handle', view, original, index: handle };
+          this.holdPicture(view, original);
+          this.viewer.beginLive(pageId, this.selection!.id);
+          capture();
+          return;
+        }
+        // a picture already lifted out of the page moves like any other mark
+        const hit = this.topmostAt(view, ux, uy);
+        if (hit && hit.type !== 'other') {
+          this.select({ pageId, id: hit.id });
+          this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
+          capture();
+          return;
+        }
+        // what the tool is for: pick the page's own picture. The lift into a
+        // mark waits for the first move, so a click that only picks something
+        // leaves no undo step behind.
+        this.pick = { pointerId: e.pointerId, ux, uy };
+        this.liftOnMove = { view, pointerId: e.pointerId };
         return;
       }
 
@@ -1499,6 +1547,28 @@ export class Editor extends EventTarget {
   private onPointerMove(e: PointerEvent) {
     const doc = this.doc;
     if (!doc) return;
+
+    // A press with the Edit object tool on the page's own picture lifts it
+    // into a mark at the first move, not at the press: a click that only picks
+    // something must not leave an undo step. The drag it starts carries the
+    // press point, so this same move is the first movement of the picture.
+    const lift = this.liftOnMove;
+    if (lift && !this.drag) {
+      const pick = this.pick;
+      if (!pick || pick.pointerId !== lift.pointerId || this.tool !== 'object') {
+        this.liftOnMove = null;
+      } else {
+        const [mx, my] = this.viewer.toUser(lift.view, e.clientX, e.clientY);
+        if (Math.hypot(mx - pick.ux, my - pick.uy) * this.viewer.scale >= 3) {
+          this.liftOnMove = null;
+          this.pickPageImage(lift.view, pick.ux, pick.uy, lift.pointerId);
+          if (this.drag) this.onPointerMove(e);
+          return;
+        }
+        return;
+      }
+    }
+
     const drag = this.drag;
 
     if (!drag) {
@@ -1623,6 +1693,7 @@ export class Editor extends EventTarget {
     const doc = this.doc;
     const drag = this.drag;
     this.pick = null;
+    this.liftOnMove = null;
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');
@@ -1700,6 +1771,7 @@ export class Editor extends EventTarget {
 
   cancelDrag() {
     this.pick = null;
+    this.liftOnMove = null;
     turnGuide.active = false;
     // the page drew itself without a picture for a drag that is now undone
     if (this.drag?.kind === 'move' && this.drag.hidden) this.viewer.setHidden(this.drag.view.ref.id, null);
@@ -1788,7 +1860,7 @@ export class Editor extends EventTarget {
 
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
 
-    if (this.tool === 'select') {
+    if (this.tool === 'select' || this.tool === 'object') {
       // the picture a press is heading for is read on the way, not on the press
       this.warmImageScan(view);
       const onTurn = !!this.turnHandleAt(view, e.clientX, e.clientY);

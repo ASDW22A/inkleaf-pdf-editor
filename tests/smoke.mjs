@@ -207,9 +207,11 @@ async function editingTest() {
   await win.waitForTimeout(150);
   check('Ctrl+Z and Ctrl+Y work', keyUndone === undone && (await lastMark()) === before);
 
-  // copy and paste the selected rectangle, then undo the paste
+  // copy and paste the selected rectangle, then undo the paste. The press has
+  // to land on the rectangle's own edge: its middle lets the click through to
+  // the words behind it, which is what Select is for.
   await win.click(`[data-tool="select"]`);
-  const rectPoint = await at(win, 0, 400, 640);
+  const rectPoint = await at(win, 0, 380, 640);
   await win.mouse.click(rectPoint.x, rectPoint.y);
   await win.keyboard.press('Control+c');
   await win.keyboard.press('Control+v');
@@ -1971,8 +1973,16 @@ async function selectTextTest() {
   await win.mouse.down();
   await win.mouse.move(line.left + 60, line.y, { steps: 8 });
   await win.mouse.up();
+  const afterSelect = await win.evaluate(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).at(-1).y);
+  check('Select leaves an added box where it is', Math.abs(afterSelect - before) < 0.5);
+  // moving belongs to the Edit object tool
+  await win.click('#rail [data-tool="object"]');
+  await win.mouse.move(page.x + page.width / 2 + 8, page.y + page.height / 2 - 2);
+  await win.mouse.down();
+  await win.mouse.move(line.left + 60, line.y, { steps: 8 });
+  await win.mouse.up();
   const after = await win.evaluate(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).at(-1).y);
-  check('added things still move with Select', Math.abs(after - before) > 50 && (await selected()) === '');
+  check('the Edit object tool moves it', Math.abs(after - before) > 50);
 
   // a drag out in the empty part of the page doesn't grab words from elsewhere
   await win.mouse.move(page.x + 80, page.y + 600);
@@ -5787,9 +5797,23 @@ async function imageMoveTest() {
   });
   check('a click lifts the page\u2019s own picture into a mark', mark.type === 'image' && !!mark.native, JSON.stringify(mark));
   check('the mark starts where the picture was', Math.abs(mark.x - box.x) < 0.5 && Math.abs(mark.y - box.y) < 0.5, JSON.stringify(mark));
-  check('it is selected, so it has handles', await win.evaluate(() => !!window.__inkleaf.editor.selection));
+  check('it is selected', await win.evaluate(() => !!window.__inkleaf.editor.selection));
 
-  // drag it, and it follows the pointer
+  // Select is selection only: a drag on the picture moves nothing
+  const stillFrom = await at(win, 0, centre.x, centre.y);
+  await win.mouse.move(stillFrom.x, stillFrom.y);
+  await win.mouse.down();
+  await win.mouse.move(stillFrom.x + 40, stillFrom.y + 30, { steps: 6 });
+  await win.mouse.up();
+  const unmoved = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return { x: a.x, y: a.y };
+  });
+  check('a drag with Select moves nothing', Math.abs(unmoved.x - mark.x) < 0.5 && Math.abs(unmoved.y - mark.y) < 0.5, JSON.stringify(unmoved));
+
+  // moving and resizing belong to the Edit object tool
+  await win.click('#rail [data-tool="object"]');
   const from = await at(win, 0, centre.x, centre.y);
   const to = await at(win, 0, centre.x + 60, centre.y + 80);
   await win.mouse.move(from.x, from.y);
@@ -5816,7 +5840,7 @@ async function imageMoveTest() {
     const a = doc.annots(doc.pages[0].id)[0];
     return { x: a.x, y: a.y, w: a.w, h: a.h, native: a.native };
   });
-  check('dragging moves the picture', Math.abs(moved.x - (box.x + 60)) < 2 && Math.abs(moved.y - (box.y + 80)) < 2, JSON.stringify(moved));
+  check('dragging with Edit object moves the picture', Math.abs(moved.x - (box.x + 60)) < 2 && Math.abs(moved.y - (box.y + 80)) < 2, JSON.stringify(moved));
   check('the locator still says where the file has it', Math.abs(moved.native.x - box.x) < 0.5, JSON.stringify(moved.native));
 
   // the page itself is drawn again, with the picture where it was dropped
@@ -5852,17 +5876,17 @@ async function imageMoveTest() {
     return !doc.projectionFor(doc.pages[0].src);
   }, null, { timeout: 20000 }).then(() => true, () => false));
 
-  // drag it again, save, and look at the file
+  // drag it again with the Edit object tool, save, and look at the file. A
+  // click alone picks the object but lifts nothing, so the drag is what makes
+  // the mark.
   const before = pagePictures(path.join(fixtures, 'objects.pdf'));
-  p = await at(win, 0, centre.x, centre.y);
-  await win.mouse.click(p.x, p.y);
-  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
   const again = await at(win, 0, centre.x, centre.y);
   const shift = await at(win, 0, centre.x + 60, centre.y + 80);
   await win.mouse.move(again.x, again.y);
   await win.mouse.down();
   await win.mouse.move(shift.x, shift.y, { steps: 8 });
   await win.mouse.up();
+  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
   const savedFile = path.join(out, 'objects-moved.pdf');
   // a source swapped under the mark (OCR adds a text layer): the picture is
   // still where the mark says it is, so the mark stays and the save goes ahead

@@ -485,7 +485,8 @@ export function drawAnnots(
 export const turnGuide = { active: false, pointer: [0, 0] as Point, snapped: false };
 
 /** Dashed outline and grab handles for the selected annotation, in device pixels. */
-export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transform, a: Annot, dpr: number) {
+/** The selection box, with the handles that resize it only when the tool can use them. */
+export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transform, a: Annot, dpr: number, withHandles = true) {
   const b = annotBounds(a);
   const corners = [
     apply(transform, b.x, b.y),
@@ -508,15 +509,17 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.setLineDash([]);
 
   const size = 8 * dpr;
-  ctx.fillStyle = '#fff';
-  for (const [hx, hy] of handlesFor(a)) {
-    const [px, py] = apply(transform, hx, hy);
-    ctx.beginPath();
-    ctx.rect(px - size / 2, py - size / 2, size, size);
-    ctx.fill();
-    ctx.stroke();
+  if (withHandles) {
+    ctx.fillStyle = '#fff';
+    for (const [hx, hy] of handlesFor(a)) {
+      const [px, py] = apply(transform, hx, hy);
+      ctx.beginPath();
+      ctx.rect(px - size / 2, py - size / 2, size, size);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (a.type === 'image') drawTurnHandle(ctx, transform, a, corners, dpr, accent);
   }
-  if (a.type === 'image') drawTurnHandle(ctx, transform, a, corners, dpr, accent);
   ctx.restore();
 }
 

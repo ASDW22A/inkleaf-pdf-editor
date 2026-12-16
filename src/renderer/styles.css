@@ -737,15 +737,21 @@ button:disabled { cursor: default; }
 /* the handles keep saying what they do: they are not the picture itself */
 .viewport[data-tool="select"][data-hover="annot"] .page,
 .viewport[data-tool="select"][data-hover="annot"],
+.viewport[data-tool="object"][data-hover="annot"] .page,
+.viewport[data-tool="object"][data-hover="annot"],
 .viewport[data-tool="text"][data-hover="annot"] .page,
 .viewport[data-tool="edit-text"][data-hover="annot"] .page { cursor: move; }
+.viewport[data-tool="object"][data-hover="handle"] .page,
+.viewport[data-tool="object"][data-hover="handle"],
 .viewport[data-tool="select"][data-hover="handle"] .page,
 .viewport[data-tool="select"][data-hover="handle"] { cursor: nwse-resize; }
 .viewport[data-tool="select"][data-hover="side"] .page,
 .viewport[data-tool="select"][data-hover="side"],
 .viewport[data-tool="text"][data-hover="side"] .page { cursor: ew-resize; }
 .viewport[data-tool="select"][data-hover="turn"] .page,
-.viewport[data-tool="select"][data-hover="turn"] { cursor: grab; }
+.viewport[data-tool="select"][data-hover="turn"],
+.viewport[data-tool="object"][data-hover="turn"] .page,
+.viewport[data-tool="object"][data-hover="turn"] { cursor: grab; }
 .viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
 .viewport.panning, .viewport.panning .page { cursor: grabbing; }
 .viewport[data-tool="text"] .page { cursor: text; }
