@@ -122,6 +122,10 @@ export class Editor extends EventTarget {
   private ghost: HTMLImageElement | null = null;
   /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
   private cutOuts = new Map<string, HTMLCanvasElement>();
+  /** When the last pointer event arrived, so a mouse-only drag can tell it is on its own. */
+  private lastPointerAt = 0;
+  /** The last mouse position a mouse-only drag was given. */
+  private lastMouse: [number, number] | null = null;
   /** Scanned native objects for each page, cleared whenever a pick could change them. */
   private objectCache = new Map<string, PageObject[]>();
 
@@ -843,9 +847,33 @@ export class Editor extends EventTarget {
       this.selectingText = false;
     });
     this.viewer.setTextSelectable(this.tool === 'select' || this.tool === 'highlight');
-    root.addEventListener('pointermove', (e) => this.onPointerMove(e));
-    root.addEventListener('pointerup', (e) => this.onPointerUp(e));
+    root.addEventListener('pointermove', (e) => {
+      this.lastPointerAt = performance.now();
+      this.onPointerMove(e);
+    });
+    root.addEventListener('pointerup', (e) => {
+      this.lastPointerAt = performance.now();
+      this.onPointerUp(e);
+    });
     root.addEventListener('pointercancel', () => this.cancelDrag());
+    // A drag that has started also follows the plain mouse events. On every
+    // machine we have, the pointer events arrive and these are ignored; but a
+    // press that is not followed by a single pointermove (which is what a drag
+    // that does nothing looks like) still moves the picture, because the mouse
+    // events keep coming. The coordinates are compared so a machine that sends
+    // both never applies one movement twice.
+    const asPointer = (e: MouseEvent) => e as unknown as PointerEvent;
+    root.addEventListener('mousemove', (e) => {
+      if (!this.drag || performance.now() - this.lastPointerAt < 50) return;
+      if (this.lastMouse && this.lastMouse[0] === e.clientX && this.lastMouse[1] === e.clientY) return;
+      this.lastMouse = [e.clientX, e.clientY];
+      this.onPointerMove(asPointer(e));
+    });
+    root.addEventListener('mouseup', (e) => {
+      if (!this.drag || performance.now() - this.lastPointerAt < 50) return;
+      this.lastMouse = null;
+      this.onPointerUp(asPointer(e));
+    });
     root.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     // a held finger selects words our way (text-select.ts); the phone's own
     // long-press menu and selection handles would fight it

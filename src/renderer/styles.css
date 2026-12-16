@@ -695,10 +695,11 @@ button:disabled { cursor: default; }
 .page-overlay > * { pointer-events: auto; }
 
 /* tool cursors */
-.viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
-.viewport.panning, .viewport.panning .page { cursor: grabbing; }
-.viewport[data-tool="text"] .page { cursor: text; }
-.viewport[data-tool="edit-text"] .page { cursor: text; }
+/* The pen, the way a PDF editor shows it: the same small pen for picking
+   something up and for drawing, so the page never changes the pointer into a
+   crosshair or an arrow while you work on it. The tip is the hotspot (2, 22);
+   the crosshair after it is only for a browser that cannot use the picture. */
+.viewport[data-tool="select"] .page,
 .viewport[data-tool="pen"] .page,
 .viewport[data-tool="highlight"] .page,
 .viewport[data-tool="rect"] .page,
@@ -706,12 +707,25 @@ button:disabled { cursor: default; }
 .viewport[data-tool="line"] .page,
 .viewport[data-tool="arrow"] .page,
 .viewport[data-tool="whiteout"] .page,
-.viewport[data-tool="redact"] .page { cursor: crosshair; }
+.viewport[data-tool="redact"] .page,
+.viewport[data-tool="cloud"] .page,
+.viewport[data-tool="poly"] .page,
+.viewport[data-tool="shade"] .page,
+.viewport[data-tool="callout"] .page,
+.viewport[data-tool="note"] .page,
+.viewport[data-tool="stamp"] .page,
+.viewport[data-tool="field"] .page {
+  cursor: url("assets/pen-cursor.svg") 2 22, crosshair;
+}
+.viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
+.viewport.panning, .viewport.panning .page { cursor: grabbing; }
+.viewport[data-tool="text"] .page { cursor: text; }
+.viewport[data-tool="edit-text"] .page { cursor: text; }
 .viewport[data-tool="eraser"] .page { cursor: cell; }
 .viewport[data-tool="image"] .page, .viewport[data-tool="sign"] .page { cursor: copy; }
-.viewport[data-tool="select"][data-hover="annot"] .page,
 .viewport[data-tool="text"][data-hover="annot"] .page,
 .viewport[data-tool="edit-text"][data-hover="annot"] .page { cursor: move; }
+/* the handles keep saying what they do: they are not the picture itself */
 .viewport[data-tool="select"][data-hover="handle"] .page { cursor: nwse-resize; }
 .viewport:is([data-tool="select"], [data-tool="text"])[data-hover="side"] .page { cursor: ew-resize; }
 .viewport[data-tool="select"][data-hover="turn"] .page { cursor: grab; }
