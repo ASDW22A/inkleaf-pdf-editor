@@ -438,10 +438,34 @@ export class Editor extends EventTarget {
    */
   warmImageScan(view: PageView) {
     if (!this.doc || this.tool !== 'select' || !view.pdfPage || !view.renderedKey) return;
+    this.warmOnePage(view);
+    // and the pages either side: a press that lands on the next page as it
+    // scrolls in is then as quick as one on the page the pointer is on. Only
+    // pages the viewer has already loaded, so this costs a read, not a render.
+    const pages = this.doc.pages;
+    const i = pages.findIndex((p) => p.id === view.ref.id);
+    for (const j of [i - 1, i + 1]) {
+      const near = j >= 0 && j < pages.length ? this.viewer.views.get(pages[j].id) : undefined;
+      if (near?.pdfPage) this.warmOnePage(near);
+    }
+  }
+
+  private warmOnePage(view: PageView) {
+    if (!view.pdfPage) return;
     if (this.imageCache.get(view.ref.id)?.page === view.pdfPage) return;
     this.scanImages(view).catch(() => {
       // a page whose pictures cannot be read is one nothing can be picked on
     });
+  }
+
+  /**
+   * The page's pictures, if they have already been read. Never waits: this is
+   * what a press uses, so that picking a picture up and starting to drag it
+   * happen in the same task as the press instead of a promise later.
+   */
+  private imagesNow(view: PageView): PageObject[] | null {
+    const cached = this.imageCache.get(view.ref.id);
+    return cached && cached.page === view.pdfPage ? cached.objects : null;
   }
 
   private scanImages(view: PageView): Promise<PageObject[]> {
@@ -495,40 +519,58 @@ export class Editor extends EventTarget {
   private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number) {
     const doc = this.doc;
     if (!doc) return;
+    // A press has to become a drag in the same task as the press, or a drag
+    // that follows it reads as the app ignoring the press. The pictures are
+    // read ahead of the press (warmImageScan), so this is the usual way in:
+    // no promise stands between the press and the picture moving.
+    const ready = this.imagesNow(view);
+    if (ready) {
+      this.startPictureDrag(view, ux, uy, pointerId, ready);
+      return;
+    }
+    // A page whose pictures have not been read yet: the press still works, and
+    // the drag begins the moment the read lands, without a second press.
     void this.scanImages(view).then((objects) => {
       if (this.tool !== 'select' || !this.doc) return;
-      const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
-      if (!hit || hit.unavailable) {
-        this.pick = null;
-        return;
-      }
-      const at = hit.box;
-      // the picture as the page draws it, so the page can be drawn again
-      // without it while the drag is live (Viewer.setHidden)
-      const hidden: HiddenPicture = { box: at, widthPx: hit.image?.widthPx, heightPx: hit.image?.heightPx };
-      const annot: ImageAnnot = {
-        // the mark's own picture is a cut-out of the page, kept under this name
-        // while it is dragged (see cutOut); nothing else is stored for it
-        id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
-        asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
-      };
-      doc.addAnnot(view.ref.id, annot);
-      doc.commit();
-      this.select({ pageId: view.ref.id, id: annot.id });
-      // The press that picked it up is still down. Until now that press only
-      // selected the picture and the drag that followed did nothing, which
-      // reads as the app ignoring the first drag: carry on into the move.
-      const pick = this.pick;
-      this.pick = null;
-      // a press that also started selecting the page's words keeps selecting them
-      if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc || this.selectingText) return;
-      this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false, hidden };
-      try {
-        this.viewer.container.setPointerCapture(pointerId);
-      } catch {
-        // the pointer has gone already: nothing to drag
-      }
+      this.startPictureDrag(view, ux, uy, pointerId, objects);
     });
+  }
+
+  /** Lifts the page's own picture under the point into a mark, and drags it. */
+  private startPictureDrag(view: PageView, ux: number, uy: number, pointerId: number, objects: readonly PageObject[]) {
+    const doc = this.doc;
+    if (!doc) return;
+    const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
+    if (!hit || hit.unavailable) {
+      this.pick = null;
+      return;
+    }
+    const at = hit.box;
+    // the picture as the page draws it, so the page can be drawn again
+    // without it while the drag is live (Viewer.setHidden)
+    const hidden: HiddenPicture = { box: at, widthPx: hit.image?.widthPx, heightPx: hit.image?.heightPx };
+    const annot: ImageAnnot = {
+      // the mark's own picture is a cut-out of the page, kept under this name
+      // while it is dragged (see cutOut); nothing else is stored for it
+      id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
+      asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
+    };
+    doc.addAnnot(view.ref.id, annot);
+    doc.commit();
+    this.select({ pageId: view.ref.id, id: annot.id });
+    // The press that picked it up is still down. Until now that press only
+    // selected the picture and the drag that followed did nothing, which
+    // reads as the app ignoring the first drag: carry on into the move.
+    const pick = this.pick;
+    this.pick = null;
+    // a press that also started selecting the page's words keeps selecting them
+    if (!pick || pick.pointerId !== pointerId || this.tool !== 'select' || this.doc !== doc || this.selectingText) return;
+    this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false, hidden };
+    try {
+      this.viewer.container.setPointerCapture(pointerId);
+    } catch {
+      // the pointer has gone already: nothing to drag
+    }
   }
 
   /**
