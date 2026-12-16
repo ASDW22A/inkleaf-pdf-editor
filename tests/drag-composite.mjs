@@ -186,6 +186,57 @@ for (const zoom of [1, 3]) {
   check('and in the same place, to half a pixel', shifted <= 1, JSON.stringify({ before: before.rect, after: after.rect }));
 }
 
+// --- the number that decides whether a flat fill can stand in for the old place
+// A page with one background colour measures flat; a page with something drawn
+// behind the picture measures far from flat, and those drags keep the old path.
+console.log('\nThe colour around the picture decides the path');
+// back to the page as it came, so the picture is where the fixture puts it
+for (let i = 0; i < 5; i++) {
+  const left = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    return doc.annots(doc.pages[0].id).length;
+  });
+  if (!left) break;
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(250);
+}
+await win.waitForTimeout(600);
+const flat = await win.evaluate(() => {
+  const { editor, viewer, getDoc } = window.__inkleaf;
+  const doc = getDoc();
+  const view = viewer.views.get(doc.pages[0].id);
+  const t = view.deviceTransform;
+  const at = (x, y) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]];
+  const [ax, ay] = at(72, 605.36);
+  const [bx, by] = at(522, 300);
+  const rect = [Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)];
+  const ctx = view.base.getContext('2d');
+  const under = editor.dragComposite.measure(ctx, view.base.width, view.base.height, rect);
+  const started = editor.dragComposite.start(view, { x: 72, y: 300, w: 450, h: 305.3571 });
+  if (started) editor.dragComposite.stop();
+  return { under, started };
+});
+check('a picture on a plain page measures flat, and gets the composite', flat.under && flat.under.spread <= 24 && flat.started, JSON.stringify(flat));
+
+await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), path.join(root, 'tests/fixtures/stripes.pdf'));
+await win.waitForTimeout(1500);
+const busy = await win.evaluate(() => {
+  const { editor, viewer, getDoc } = window.__inkleaf;
+  const doc = getDoc();
+  const view = viewer.views.get(doc.pages[0].id);
+  const t = view.deviceTransform;
+  const at = (x, y) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]];
+  const [ax, ay] = at(100, 560);
+  const [bx, by] = at(400, 340);
+  const rect = [Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)];
+  const ctx = view.base.getContext('2d');
+  const under = editor.dragComposite.measure(ctx, view.base.width, view.base.height, rect);
+  const started = editor.dragComposite.start(view, { x: 100, y: 340, w: 300, h: 220 });
+  if (started) editor.dragComposite.stop();
+  return { under, started };
+});
+check('a page with artwork behind the picture measures far from flat and keeps the old path', busy.under && busy.under.spread > 24 && !busy.started, JSON.stringify(busy));
+
 check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll good.');
 await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
