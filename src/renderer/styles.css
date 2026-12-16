@@ -695,12 +695,12 @@ button:disabled { cursor: default; }
 .page-overlay > * { pointer-events: auto; }
 
 /* tool cursors */
-/* The pen, the way a PDF editor shows it: the same small pen for picking
-   something up and for drawing, so the page never changes the pointer into a
-   crosshair or an arrow while you work on it. The tip is the hotspot (2, 22);
-   the crosshair after it is only for a browser that cannot use the picture. */
-.viewport[data-tool="select"] .page,
-.viewport[data-tool="object"] .page,
+/* The pen, the way a PDF editor shows it for the tools that draw: one small
+   pen, so the page never changes the pointer into a crosshair or an arrow
+   while you work on it. The tip is the hotspot (2, 22); the crosshair after it
+   is only for a browser that cannot use the picture.
+   Select and the object tool are for picking, not drawing, so they keep the
+   ordinary arrow — see below. */
 .viewport[data-tool="pen"] .page,
 .viewport[data-tool="highlight"] .page,
 .viewport[data-tool="rect"] .page,
@@ -721,21 +721,37 @@ button:disabled { cursor: default; }
 /* While a drag is under way the pointer is captured by the viewport itself, so
    the page's cursor stops applying and the pointer would change shape in the
    middle of the gesture. The pen goes on the viewport too, for the same tools. */
-.viewport:is([data-tool="select"], [data-tool="object"], [data-tool="pen"], [data-tool="highlight"], [data-tool="rect"], [data-tool="ellipse"], [data-tool="line"], [data-tool="arrow"], [data-tool="whiteout"], [data-tool="redact"], [data-tool="cloud"], [data-tool="poly"], [data-tool="shade"], [data-tool="callout"], [data-tool="note"]) {
+.viewport:is([data-tool="pen"], [data-tool="highlight"], [data-tool="rect"], [data-tool="ellipse"], [data-tool="line"], [data-tool="arrow"], [data-tool="whiteout"], [data-tool="redact"], [data-tool="cloud"], [data-tool="poly"], [data-tool="shade"], [data-tool="callout"], [data-tool="note"]) {
   cursor: url("assets/pen-cursor.svg") 2 22, crosshair;
 }
+/* Select and the object tool pick things up rather than draw: the pointer is
+   the ordinary arrow, and only says what it can do when there is something
+   under it. The viewport carries the same states as the page, because a drag
+   captures the pointer there and a page-only rule would change the shape in
+   the middle of the gesture. The hover state is set when the press lands and
+   does not change until the gesture ends, so it holds still while dragging. */
+.viewport[data-tool="select"] .page,
+.viewport[data-tool="object"] .page,
+.viewport[data-tool="select"],
+.viewport[data-tool="object"] { cursor: default; }
+/* the handles keep saying what they do: they are not the picture itself */
+.viewport[data-tool="select"][data-hover="annot"] .page,
+.viewport[data-tool="select"][data-hover="annot"],
+.viewport[data-tool="text"][data-hover="annot"] .page,
+.viewport[data-tool="edit-text"][data-hover="annot"] .page { cursor: move; }
+.viewport[data-tool="select"][data-hover="handle"] .page,
+.viewport[data-tool="select"][data-hover="handle"] { cursor: nwse-resize; }
+.viewport[data-tool="select"][data-hover="side"] .page,
+.viewport[data-tool="select"][data-hover="side"],
+.viewport[data-tool="text"][data-hover="side"] .page { cursor: ew-resize; }
+.viewport[data-tool="select"][data-hover="turn"] .page,
+.viewport[data-tool="select"][data-hover="turn"] { cursor: grab; }
 .viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
 .viewport.panning, .viewport.panning .page { cursor: grabbing; }
 .viewport[data-tool="text"] .page { cursor: text; }
 .viewport[data-tool="edit-text"] .page { cursor: text; }
 .viewport[data-tool="eraser"] .page { cursor: cell; }
 .viewport[data-tool="image"] .page, .viewport[data-tool="sign"] .page { cursor: copy; }
-.viewport[data-tool="text"][data-hover="annot"] .page,
-.viewport[data-tool="edit-text"][data-hover="annot"] .page { cursor: move; }
-/* the handles keep saying what they do: they are not the picture itself */
-.viewport[data-tool="select"][data-hover="handle"] .page { cursor: nwse-resize; }
-.viewport:is([data-tool="select"], [data-tool="text"])[data-hover="side"] .page { cursor: ew-resize; }
-.viewport[data-tool="select"][data-hover="turn"] .page { cursor: grab; }
 .viewport[data-tool="select"][data-hover="turn"] .page-text-layer :is(span, br) { cursor: inherit; }
 
 /* form fields only take clicks when you're not drawing; the layer itself
