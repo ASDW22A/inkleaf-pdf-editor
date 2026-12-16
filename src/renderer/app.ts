@@ -2153,7 +2153,68 @@ editor.addEventListener('selectionchange', () => sidePane === 'comments' && comm
 // --- updates -----------------------------------------------------------------------------------
 
 let updateVersion = '';
+/** What the updater last said, or null. The chip beside the save state shows it. */
+let update: UpdateState | null = null;
+/** The version this window is running. */
+let runningVersion = '';
+
+/**
+ * The quiet chip beside the save state: the version you are running, the
+ * update while it downloads, and a restart when it is ready. It never opens by
+ * itself and never takes the pointer, so a drag or a keystroke is never
+ * interrupted by an update; it is there whenever he looks.
+ */
+function renderUpdate() {
+  const el = $('#update-state');
+  const state = update?.state;
+  el.dataset.state = state === 'downloading' || state === 'ready' || state === 'error' ? state : 'idle';
+  el.replaceChildren();
+  if (update?.state === 'ready') {
+    const version = update.version || updateVersion;
+    el.append(t('Restart to update {version}', { version }));
+    el.title = t('InkLeaf PDF {version} is downloaded. Click to restart into it, or it installs the next time you quit.', { version });
+    return;
+  }
+  if (update?.state === 'error') {
+    el.append(t('Update failed'));
+    el.title = update.message;
+    return;
+  }
+  if (update?.state === 'downloading') {
+    const version = update.version || updateVersion;
+    el.append(t('Updating to {version} · {percent}%', { version, percent: update.percent }));
+    el.title = t('Downloading InkLeaf PDF {version}…', { version });
+    const fill = h('i', {});
+    fill.style.width = `${Math.max(3, Math.min(100, update.percent))}%`;
+    el.append(h('span', { class: 'update-bar' }, fill));
+    return;
+  }
+  el.append(runningVersion ? `v${runningVersion}` : '');
+  el.title = t('InkLeaf PDF {version}. Click to see the version and check for updates.', { version: runningVersion });
+}
+
+$('#update-state').addEventListener('click', () => {
+  if (update?.state === 'ready') {
+    void saveAllBeforeClose().then((ok) => ok && api.installUpdate());
+    return;
+  }
+  if (update?.state === 'error') {
+    const message = update.message;
+    void modal({
+      title: t('The update didn’t finish'),
+      body: t('{message} The downloaded update is kept, so trying again only fetches what is missing.', { message }),
+      buttons: [{ label: t('Close'), value: 'close' }, { label: t('Try again'), value: 'retry', primary: true }],
+    }).then((choice) => {
+      if (choice === 'retry') api.checkForUpdates();
+    });
+    return;
+  }
+  void showAbout();
+});
+
 function onUpdate(state: UpdateState) {
+  update = state;
+  if ((state.state === 'downloading' || state.state === 'ready') && state.version) updateVersion = state.version;
   switch (state.state) {
     case 'checking':
       toast(t('Checking for updates…'), 'info', 2500);
@@ -2161,24 +2222,15 @@ function onUpdate(state: UpdateState) {
     case 'none':
       toast(t('InkLeaf PDF is up to date.'), 'success');
       break;
-    case 'downloading':
-      if (state.version) {
-        updateVersion = state.version;
-        toast(t('Downloading InkLeaf PDF {version}…', { version: state.version }), 'info', 4000);
-      }
-      break;
     case 'ready':
-      modal({
-        title: t('Update ready'),
-        body: t('InkLeaf PDF {version} has been downloaded. Restart now to use it, or it’ll be installed next time you quit.', { version: state.version || updateVersion }),
-        buttons: [{ label: t('Later'), value: 'later' }, { label: t('Restart now'), value: 'restart', primary: true }],
-      }).then(async (choice) => {
-        if (choice !== 'restart') return;
-        if (await saveAllBeforeClose()) api.installUpdate();
-      });
+      // a line that goes away, and a chip that stays until it is installed
+      toast(t('InkLeaf PDF {version} is ready to install.', { version: state.version || updateVersion }), 'success', 8000);
+      break;
+    case 'downloading':
       break;
     case 'error':
-      modal({ title: t('Couldn’t check for updates'), body: t('{message} Check your internet connection and try again.', { message: state.message }) });
+      // the chip says so and holds the message; a modal only when he asked
+      if (!updateVersion) toast(t('The update didn’t finish'), 'error', 8000);
       break;
     case 'unavailable':
       modal({ title: t('Updates'), body: state.reason });
@@ -2195,6 +2247,7 @@ function onUpdate(state: UpdateState) {
       });
       break;
   }
+  renderUpdate();
 }
 
 /** Phones keep backups inside the app: a list to open them from. */
@@ -2341,6 +2394,7 @@ function setLayout(useRibbon: boolean, remember: boolean) {
     const [start, middle, end] = [...status.children];
     take(document.querySelector('#commandbar .pager'), start);
     take($('#save-state'), middle);
+    take($('#update-state'), middle);
     take($('#send-to-device'), end);
     take($('#enhance-toggle'), end);
     take($('#toggle-pages'), end);
@@ -2917,6 +2971,9 @@ async function renderWelcome() {
       ),
       h('footer', { class: 'home-foot' },
         h('span', {}, ...richText(t('Built by {name}, free and open source'), { name: h('strong', {}, 'EPD') })),
+        // the version, on the screen he sees most: no document has to be open
+        h('button', { class: 'coffee-link', 'data-command': 'about', title: t('Version {version}', { version: runningVersion }) },
+          runningVersion ? `v${runningVersion}` : ''),
         h('button', { class: 'coffee-link', 'data-command': 'donate' }, icon('coffee'), t('Buy me a coffee')),
       ),
     ),
@@ -3133,6 +3190,17 @@ async function start() {
     // storage unavailable: defaults are fine
   }
   api.onUpdate(onUpdate);
+  // a window that opens after the download finished still says so
+  void api.info().then((info) => {
+    runningVersion = info.version;
+    renderUpdate();
+  });
+  void api.updateState().then((state) => {
+    if (!state || state.state === 'checking' || state.state === 'none') return;
+    update = state;
+    if ((state.state === 'downloading' || state.state === 'ready') && state.version) updateVersion = state.version;
+    renderUpdate();
+  });
   void import('./link-ui').then((m) => m.watchLink());
   // language packs download in the background the first time they're needed
   api.onPackProgress(({ received, total }) => {

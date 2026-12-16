@@ -2024,6 +2024,39 @@ kbd {
 .save-state[data-state="off"] .icon,
 .save-state[data-state="new"] .icon { width: 8px; height: 8px; fill: currentColor; }
 .save-state[data-state="error"] { color: var(--danger); }
+
+/* The version you are running, and what the update is doing. Quiet on purpose:
+   it sits beside the save state and only changes colour when there is something
+   to do about it. */
+.update-state {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-3);
+  font: 12.5px var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  overflow: hidden;
+}
+.update-state:empty { display: none; }
+.update-state:hover { background: var(--panel-2); color: var(--ink); }
+.update-state[data-state="ready"] { color: var(--accent); font-weight: 600; }
+.update-state[data-state="downloading"] { color: var(--ink-2); }
+.update-state[data-state="error"] { color: var(--danger); }
+.update-state .update-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--panel-3, rgba(0, 0, 0, 0.12));
+}
+.update-state .update-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .recover-list { margin: 12px 0 0; padding-inline-start: 18px; color: var(--ink-2); line-height: 1.6; }
 .recover-list strong { color: var(--ink); font-weight: 600; }

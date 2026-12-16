@@ -647,6 +647,10 @@ const api: InkleafApi & {
   checkForUpdates() {
     void phoneUpdateCheck(true);
   },
+  // a phone has no updater of its own: Android installs the new APK over this one
+  async updateState() {
+    return null;
+  },
   async defaultAppState() { return { state: 'unsupported' as const, dismissed: true }; },
   async makeDefaultApp() { return 'unsupported' as const; },
   dismissDefaultApp() {},

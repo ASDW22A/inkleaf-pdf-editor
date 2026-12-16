@@ -17,7 +17,7 @@ import { ensurePacks, packPath, packStatus, removePacks } from './packs';
 import { aiStatus, ask, listModels, removeKey, saveConfig } from './ai';
 import { cancelDownload, downloadModel, removeModel, shutdownLocalAi } from './local-ai';
 import { forget as forgetDevice, linkStatus, sendToDevice, startLink, startPairing } from './link';
-import { checkForUpdates, installUpdate, startUpdates } from './updates';
+import { checkForUpdates, installUpdate, startUpdates, updatesState } from './updates';
 import { defaultAppState, keepPdfPreviews, makeDefaultApp } from './default-app';
 import { listScanners, scanningSupported, scanPages, type ScanOptions } from './scanner';
 import { openForThisDevice, receiveCode } from './device-key';
@@ -997,6 +997,7 @@ function registerIpc() {
   });
 
   ipcMain.on('update:check', () => checkForUpdates(true));
+  ipcMain.handle('update:state', () => updatesState());
   ipcMain.on('update:install', () => installUpdate());
 
   ipcMain.on('file:show-in-folder', (event, target: string) => {

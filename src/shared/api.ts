@@ -262,6 +262,13 @@ export interface InkleafApi {
   /** Looks for a newer version now (also happens on its own at start-up). */
   checkForUpdates(): void;
   /**
+   * What the updater is doing right now, for a window that has just opened:
+   * null until it has something to say. Without it a window that opens after
+   * the download finished shows nothing, which is how a ready update went
+   * unnoticed.
+   */
+  updateState(): Promise<UpdateState | null>;
+  /**
    * Whether Inkleaf opens PDFs on this computer, and whether the start screen
    * should still offer to make it ("unsupported" for the portable version,
    * the AppImage, phones and runs from source).

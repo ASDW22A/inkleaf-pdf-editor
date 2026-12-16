@@ -10,14 +10,42 @@
 
 import { t } from '../shared/i18n';
 import { app } from 'electron';
+import { appendFileSync } from 'node:fs';
+import path from 'node:path';
 import type { UpdateState } from '../shared/api';
 
 type Updater = typeof import('electron-updater').autoUpdater;
+
+/**
+ * What the updater did, and why it stopped, in a file next to the app's
+ * settings. An update that fails on someone else's computer cannot be asked
+ * questions, so this is the record we can ask them to send.
+ */
+function log(line: string) {
+  try {
+    appendFileSync(path.join(app.getPath('userData'), 'updater.log'), `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // a log we cannot write must never be the reason an update fails
+  }
+}
 
 let updater: Updater | null = null;
 let report: (state: UpdateState) => void = () => {};
 let manual = false;
 let ready = false;
+/** The version being downloaded, so a progress report can still name it. */
+let pending = '';
+/**
+ * The last thing the updater said. A window that opens later asks for this, so
+ * an update that finished while it was closed still says so on the screen
+ * instead of going quiet.
+ */
+let last: UpdateState | null = null;
+
+/** What the updater is doing now, for a window that has just opened. */
+export function updatesState(): UpdateState | null {
+  return last;
+}
 
 function why(): string | null {
   if (!app.isPackaged) return t('Updates only work in the installed app.');
@@ -28,7 +56,10 @@ function why(): string | null {
 }
 
 export function startUpdates(onState: (state: UpdateState) => void) {
-  report = onState;
+  report = (state) => {
+    last = state;
+    onState(state);
+  };
   if (why()) return;
   // the updater is a fair bit of code: it's loaded with the first check,
   // well after the window is up, rather than while the app is starting
@@ -54,20 +85,37 @@ function loadUpdater(): Updater | null {
   // `fork4.yml` in that release first, and falls back to `latest.yml` when it
   // isn't there, which is the file the build writes.
   updater.allowPrerelease = true;
-  updater.on('checking-for-update', () => manual && report({ state: 'checking' }));
+  log(`updater loaded, version ${app.getVersion()}, packaged ${app.isPackaged}`);
+  updater.on('checking-for-update', () => {
+    log('checking for an update');
+    if (manual) report({ state: 'checking' });
+  });
   updater.on('update-not-available', () => {
     if (manual) report({ state: 'none' });
     manual = false;
   });
-  updater.on('update-available', (info) => report({ state: 'downloading', version: info.version, percent: 0 }));
-  updater.on('download-progress', (p) => report({ state: 'downloading', version: '', percent: Math.round(p.percent) }));
+  updater.on('update-available', (info) => {
+    log(`update available: ${info.version}`);
+    pending = info.version;
+    report({ state: 'downloading', version: info.version, percent: 0 });
+  });
+  updater.on('download-progress', (p) => {
+    log(`downloaded ${Math.round(p.percent)}% of ${p.total} bytes at ${Math.round(p.bytesPerSecond / 1024)} KB/s`);
+    report({ state: 'downloading', version: pending, percent: Math.round(p.percent) });
+  });
   updater.on('update-downloaded', (info) => {
     ready = true;
+    pending = info.version;
+    log(`downloaded ${info.version}, ready to install`);
     report({ state: 'ready', version: info.version });
   });
   updater.on('error', (err) => {
-    // an offline computer is normal: only mention it when asked
-    if (manual) report({ state: 'error', message: String(err?.message ?? err).split('\n')[0] });
+    const message = String(err?.message ?? err).split('\n')[0];
+    log(`error: ${message}`);
+    // An offline computer is normal, so a check that fails before anything
+    // downloads stays quiet. A download that started and then failed is not:
+    // silence there is how an update looks like it finished when it did not.
+    if (manual || pending) report({ state: 'error', message });
     manual = false;
   });
   return updater;
@@ -82,7 +130,7 @@ export function checkForUpdates(byUser: boolean) {
   const u = loadUpdater();
   if (!u) return;
   if (ready) {
-    if (byUser) report({ state: 'ready', version: '' });
+    if (byUser) report({ state: 'ready', version: pending });
     return;
   }
   manual = byUser;
@@ -90,5 +138,12 @@ export function checkForUpdates(byUser: boolean) {
 }
 
 export function installUpdate() {
-  if (ready && updater) updater.quitAndInstall();
+  if (!ready || !updater) {
+    log('asked to install with nothing downloaded');
+    return;
+  }
+  log('quitting to install the update');
+  // not silent: the installer's window is the only sign it worked, and a
+  // silent install that fails shows nothing at all
+  updater.quitAndInstall(false, true);
 }
