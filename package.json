@@ -163,7 +163,7 @@
     "beforePack": "build/before-pack.cjs",
     "nsis": {
       "oneClick": false,
-      "differentialPackage": true,
+      "differentialPackage": "store-asar",
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "artifactName": "${productName}-Setup.${ext}",
