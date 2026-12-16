@@ -118,6 +118,25 @@ editor.canUseTool = (tool) => !xfaOf(doc) || tool === 'select' || tool === 'hand
 editor.addEventListener('locked', () => {
   if (xfaOf(doc)) toast(t('That tool can’t be used on an XFA form. Use File › Save as a Regular PDF to make a copy you can comment on, sign and edit.'), 'info', 7000);
 });
+
+// A click that asked to edit text and found none. On a scan there is no text to
+// change until OCR has read it, so say so and offer the OCR the app already has
+// instead of leaving the click with no answer at all. Asked once per page: after
+// that a line of text says where the OCR lives.
+const noTextPages = new Set<string>();
+editor.addEventListener('textedit-none', (event) => {
+  const { pageId } = (event as CustomEvent<{ pageId: string }>).detail;
+  if (noTextPages.has(pageId)) {
+    toast(t('This page is a picture of text. Tools › Recognise text (OCR) reads the words so you can change them.'), 'info', 7000);
+    return;
+  }
+  noTextPages.add(pageId);
+  void confirmDialog(
+    t('This page has no text to edit'),
+    t('It looks like a scan, so there are no words to change yet. Recognise text (OCR) reads them, and then you can search, copy and edit them. The page looks exactly the same afterwards.'),
+    t('Recognise text…'),
+  ).then((wanted) => { if (wanted) void run('ocr'); });
+});
 const thumbs = new Thumbnails($('#thumbs'), viewer, getDoc);
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));
 const textToolbar = new TextToolbar(editor, viewer, getDoc);

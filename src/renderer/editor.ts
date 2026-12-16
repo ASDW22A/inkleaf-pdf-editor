@@ -71,6 +71,8 @@ const boxUnion = (boxes: readonly Box[]): Box => {
 };
 
 const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
+/** The tools that may open a line of the page's own text for typing. */
+const EDIT_TEXT_TOOLS = new Set<Tool>(['edit-text', 'object', 'select']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
 
@@ -1357,7 +1359,8 @@ export class Editor extends EventTarget {
 
   /**
    * Opens the line of the PDF's own text nearest a point, as a replacement, and
-   * starts typing in it. Shared by the Edit text tool and the Edit object tool.
+   * starts typing in it. Shared by the Edit text tool, the Edit object tool and
+   * a double-click on the page's own words with Select.
    */
   private startEditTextAt(view: PageView, ux: number, uy: number) {
     const doc = this.doc;
@@ -1365,7 +1368,14 @@ export class Editor extends EventTarget {
     const pageId = view.ref.id;
     textRuns(view).then(async (runs) => {
       const run = runAt(runs, ux, uy, this.tolerance());
-      if (!run || (this.tool !== 'edit-text' && this.tool !== 'object')) return;
+      if (!run) {
+        // Nothing to type over at that spot. A page with no text at all (a scan)
+        // used to look like a dead tool: app.ts answers this event with the
+        // offer of the OCR the app already has (see 'textedit-none').
+        if (!runs.length) this.dispatchEvent(new CustomEvent('textedit-none', { detail: { pageId } }));
+        return;
+      }
+      if (!EDIT_TEXT_TOOLS.has(this.tool)) return;
       this.clearHover();
       const annot = replacementFor(this.viewer, view, run);
       // Keep the line's own font when it's embedded and safe to reuse.
@@ -1373,7 +1383,7 @@ export class Editor extends EventTarget {
       // waiting long if it isn't.
       const lookup = originalFamily(doc, view, run);
       const family = await within(lookup, 700, null);
-      if ((this.tool !== 'edit-text' && this.tool !== 'object') || this.text.active) return;
+      if (!EDIT_TEXT_TOOLS.has(this.tool) || this.text.active) return;
       if (family) annot.family = family.key;
       doc.addAnnot(pageId, annot);
       this.text.start(view, annot, { isNew: true, selectAll: true });
@@ -1823,10 +1833,17 @@ export class Editor extends EventTarget {
       return;
     }
     if (this.topmostAt(view, ux, uy)) return;
-    // a double-click on the page's own words picks the whole word; on an
-    // empty part of the page it starts a text box there, and once you've
-    // typed you're back to selecting (the tool never changed)
-    if (selectWordAt(e) || this.onPageWords(e)) return;
+    // a double-click on the page's own words opens them for editing, the way
+    // the Select tool's hint promises (startEditTextAt is what the Edit text
+    // tool uses). On an empty part of the page it starts a text box there, and
+    // once you've typed you're back to selecting (the tool never changed)
+    if (this.onPageWords(e)) {
+      window.getSelection()?.removeAllRanges();
+      this.startEditTextAt(view, ux, uy);
+      e.preventDefault();
+      return;
+    }
+    if (selectWordAt(e)) return;
     window.getSelection()?.removeAllRanges();
     this.newTextAt(view, e.clientX, e.clientY);
     e.preventDefault();

@@ -1956,8 +1956,15 @@ async function selectTextTest() {
   }
   check('and Ctrl+C copies it', copied === 'Invoice number: INV-2041 for Hotel Aurora', copied);
 
+  // the Select tool's hint promises this one: a double-click on the page's own
+  // words opens that line for editing, exactly as the Edit text tool does
   await win.mouse.dblclick(line.left + 20, line.y);
-  check('double-clicking picks one word', (await selected()) === 'Invoice', await selected());
+  const opened = await win.waitForSelector('.text-editor', { timeout: 5000 }).then(() => true, () => false);
+  const openedText = opened ? await win.inputValue('.text-editor') : '';
+  check('double-clicking the words opens that line for editing',
+    opened && openedText === 'Invoice number: INV-2041 for Hotel Aurora', `${opened} ${openedText}`);
+  await win.keyboard.press('Escape');
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
   const page = await win.locator('.page').first().boundingBox();
   await win.mouse.click(page.x + page.width / 2, page.y + 480);
   check('clicking elsewhere lets go of it', (await selected()) === '');

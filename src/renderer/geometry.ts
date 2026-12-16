@@ -177,21 +177,18 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
       }
       return false;
     }
-    case 'rect': {
-      if (a.fill) return boxContains(a, x, y, tol);
-      const edge = a.width / 2 + tol;
-      const outer = boxContains(a, x, y, edge);
-      const inner = a.w > edge * 2 && a.h > edge * 2 &&
-        x > a.x + edge && x < a.x + a.w - edge && y > a.y + edge && y < a.y + a.h - edge;
-      return outer && !inner;
-    }
+    case 'rect':
+      // the inside of a rectangle counts, filled or not: clicking the middle of
+      // a shape has to select it, the way Foxit does. Picking the shape up is
+      // how you reach its edges anyway, so the stroke alone was too strict.
+      return boxContains(a, x, y, a.width / 2 + tol);
     case 'ellipse': {
       const rx = a.w / 2, ry = a.h / 2;
       if (rx <= 0 || ry <= 0) return false;
       const cx = a.x + rx, cy = a.y + ry;
       const r = Math.hypot((x - cx) / rx, (y - cy) / ry);
-      if (a.fill) return r <= 1 + tol / Math.min(rx, ry);
-      return Math.abs(r - 1) * Math.min(rx, ry) <= a.width / 2 + tol;
+      // as with a rectangle, the inside of an unfilled ellipse is part of it
+      return r <= 1 + (a.width / 2 + tol) / Math.min(rx, ry);
     }
     case 'text':
     case 'replace':
