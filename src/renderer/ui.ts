@@ -277,11 +277,19 @@ export async function promptDialog(
 export function pickImage(): Promise<string | null> {
   return new Promise((resolve) => {
     const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml' });
+    // The input has to be in the page: Chromium ignores click() on one that
+    // isn't, so the picker never opened and Image did nothing at all.
+    input.style.display = 'none';
+    const done = (value: string | null) => {
+      input.remove();
+      resolve(value);
+    };
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
-      resolve(file ? await imageFileToDataUrl(file) : null);
+      done(file ? await imageFileToDataUrl(file) : null);
     });
-    input.addEventListener('cancel', () => resolve(null));
+    input.addEventListener('cancel', () => done(null));
+    document.body.append(input);
     input.click();
   });
 }

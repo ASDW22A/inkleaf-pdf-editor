@@ -293,6 +293,15 @@ export class TextEditor {
     // the canvas hides text while it's being edited, so there's nothing to
     // repaint on each keystroke; the page catches up when editing ends
     let next: Editable = { ...annot, text: this.area.value };
+    // Correcting a line: words added after the last one stay on the line they
+    // were typed on. A paragraph mark re-flows its whole block, so an appended
+    // word that no longer fits the block's measure drops to the left margin of
+    // the next line; when the only change is words added at the end of one of
+    // the paragraph's lines, it keeps its own line breaks instead.
+    if (next.type === 'replace' && annot.type === 'replace' && annot.wrap) {
+      const kept = keepAppendOnItsLine(annot, next.text);
+      if (kept) next = { ...next, text: kept, wrap: undefined };
+    }
     // typing past the edge of the page: from here on the box wraps there
     if (next.type === 'text' && !next.wrap && this.view) {
       const room = roomAlong(doc.viewBox(this.view.ref), next.x, next.y, next.angle) - next.size * 0.6;
@@ -354,6 +363,41 @@ export class TextEditor {
     done?.();
     this.onFinished?.({ pageId, id, kept, byKey });
   }
+}
+
+/**
+ * A paragraph mark's words with their own line breaks put back, when the only
+ * change is words added after the end of one of its lines. Null for any other
+ * edit, which re-flows the paragraph as before.
+ *
+ * The mark keeps its paragraph as one flowing string, so the lines it came
+ * from are got back by wrapping that string to the block's own measure again.
+ */
+function keepAppendOnItsLine(mark: ReplaceAnnot, typed: string): string | null {
+  const before = mark.original;
+  if (!before || !typed || typed === before || !mark.wrap) return null;
+  // only an insertion counts: nothing of the old text was taken away
+  let head = 0;
+  while (head < before.length && head < typed.length && before[head] === typed[head]) head++;
+  let tail = 0;
+  while (tail < before.length - head && tail < typed.length - head
+    && before[before.length - 1 - tail] === typed[typed.length - 1 - tail]) tail++;
+  if (head + tail !== before.length) return null;
+  const added = typed.slice(head, typed.length - tail);
+  if (!added.trim() || /[\r\n]/.test(added)) return null;
+  const lines = boxLines(mark);
+  if (lines.length < 2) return null;
+  // where each line ends in the flowing string the mark carries
+  let at = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (at + lines[i].length === head) {
+      const next = lines.slice();
+      next[i] = lines[i] + added;
+      return next.join('\n');
+    }
+    at += lines[i].length + 1;
+  }
+  return null;
 }
 
 /** Everything about a text box's appearance, except the words themselves. */

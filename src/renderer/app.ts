@@ -37,7 +37,7 @@ import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
-import { chooseSignature, signMenu } from './signature';
+import { chooseSignature } from './signature';
 import { Thumbnails } from './thumbnails';
 import type { ImageAnnot, TextAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
@@ -1283,11 +1283,15 @@ async function saveEnhancedCopy(source: EditorDoc, s: Enhance) {
 }
 
 async function startSign() {
+  // The dialog, not a pop-up menu beside the button: the menu closed on the
+  // next press, so clicking Sign and then the page made and placed nothing.
+  // The dialog draws, types, uploads or reuses a saved signature, and once it
+  // answers the tool arms and the next click on the page places it.
   editor.setTool('select');
-  const picked = await signMenu(api.engine ? engineAnchor() : $('#rail [data-tool="sign"]'));
+  const picked = await chooseSignature('signature');
   if (!picked || !doc) return;
-  const asset = await doc.addAsset(picked.dataUrl);
-  editor.startPlacement({ assetId: asset.id, width: picked.kind === 'initials' ? 60 : 150, then: 'sign' });
+  const asset = await doc.addAsset(picked);
+  editor.startPlacement({ assetId: asset.id, width: 150, then: 'sign' });
 }
 
 /** A picture from the system clipboard, read the way this platform allows. */
@@ -3091,9 +3095,15 @@ function shapeMenuItems(button: HTMLElement): MenuItems {
 $('#rail').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');
   if (!button) return;
-  // one button, a gallery behind it (the ribbon and the letters still pick one
-  // shape directly, and the button keeps showing the last one you used)
-  if (button.hasAttribute('data-shapes')) return showMenu(button, shapeMenuItems(button));
+  // One button, a gallery behind it (the ribbon and the letters still pick one
+  // shape directly, and the button keeps showing the last one you used). The
+  // first click arms the shape it is showing, so a click and then a drag draws
+  // it; clicking it again, once that shape is the tool, opens the gallery.
+  if (button.hasAttribute('data-shapes')) {
+    const shape = (button.dataset.tool || 'rect') as Tool;
+    if (editor.tool !== shape) return chooseTool(shape);
+    return showMenu(button, shapeMenuItems(button));
+  }
   chooseTool(button.dataset.tool as Tool);
 });
 
@@ -3694,16 +3704,6 @@ async function start() {
       },
     },
   };
-}
-
-/** In engine mode there's no rail button to open menus from: they open from the bottom middle. */
-function engineAnchor(): HTMLElement {
-  let el = document.getElementById('engine-anchor');
-  if (!el) {
-    el = h('div', { id: 'engine-anchor', style: 'position:fixed;left:50%;bottom:12px;width:1px;height:1px' });
-    document.body.append(el);
-  }
-  return el;
 }
 
 /** Hands the editor to the native Android screens (see engine.ts). */
