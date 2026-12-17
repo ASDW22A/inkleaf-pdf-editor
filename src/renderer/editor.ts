@@ -2262,7 +2262,11 @@ export class Editor extends EventTarget {
 
   private onDoubleClick(e: MouseEvent) {
     if (this.tool !== 'select' || !this.doc || (e.target as HTMLElement).closest(TYPED_INTO)) return;
-    const view = this.viewer.viewAt(e.target);
+    // the page under the pointer, not the element the event names: the first
+    // click of a double-click can redraw the page, and then the second one
+    // lands on the viewport behind it rather than on the page
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest('.page')) ?? (e.target as HTMLElement);
+    const view = this.viewer.viewAt(under);
     if (!view?.viewport) return;
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
     const hit = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
