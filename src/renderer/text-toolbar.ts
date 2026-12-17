@@ -236,8 +236,8 @@ export class TextToolbar {
       this.swatchPop(BACKGROUNDS, a.background ?? null, true, (bg) => this.apply({ background: bg }))));
 
     const align = h('div', { class: 'tt-seg', role: 'group', 'aria-label': t('Alignment') },
-      ...(['left', 'center', 'right'] as TextAlign[]).map((value) => {
-        const b = h('button', { class: 'tt-btn', title: { left: t('Align left'), center: t('Centre'), right: t('Align right') }[value], 'aria-pressed': String((a.align ?? 'left') === value) }, icon(`align-${value}`));
+      ...(['left', 'center', 'right', 'justify'] as TextAlign[]).map((value) => {
+        const b = h('button', { class: 'tt-btn', title: { left: t('Align left'), center: t('Centre'), right: t('Align right'), justify: t('Justify') }[value], 'aria-pressed': String((a.align ?? 'left') === value) }, icon(`align-${value}`));
         b.addEventListener('click', () => this.apply({ align: value }));
         return b;
       }));

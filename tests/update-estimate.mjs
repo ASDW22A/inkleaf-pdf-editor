@@ -43,10 +43,10 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 /** A cache directory as electron-updater leaves it after an in-app update. */
-function cache({ installer = true, blockmap = 'good' } = {}) {
+function cache({ installer = true, blockmap = 'good', size = 600, name = 'installer.exe' } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'inkleaf-estimate-'));
   mkdirSync(dir, { recursive: true });
-  if (installer) writeFileSync(path.join(dir, 'Inkleaf-Setup.exe'), Buffer.alloc(1024, 7));
+  if (installer) writeFileSync(path.join(dir, name), Buffer.alloc(size, 7));
   if (blockmap === 'good') writeFileSync(path.join(dir, 'current.blockmap'), oldBytes);
   if (blockmap === 'rubbish') writeFileSync(path.join(dir, 'current.blockmap'), Buffer.from('not a blockmap'));
   return dir;
@@ -66,11 +66,19 @@ const overHttp = async (url) => {
 }
 {
   const got = await estimateDownload({ cacheDir: cache({ blockmap: 'none' }), blockMapUrls: urls(), fetchBytes: overHttp });
-  check('without a cached blockmap the old one is read and counted', got === CHANGED + newBytes.length + oldBytes.length, JSON.stringify({ got }));
+  check('without the cached blockmap there is no estimate, because the patch cannot be planned', got === null, JSON.stringify({ got }));
 }
 {
   const got = await estimateDownload({ cacheDir: cache({ blockmap: 'rubbish' }), blockMapUrls: urls(), fetchBytes: overHttp });
-  check('a corrupt cached blockmap falls back to the release', got === CHANGED + newBytes.length + oldBytes.length, JSON.stringify({ got }));
+  check('a corrupt cached blockmap is no estimate', got === null, JSON.stringify({ got }));
+
+  // the installer the blockmap describes, or nothing: a Setup.exe dropped in by
+  // hand is not the file electron-updater patches, and a cache whose installer
+  // is another size than its blockmap describes cannot be patched either
+  const hand = await estimateDownload({ cacheDir: cache({ name: 'Inkleaf-Setup.exe' }), blockMapUrls: urls(), fetchBytes: overHttp });
+  check('a hand-installed Setup.exe in the cache is not a patchable installer', hand === null, JSON.stringify(hand));
+  const wrongSize = await estimateDownload({ cacheDir: cache({ size: 5000 }), blockMapUrls: urls(), fetchBytes: overHttp });
+  check('an installer the blockmap does not describe is no estimate', wrongSize === null, JSON.stringify(wrongSize));
 }
 {
   const got = await estimateDownload({ cacheDir: cache({ installer: false }), blockMapUrls: urls(), fetchBytes: overHttp });

@@ -262,10 +262,14 @@ export class Editor extends EventTarget {
     }
 
     doc.removeAnnot(pageId, annot.id);
+    // the block's own left edge, so a line can be put on the edge the
+    // paragraph uses rather than the left edge of whatever line it replaces
+    const blockLeft = Math.min(...paragraph.map((line) => Math.min(...line.map((r) => r.x))));
+    const edge = annot.align === 'right' || annot.align === 'center' || annot.align === 'justify' ? blockLeft : null;
     for (let i = 0; i < lines.length; i++) {
       const line = paragraph[i];
       const first = line?.[0];
-      const x = first ? first.x : paragraph[0][0].x;
+      const x = edge ?? (first ? first.x : paragraph[0][0].x);
       const y = first ? first.y : lastBaseline - (i - paragraph.length + 1) * leading;
       const angle = first ? first.angle : annot.angle;
       const [dx, dy] = rotateVec(0, annot.size * BASELINE, angle);

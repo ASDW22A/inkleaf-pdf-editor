@@ -85,7 +85,7 @@ const iconNames = [
   'rectangle-horizontal', 'copy', 'plus', 'file-text', 'upload', 'check', 'keyboard',
   'grip-vertical', 'maximize-2', 'shapes', 'info', 'pencil', 'file-plus-2', 'layers',
   'eye-off', 'lock-open', 'square-pen', 'paint-bucket', 'brush', 'panel-right', 'sun', 'moon', 'monitor', 'clock', 'coffee', 'file-input', 'table', 'presentation', 'globe',
-  'underline', 'align-left', 'align-center', 'align-right', 'baseline', 'search',
+  'underline', 'align-left', 'align-center', 'align-right', 'align-justify', 'baseline', 'search',
   'message-square', 'stamp', 'text-cursor', 'crop', 'printer', 'bookmark', 'list-tree', 'scan-text', 'file-archive',
   'key-round', 'lock', 'image-up', 'panel-left-open', 'panel-left-close', 'message-circle-question',
   'smartphone', 'qr-code', 'share-2', 'send', 'menu', 'more-vertical', 'shield-check', 'badge-check', 'shield-alert', 'shield-x', 'star', 'mail', 'link', 'git-compare', 'droplets', 'file-image', 'images', 'file-type', 'hash', 'wrench', 'refresh-cw',

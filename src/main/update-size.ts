@@ -4,7 +4,7 @@
 // and fetches only the rest. That arithmetic lives here, apart from the
 // updater and the network, so it can be checked with numbers.
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
@@ -63,14 +63,29 @@ export type EstimateDeps = {
  * pays nothing extra for knowing this.
  */
 export async function estimateDownload(deps: EstimateDeps): Promise<number | null> {
-  // nothing cached to patch: the whole file is the honest number
-  let cached: string[] = [];
+  // The downloader patches one exact file: the installer it downloaded last
+  // time, kept at <cache>/installer.exe, against the blockmap saved beside it.
+  // A build installed by hand from a Setup.exe has neither, so there is
+  // nothing to patch and the whole file is the honest number. Promising a
+  // patch that the download then cannot apply is how an offer of 0.9 MB turns
+  // into 159 MB in front of the person paying for it.
+  let installerSize = 0;
   try {
-    cached = readdirSync(deps.cacheDir).filter((name) => name.toLowerCase().endsWith('.exe'));
+    installerSize = statSync(path.join(deps.cacheDir, 'installer.exe')).size;
   } catch {
     return null;
   }
-  if (!cached.length) return null;
+  let cachedMap: Uint8Array;
+  try {
+    cachedMap = readFileSync(path.join(deps.cacheDir, 'current.blockmap'));
+  } catch {
+    return null;
+  }
+  const prev = readBlockMap(cachedMap);
+  if (!prev) return null;
+  // the blockmap has to describe that installer, or the patch will not fit it
+  const described = prev.files[0].sizes.reduce((sum, size) => sum + (size ?? 0), 0);
+  if (!(described > 0) || Math.abs(described - installerSize) > 4096) return null;
   let urls: [URL, URL];
   try {
     urls = await deps.blockMapUrls();
@@ -81,23 +96,8 @@ export async function estimateDownload(deps: EstimateDeps): Promise<number | nul
     const newBytes = await deps.fetchBytes(urls[1]);
     const next = readBlockMap(newBytes);
     if (!next) return null;
-    let cachedMap: Uint8Array | null = null;
-    try {
-      cachedMap = readFileSync(path.join(deps.cacheDir, 'current.blockmap'));
-    } catch {
-      cachedMap = null;
-    }
-    let prev = cachedMap ? readBlockMap(cachedMap) : null;
-    let oldLength = 0;
-    if (!prev) {
-      // no usable blockmap on disk: read the old one from the release, which
-      // costs its own bytes and is why the offer waits until it has them
-      const oldBytes = await deps.fetchBytes(urls[0]);
-      prev = readBlockMap(oldBytes);
-      if (!prev) return null;
-      oldLength = oldBytes.length;
-    }
-    return changedBytes(prev, next) + newBytes.length + oldLength;
+    // what the patch fetches, plus the new blockmap it has to read to plan it
+    return changedBytes(prev, next) + newBytes.length;
   } catch {
     return null;
   }

@@ -4,7 +4,7 @@ import { documentFont, Family } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { BASELINE, measureText } from './fonts';
 import { newId, rotateVec, unionBox } from './geometry';
-import type { Box, FontFamily, ReplaceAnnot, TextStyle } from './types';
+import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
 import type { PDFPageProxy } from './pdf';
 import type { PageView, Viewer } from './viewer';
 
@@ -257,6 +257,42 @@ export function blockLinesRunOff(lines: readonly TextRun[][]): boolean {
  * edited keeps its font, size and colour. The cover hides the words the file
  * draws underneath, exactly as a one-line replacement does.
  */
+/**
+ * The alignment a paragraph already has, read from where its lines sit inside
+ * the block they make together: flush to the right edge with a ragged left one
+ * is right-aligned (what an Arabic paragraph usually is), flush to both edges
+ * is justified, and a short last line says nothing either way. A single line
+ * has no second edge to compare with, so it keeps the plain left default.
+ */
+export function paragraphAlign(lines: readonly TextRun[][]): TextAlign {
+  const boxes = lines.map((line) => {
+    const b = line.map((r) => runBox(r));
+    return { left: Math.min(...b.map((x) => x.x)), right: Math.max(...b.map((x) => x.x + x.w)) };
+  });
+  if (boxes.length < 2) return 'left';
+  const left = Math.min(...boxes.map((b) => b.left));
+  const right = Math.max(...boxes.map((b) => b.right));
+  if (!(right - left > 0)) return 'left';
+  const tol = 1.5;
+  const flushLeft = (b: { left: number }) => b.left - left <= tol;
+  const flushRight = (b: { right: number }) => right - b.right <= tol;
+  // the last line of a paragraph is short by nature, so the rest vote first
+  const body = boxes.slice(0, -1);
+  const last = boxes[boxes.length - 1];
+  // justified: every body line reaches both edges. Two of them are needed to
+  // say so, because one line is the block's own width by definition.
+  if (body.length >= 2 && body.every((b) => flushLeft(b) && flushRight(b))) return 'justify';
+  // right-aligned: the body ends together on the right, and at least one line
+  // starts further in than the block's left edge
+  if (body.every(flushRight) && body.some((b) => !flushLeft(b))) return 'right';
+  if (body.every(flushLeft) && body.some((b) => !flushRight(b))) return 'left';
+  // a two-line paragraph has only one body line, so its last line decides
+  if (body.every(flushRight) && flushRight(last) && !flushLeft(last)) return 'right';
+  if (body.every(flushLeft) && flushLeft(last) && !flushRight(last)) return 'left';
+  const centred = boxes.every((b) => Math.abs((b.left - left) - (right - b.right)) <= Math.max(2, (right - left) * 0.02));
+  return centred ? 'center' : 'left';
+}
+
 export function paragraphReplacement(viewer: Viewer, view: PageView, lines: TextRun[][], run: TextRun): ReplaceAnnot {
   const boxes = lines.map((line) => {
     const b = line.map((r) => runBox(r));
@@ -296,6 +332,9 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
     bold: run.bold,
     italic: run.italic,
     color: ink,
+    // the paragraph keeps the edge it already had: a right-aligned Arabic
+    // paragraph that re-wraps left-aligned is not the same paragraph
+    align: paragraphAlign(lines),
     wrap: right - left,
     cover: { ...cover, color: background },
   };

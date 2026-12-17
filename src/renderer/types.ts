@@ -135,7 +135,12 @@ export interface RedactAnnot extends Base, Box {
   objectDelete?: true;
 }
 
-export type TextAlign = 'left' | 'center' | 'right';
+/**
+ * Where a paragraph's lines sit inside its block. `justify` fills the block:
+ * every line but the last reaches both edges, and the last one sits on the
+ * paragraph's own side.
+ */
+export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 
 export interface TextStyle {
   text: string;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
+import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineTarget, lineWidth, measureText, needsShaping, boxLines } from './fonts';
 import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
@@ -96,7 +96,7 @@ export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
     if (!line) return;
     // The screen font is a stand-in for the PDF font, so stretch each line
     // to the exact width it will have in the saved file.
-    const target = lineWidth(style, line, style.size);
+    const target = lineTarget(style, line, i, lines.length, width);
     const measured = ctx.measureText(line).width;
     const baseline = i * style.size * LINE_HEIGHT + style.size * BASELINE;
     ctx.save();

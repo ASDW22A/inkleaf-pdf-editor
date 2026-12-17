@@ -356,8 +356,24 @@ function wrapLine(style: TextStyle, line: string, width: number): string[] {
 
 /** Horizontal shift of each line inside the block for the alignment. */
 export function lineOffsets(style: TextStyle, blockWidth: number): number[] {
+  const lines = boxLines(style);
+  if (style.align === 'justify') {
+    // every line but the last reaches both edges, which the drawing does by
+    // stretching it; the last line keeps the side the paragraph reads from
+    const rtl = lineDirection(lines.find((line) => line.trim()) ?? '') === 'rtl';
+    return lines.map((line, i) => (i === lines.length - 1 && rtl ? blockWidth - lineWidth(style, line, style.size) : 0));
+  }
   const factor = style.align === 'center' ? 0.5 : style.align === 'right' ? 1 : 0;
-  return boxLines(style).map((line) => (factor ? (blockWidth - lineWidth(style, line, style.size)) * factor : 0));
+  return lines.map((line) => (factor ? (blockWidth - lineWidth(style, line, style.size)) * factor : 0));
+}
+
+/**
+ * The width a line is drawn at. A justified line fills its block; every other
+ * line is drawn at its own width.
+ */
+export function lineTarget(style: TextStyle, line: string, index: number, count: number, blockWidth: number): number {
+  if (style.align === 'justify' && index < count - 1 && blockWidth > 0) return blockWidth;
+  return lineWidth(style, line, style.size);
 }
 
 /** Size of a block of text in its own (unrotated) frame, in points. A box with a width is that wide. */
