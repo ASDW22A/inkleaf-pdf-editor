@@ -2322,7 +2322,9 @@ function renderUpdateStrip() {
   if (failed) {
     // the same calm line the chip carries, where the chip cannot be seen
     text.append(t('Couldn’t check for updates'));
-    strip.title = failed.message;
+    // the same words the chip uses: what a person can do about it, not the
+    // updater's own error text, which is in the debug log
+    strip.title = t('Checking needs an internet connection. If you are online, a firewall or this network may be blocking it. Click to try again.');
     const again = h('button', { type: 'button' }, t('Try again'));
     again.addEventListener('click', (e) => {
       e.stopPropagation();
