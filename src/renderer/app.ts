@@ -2264,10 +2264,6 @@ let runningVersion = '';
  * itself and never takes the pointer, so a drag or a keystroke is never
  * interrupted by an update; it is there whenever he looks.
  */
-/** When the download started, so a quick one is still seen rather than flickering past. */
-let downloadStartedAt = 0;
-/** Shortest time the bar stays up once a download begins. */
-const BAR_MIN_MS = 1200;
 /** Bytes as the megabytes a person thinks in, one decimal under 10 MB. */
 const mb = (bytes: number) => (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0);
 
@@ -2282,8 +2278,56 @@ function renderUpdateBar() {
   }
 }
 
+/** The version whose bar he pressed "later" on: it stays down until the next one. */
+let stripDismissed = '';
+
+/**
+ * The bar across the bottom of the window: the download while it runs, then a
+ * restart he presses. It is the loud one; the chip in the command bar is the
+ * quiet one that is always there.
+ */
+function renderUpdateStrip() {
+  const strip = $('#update-strip');
+  const dl = update?.state === 'downloading' ? update : null;
+  const version = (update && 'version' in update && update.version) || updateVersion;
+  const ready = update?.state === 'ready' && version !== stripDismissed;
+  strip.hidden = !dl && !ready;
+  if (strip.hidden) return;
+  strip.dataset.state = dl ? 'downloading' : 'ready';
+  const text = $('#update-strip-text');
+  const track = $('#update-strip-track');
+  const fill = $('#update-strip-fill');
+  const actions = $('#update-strip-actions');
+  text.replaceChildren();
+  actions.replaceChildren();
+  track.hidden = !dl;
+  if (dl) {
+    const of = dl.total ? t(' of {size} MB', { size: mb(dl.total) }) : '';
+    const full = dl.full ? t(' · the whole file') : '';
+    text.append(t('Updating to {version} · {percent}%{of}{full}', { version, percent: dl.percent, of, full }));
+    fill.style.width = `${Math.max(3, Math.min(100, dl.percent))}%`;
+    return;
+  }
+  // ready: it says so, and it waits for him
+  text.append(t('InkLeaf PDF {version} is ready to install.', { version }));
+  const install = h('button', { class: 'primary', type: 'button' }, t('Restart now'));
+  install.addEventListener('click', (e) => {
+    e.stopPropagation();
+    // a restart with unsaved work asks first, exactly like closing the window
+    void saveAllBeforeClose().then((ok) => ok && api.installUpdate());
+  });
+  const later = h('button', { type: 'button' }, t('Later'));
+  later.addEventListener('click', (e) => {
+    e.stopPropagation();
+    stripDismissed = version;
+    renderUpdateStrip();
+  });
+  actions.append(install, later);
+}
+
 function renderUpdate() {
   renderUpdateBar();
+  renderUpdateStrip();
   const el = $('#update-state');
   const state = update?.state;
   el.dataset.state = state === 'downloading' || state === 'ready' || state === 'error' || state === 'offered' ? state : 'idle';
@@ -2375,7 +2419,6 @@ $('#update-state').addEventListener('click', () => {
 
 function onUpdate(state: UpdateState) {
   update = state;
-  if (state.state !== 'downloading') downloadStartedAt = 0;
   if ((state.state === 'downloading' || state.state === 'ready') && state.version) updateVersion = state.version;
   switch (state.state) {
     case 'checking':
@@ -2385,27 +2428,14 @@ function onUpdate(state: UpdateState) {
       toast(t('InkLeaf PDF is up to date.'), 'success');
       break;
     case 'ready': {
-      // He asked for this one to be a prompt, with the two choices spelled
-      // out. It arrives after the bar has been up long enough to be seen,
-      // so a download that takes a tenth of a second still reads as a
-      // download and not as a jump.
+      // The bar at the bottom of the window says it is done and holds the
+      // restart, which happens when he presses it and not before. There is no
+      // dialog: one over a page he is editing is the app taking itself away.
       const version = state.version || updateVersion;
-      const wait = Math.max(0, BAR_MIN_MS - (Date.now() - downloadStartedAt));
-      window.setTimeout(() => {
-        toast(t('InkLeaf PDF {version} is ready to install.', { version }), 'success', 8000);
-        void modal({
-          title: t('Update {version} is ready', { version }),
-          body: t('InkLeaf PDF {version} has downloaded. Install it now and the app restarts into it, or keep working and use it next time.', { version }),
-          buttons: [{ label: t('Later'), value: 'later' }, { label: t('Install now'), value: 'install', primary: true }],
-        }).then((choice) => {
-          if (choice !== 'install') return;
-          void saveAllBeforeClose().then((ok) => ok && api.installUpdate());
-        });
-      }, wait);
+      if (version && version !== stripDismissed) stripDismissed = '';
       break;
     }
     case 'downloading':
-      if (!downloadStartedAt) downloadStartedAt = Date.now();
       break;
     case 'error':
       // the chip says so and holds the message; a modal only when he asked

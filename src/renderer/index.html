@@ -134,6 +134,15 @@
     </main>
   </div>
 
+  <!-- The update, across the bottom of the window: progress while it
+       downloads, then a restart he presses. Never restarts on its own. -->
+  <div id="update-strip" class="update-strip" hidden>
+    <span id="update-strip-icon" class="update-strip-icon" aria-hidden="true"></span>
+    <span id="update-strip-text" class="update-strip-text"></span>
+    <span id="update-strip-track" class="update-strip-track" aria-hidden="true"><i id="update-strip-fill"></i></span>
+    <span id="update-strip-actions" class="update-strip-actions"></span>
+  </div>
+
   <div id="menus"></div>
   <div id="modal-root"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
