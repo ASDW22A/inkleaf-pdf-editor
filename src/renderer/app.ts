@@ -2417,15 +2417,17 @@ function renderUpdateChip() {
     return;
   }
   if (update?.state === 'check-failed') {
-    // calm: the check did not go through, the reason is in the tooltip, and
-    // pressing the chip tries again
+    // calm: the check did not go through, and pressing the chip tries again.
+    // The tooltip says what a person can do about it; the updater's own error
+    // text is in the debug log, not in his face.
     el.append(t('Couldn’t check for updates'));
-    el.title = update.message;
+    el.title = t('Checking needs an internet connection. If you are online, a firewall or this network may be blocking it. Click to try again.');
     return;
   }
   if (update?.state === 'error') {
     el.append(t('Update failed'));
-    el.title = update.message;
+    // the details are in the window the click opens, not in the hover
+    el.title = t('The update didn’t finish. Click to see what happened and to try again.');
     return;
   }
   if (update?.state === 'downloading') {
