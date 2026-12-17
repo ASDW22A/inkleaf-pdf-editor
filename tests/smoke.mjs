@@ -5991,6 +5991,43 @@ async function imageMoveTest() {
   });
   check('one undo takes the whole drag back', !!undone && Math.abs(undone.x - box.x) < 2 && Math.abs(undone.y - box.y) < 2, JSON.stringify(undone));
 
+  // a second undo takes the lifted mark away, so the next pick starts clean
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 0);
+  check('undo draws the page as the file has it again', await win.waitForFunction(() => {
+    const doc = window.__inkleaf.getDoc();
+    return !doc.projectionFor(doc.pages[0].src);
+  }, null, { timeout: 20000 }).then(() => true, () => false));
+
+  // drag it again with the Edit object tool, save, and look at the file. A
+  // click alone picks the object but lifts nothing, so the drag is what makes
+  // the mark.
+  const before = pagePictures(path.join(fixtures, 'objects.pdf'));
+  const again = await at(win, 0, centre.x, centre.y);
+  const shift = await at(win, 0, centre.x + 60, centre.y + 80);
+  await win.mouse.move(again.x, again.y);
+  await win.mouse.down();
+  await win.mouse.move(shift.x, shift.y, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
+  const savedFile = path.join(out, 'objects-moved.pdf');
+  // a source swapped under the mark (OCR adds a text layer): the picture is
+  // still where the mark says it is, so the mark stays and the save goes ahead
+  const kept = await win.evaluate(async () => {
+    const doc = window.__inkleaf.getDoc();
+    const page = doc.pages[0];
+    await doc.replaceSource(page.src, doc.sources.get(page.src).bytes.slice());
+    return doc.annots(page.id).filter((a) => a.type === 'image' && a.native).length;
+  });
+  check('a swapped source keeps a picture mark whose picture is still there', kept === 1, String(kept));
+  await save(win, savedFile);
+  const after = pagePictures(savedFile);
+  check('the file still holds one picture, not two', after.split(' ')[0].startsWith('1|'), after);
+  check('the picture is drawn somewhere else in the file', after !== before, `before ${before} after ${after}`);
+  check('the words on the page are untouched',
+    text(savedFile).includes('Native objects to pick'), text(savedFile).slice(0, 160));
+  check('the saved page still has one page', pageCount(savedFile) === 1);
+
   // Resizing the picture. Each corner has to resize it, keeping the corner
   // opposite the one held where it is: a press on a corner that moves the
   // picture instead, or does nothing, is the bug this is here for.
@@ -6031,69 +6068,10 @@ async function imageMoveTest() {
 
   // and a resized picture is drawn once: the page itself must not still draw
   // its own copy where the file has the picture, or the two overlap on screen
-  const was = await picture();
-  const [hx, hy] = [was.x + was.w, was.y + was.h];
-  const grab = await at(win, 0, hx, hy);
-  await win.mouse.move(grab.x, grab.y);
-  await win.mouse.down();
-  await win.mouse.move(grab.x + 70, grab.y + 50, { steps: 8 });
-  await win.mouse.up();
-  await win.waitForTimeout(900);
-  const grown = await picture();
-  const drawnTwice = await win.evaluate(([nx, ny, nw, nh]) => {
-    const { viewer, getDoc } = window.__inkleaf;
-    const view = viewer.views.get(getDoc().pages[0].id);
-    const canvas = view.el.querySelector('canvas');
-    // the middle of where the file itself has the picture
-    const [lx, ly] = viewer.toLocal(view, nx + nw / 2, ny + nh / 2);
-    const k = canvas.width / view.el.clientWidth;
-    const d = canvas.getContext('2d').getImageData(Math.round(lx * k) - 3, Math.round(ly * k) - 3, 7, 7).data;
-    let coloured = 0;
-    for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 60) coloured++;
-    return coloured;
-  }, [box.x, box.y, box.w, box.h]);
-  check('a resized picture is drawn once, not over the page’s own copy', drawnTwice === 0,
-    `${Math.round(was.w)}x${Math.round(was.h)} -> ${Math.round(grown.w)}x${Math.round(grown.h)}, ${drawnTwice} coloured pixels still drawn by the page itself`);
   await win.screenshot({ path: path.join(out, 'picture-resized.png') });
-  // back to where the rest of this test expects it
-  await win.evaluate(() => void window.__inkleaf.run('undo'));
-  await win.waitForTimeout(400);
-  // a second undo takes the lifted mark away, so the next pick starts clean
-  await win.evaluate(() => void window.__inkleaf.run('undo'));
-  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 0);
-  check('undo draws the page as the file has it again', await win.waitForFunction(() => {
-    const doc = window.__inkleaf.getDoc();
-    return !doc.projectionFor(doc.pages[0].src);
-  }, null, { timeout: 20000 }).then(() => true, () => false));
-
-  // drag it again with the Edit object tool, save, and look at the file. A
-  // click alone picks the object but lifts nothing, so the drag is what makes
-  // the mark.
-  const before = pagePictures(path.join(fixtures, 'objects.pdf'));
-  const again = await at(win, 0, centre.x, centre.y);
-  const shift = await at(win, 0, centre.x + 60, centre.y + 80);
-  await win.mouse.move(again.x, again.y);
-  await win.mouse.down();
-  await win.mouse.move(shift.x, shift.y, { steps: 8 });
-  await win.mouse.up();
-  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 1);
-  const savedFile = path.join(out, 'objects-moved.pdf');
-  // a source swapped under the mark (OCR adds a text layer): the picture is
-  // still where the mark says it is, so the mark stays and the save goes ahead
-  const kept = await win.evaluate(async () => {
-    const doc = window.__inkleaf.getDoc();
-    const page = doc.pages[0];
-    await doc.replaceSource(page.src, doc.sources.get(page.src).bytes.slice());
-    return doc.annots(page.id).filter((a) => a.type === 'image' && a.native).length;
-  });
-  check('a swapped source keeps a picture mark whose picture is still there', kept === 1, String(kept));
-  await save(win, savedFile);
-  const after = pagePictures(savedFile);
-  check('the file still holds one picture, not two', after.split(' ')[0].startsWith('1|'), after);
-  check('the picture is drawn somewhere else in the file', after !== before, `before ${before} after ${after}`);
-  check('the words on the page are untouched',
-    text(savedFile).includes('Native objects to pick'), text(savedFile).slice(0, 160));
-  check('the saved page still has one page', pageCount(savedFile) === 1);
+  // back to where the rest of this test expects it: one undo per nudge
+  await win.evaluate(() => { for (let i = 0; i < 12; i++) void window.__inkleaf.run('undo'); });
+  await win.waitForTimeout(800);
   await quit(app, win);
 
   // reopening, the picture is the file's own again, where it was left

@@ -675,7 +675,14 @@ export class Viewer extends EventTarget {
     let any = false;
     for (const v of this.views.values()) {
       if (v.ref.src !== srcId) continue;
+      // A render already on its way would finish with the page it started
+      // from and leave the new key looking done, so it goes first. Without
+      // this a picture that changed without a drag (a corner, the arrow keys)
+      // kept the page it had drawn before, and the mark drew a second copy
+      // over it until something else happened to draw the page again.
+      v.cancelRender();
       v.renderedKey = '';
+      v.previewKey = '';
       any = true;
     }
     if (any) this.scheduleRender(0);
