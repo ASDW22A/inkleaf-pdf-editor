@@ -31,7 +31,7 @@ type Drag =
   | { kind: 'line'; view: PageView; id: string; start: Point }
   | { kind: 'erase'; view: PageView; erased: number }
   | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement }
-  | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean }
+  | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean; pressed: Selection }
   | { kind: 'marquee'; view: PageView; start: Point; el: HTMLDivElement; moved: boolean };
 
 /** Who new comments are from; set in the comments panel. */
@@ -1466,8 +1466,20 @@ export class Editor extends EventTarget {
           // pressing one of several keeps them all, so the drag can move the group
           if (this.isSelected(pageId, hit.id)) this.makePrimary(picked);
           else this.select(picked);
-          if (this.selected.length > 1 && hit.type !== 'other') {
-            this.drag = { kind: 'move-many', view, originals: this.selectedAnnots(), start: [ux, uy], moved: false };
+          // The press carries on into a drag of the mark, the way the press that
+          // drew it did: one mark moves on its own, several move together. A
+          // picture the PDF itself drew is still the Edit object tool's to move,
+          // so a group holding one moves the marks around it and leaves it be.
+          const original = doc.annots(pageId).find((a) => a.id === hit.id);
+          const draggable = !!original && original.type !== 'other' && !(original.type === 'image' && original.native);
+          if (this.selected.length > 1) {
+            this.drag = {
+              kind: 'move-many', view, start: [ux, uy], moved: false, pressed: picked,
+              originals: draggable ? this.selectedAnnots() : [],
+            };
+            capture();
+          } else if (draggable) {
+            this.drag = { kind: 'move', view, original: original!, start: [ux, uy], moved: false };
             capture();
           }
         } else {
@@ -2147,7 +2159,12 @@ export class Editor extends EventTarget {
     switch (drag.kind) {
       case 'move-many':
         // one undo step for the whole group, however many marks moved
-        if (drag.moved) doc.commit();
+        if (drag.moved) {
+          if (drag.originals.length) doc.commit();
+        }
+        // a click on one of several leaves just that one selected, so the Delete
+        // that follows takes the mark the press landed on, not the whole group
+        else this.select(drag.pressed);
         break;
       case 'marquee': {
         drag.el.remove();

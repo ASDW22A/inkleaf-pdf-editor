@@ -207,11 +207,10 @@ async function editingTest() {
   await win.waitForTimeout(150);
   check('Ctrl+Z and Ctrl+Y work', keyUndone === undone && (await lastMark()) === before);
 
-  // copy and paste the selected rectangle, then undo the paste. The press has
-  // to land on the rectangle's own edge: its middle lets the click through to
-  // the words behind it, which is what Select is for.
+  // copy and paste the selected rectangle, then undo the paste. The move above
+  // took it 20 points to the right, so the press follows it there.
   await win.click(`[data-tool="select"]`);
-  const rectPoint = await at(win, 0, 380, 640);
+  const rectPoint = await at(win, 0, 400, 640);
   await win.mouse.click(rectPoint.x, rectPoint.y);
   await win.keyboard.press('Control+c');
   await win.keyboard.press('Control+v');
@@ -1997,7 +1996,9 @@ async function selectTextTest() {
   await win.mouse.click(page.x + page.width / 2, page.y + 480);
   check('clicking elsewhere lets go of it', (await selected()) === '');
 
-  // something added on top of the words still moves, rather than selecting them
+  // something added on top of the words moves when it is dragged, rather than
+  // selecting the words underneath it (moving the page's own objects is the
+  // Edit object tool's job, checked in the image test)
   await win.click('#rail [data-tool="text"]');
   await win.mouse.click(page.x + page.width / 2, page.y + page.height / 2);
   await win.keyboard.type('On top');
@@ -2009,15 +2010,7 @@ async function selectTextTest() {
   await win.mouse.move(line.left + 60, line.y, { steps: 8 });
   await win.mouse.up();
   const afterSelect = await win.evaluate(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).at(-1).y);
-  check('Select leaves an added box where it is', Math.abs(afterSelect - before) < 0.5);
-  // moving belongs to the Edit object tool
-  await win.click('#rail [data-tool="object"]');
-  await win.mouse.move(page.x + page.width / 2 + 8, page.y + page.height / 2 - 2);
-  await win.mouse.down();
-  await win.mouse.move(line.left + 60, line.y, { steps: 8 });
-  await win.mouse.up();
-  const after = await win.evaluate(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).at(-1).y);
-  check('the Edit object tool moves it', Math.abs(after - before) > 50);
+  check('Select drags an added box that sits on the words', Math.abs(afterSelect - before) > 20, `${before} -> ${afterSelect}`);
 
   // a drag out in the empty part of the page doesn't grab words from elsewhere
   await win.mouse.move(page.x + 80, page.y + 600);
@@ -6273,6 +6266,38 @@ async function multiSelectTest() {
   await win.evaluate(() => void window.__inkleaf.run('undo'));
   await win.waitForTimeout(500);
   check('one undo brings all three back', (await rects()).length === 3, JSON.stringify(await rects()));
+
+  // a click on one of several leaves just that one, so the Delete that follows
+  // takes the mark the press landed on rather than the whole group
+  await win.keyboard.press('Control+a');
+  await win.waitForTimeout(300);
+  const [onSecond] = await spots([300, 640]);
+  await win.mouse.click(onSecond.x, onSecond.y);
+  await win.waitForTimeout(400);
+  check('a click on one of several leaves just that one', (await chosen()).length === 1, JSON.stringify(await chosen()));
+  await win.keyboard.press('Delete');
+  await win.waitForTimeout(400);
+  check('so Delete takes only that one', (await rects()).length === 2, JSON.stringify(await rects()));
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(400);
+
+  // one mark on its own drags to move, the same gesture that moves a group
+  const alone = await rects();
+  const [grabOne, dropOne] = await spots([160, 640], [200, 610]);
+  await win.mouse.click(grabOne.x, grabOne.y);
+  await win.waitForTimeout(300);
+  await drag(win, grabOne, dropOne);
+  await win.waitForTimeout(400);
+  const dragged = await rects();
+  const picked = (await chosen())[0];
+  const only = alone.find((b) => b.id === picked);
+  const now = dragged.find((b) => b.id === only?.id);
+  check('dragging a single mark moves it', !!now && Math.abs(now.x - (only.x + 40)) < 2 && Math.abs(now.y - (only.y - 30)) < 2,
+    `${JSON.stringify(only)} -> ${JSON.stringify(now)}`);
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(400);
+  const soloBack = (await rects()).find((b) => b.id === only?.id);
+  check('and one undo puts it back', !!soloBack && soloBack.x === only.x && soloBack.y === only.y, JSON.stringify(soloBack));
 
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
