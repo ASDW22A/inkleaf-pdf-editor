@@ -5245,9 +5245,13 @@ font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pike
 def page(body):
     return pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, 595, 842],
         Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)), Contents=pdf.make_stream(body.encode())))
-# a three-line paragraph, then a block well below it
-para = 'BT /F1 12 Tf 17 TL 72 720 Td (The quick brown fox jumps over the lazy dog and keeps) Tj T* (running down the lane until the sun goes in behind the) Tj T* (hill and everything goes quiet for a while) Tj ET'
-pdf.pages.append(page(para + ' BT /F1 12 Tf 72 640 Td (NEXT BLOCK) Tj ET'))
+# a three-line paragraph with room under it, then a block well below. The
+# lines fill the column the way a wrapped paragraph does: three short lines
+# read as a column of separate entries, not as one paragraph.
+para = ('BT /F1 12 Tf 17 TL 72 720 Td (The quick brown fox jumps over the lazy dog and keeps running down the lane until the) Tj T* '
+        '(sun goes in behind the hill and everything goes quiet for a while, and the lamps come on) Tj T* '
+        '(along the road one by one as the evening settles over the valley and the birds go quiet.) Tj ET')
+pdf.pages.append(page(para + ' BT /F1 12 Tf 72 560 Td (NEXT BLOCK) Tj ET'))
 # a one-line paragraph with the next block right under it: no room to reflow into
 tight = 'BT /F1 12 Tf 72 500 Td (A single line with no room under it at all) Tj ET BT /F1 12 Tf 72 470 Td (RIGHT UNDER IT) Tj ET'
 pdf.pages.append(page(tight))
@@ -5273,12 +5277,15 @@ pdf.save(sys.argv[1])
   const lines = await replaces();
   // the edited line's new words, then the paragraph's other lines as they were
   const wanted = 'A different opening line, written out at some length so that it needs more than the one line it replaces '
-    + 'running down the lane until the sun goes in behind the hill and everything goes quiet for a while';
+    + 'sun goes in behind the hill and everything goes quiet for a while, and the lamps come on '
+    + 'along the road one by one as the evening settles over the valley and the birds go quiet.';
   check('a line that no longer fits is re-broken across the paragraph', lines.length >= 2, JSON.stringify(lines));
   check('the words run on in order, nothing lost',
     lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim() === wanted,
     JSON.stringify(lines.map((l) => l.text)));
-  check('and the lines stay inside the paragraph’s width', lines.every((l) => l.w <= 460), JSON.stringify(lines.map((l) => l.w)));
+  // the paragraph's own column runs from x 72 to about x 542, so no line of it
+  // may be wider than that: 472 is the widest line the fixture already has
+  check('and the lines stay inside the paragraph’s width', lines.every((l) => l.w <= 472), JSON.stringify(lines.map((l) => l.w)));
   check('the block below is left alone', !lines.some((l) => l.y < 660), JSON.stringify(lines.map((l) => l.y)));
   await win.click('#rail [data-tool="select"]');
 
