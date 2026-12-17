@@ -76,6 +76,13 @@
   --gold-soft: #fbf1d8;
   --gold-ink: #6b4a05;
 
+  /* paper: the sheet itself, and any smaller picture of it. A window that
+     draws a page - crop, header and footer, watermark, print preview, a
+     comparison page - takes these rather than inventing a grey. */
+  --paper: #ffffff;
+  --paper-edge: rgba(23, 28, 35, 0.10);   /* the hairline round a sheet */
+  --paper-lift: rgba(23, 28, 35, 0.12);   /* the shadow that lifts it off the desk */
+
   /* drawn on the page, which is white in both palettes */
   --mark: #1668d6;
   --mark-soft: rgba(22, 104, 214, 0.10);
@@ -135,6 +142,10 @@
     --gold-soft: #342b16;
     --gold-ink: #f1d68c;
 
+    --paper: #ffffff;
+    --paper-edge: rgba(0, 0, 0, 0.55);
+    --paper-lift: rgba(0, 0, 0, 0.50);
+
     --mark: #2e7be0;
     --mark-soft: rgba(46, 123, 224, 0.14);
     --paper-selection: rgba(46, 123, 224, 0.28);
@@ -183,6 +194,10 @@
   --gold: #e5b850;
   --gold-soft: #342b16;
   --gold-ink: #f1d68c;
+
+  --paper: #ffffff;
+  --paper-edge: rgba(0, 0, 0, 0.55);
+  --paper-lift: rgba(0, 0, 0, 0.50);
 
   --mark: #2e7be0;
   --mark-soft: rgba(46, 123, 224, 0.14);
@@ -658,14 +673,14 @@ button:disabled { cursor: default; }
 .thumb-frame {
   position: relative;
   border-radius: 2px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent), 0 2px 6px color-mix(in srgb, var(--ink) 10%, transparent);
-  background: #fff;
+  box-shadow: 0 0 0 1px var(--paper-edge), 0 2px 6px var(--paper-lift);
+  background: var(--paper);
   line-height: 0;
 }
 .thumb-canvas { width: 132px; height: auto; display: block; border-radius: 2px; }
 /* an XFA form's page, laid out small over its thumbnail (xfa.ts) */
 .thumb-xfa { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transform-origin: 0 0; line-height: normal; }
-.thumb.selected .thumb-frame { box-shadow: 0 0 0 2px var(--accent), 0 2px 6px color-mix(in srgb, var(--ink) 14%, transparent); }
+.thumb.selected .thumb-frame { box-shadow: 0 0 0 2px var(--accent), 0 2px 6px var(--paper-lift); }
 .thumb.current .thumb-label { color: var(--ink); font-weight: 650; }
 .thumb-label { color: var(--ink-3); font-size: 12px; font-weight: 520; font-variant-numeric: tabular-nums; }
 
@@ -742,7 +757,7 @@ button:disabled { cursor: default; }
 .page {
   position: relative;
   flex: none;
-  background: #fff;
+  background: var(--paper);
   box-shadow: var(--page-shadow);
 }
 
@@ -1220,7 +1235,7 @@ button.form-field {
   width: 100%;
   align-self: start;
   border-radius: 2px 2px 0 0;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 4px 12px color-mix(in srgb, var(--ink) 10%, transparent);
+  box-shadow: 0 0 0 1px var(--paper-edge), 0 4px 12px var(--paper-lift);
 }
 .recent-thumb .icon { width: 30px; height: 30px; }
 .recent-meta { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
@@ -1430,7 +1445,7 @@ kbd {
   height: 190px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--paper);
   overflow: hidden;
 }
 .sig-canvas { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
@@ -1455,7 +1470,7 @@ kbd {
   height: 120px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--paper);
   font-size: 46px;
   overflow: hidden;
   white-space: nowrap;
@@ -1996,7 +2011,7 @@ kbd {
 .sign-menu { min-width: 250px; }
 .menu-heading { padding: 8px 10px 4px; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
 .sign-tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 4px 6px 6px; }
-.sign-tile { display: flex; align-items: center; justify-content: center; height: 54px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; cursor: pointer; }
+.sign-tile { display: flex; align-items: center; justify-content: center; height: 54px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); cursor: pointer; }
 .sign-tile:hover { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .sign-tile img { max-width: 100%; max-height: 100%; object-fit: contain; }
 
@@ -2057,7 +2072,7 @@ kbd {
 .cmp-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
 .cmp-badge.old { background: var(--diff-old-bg); color: var(--diff-old-ink); }
 .cmp-badge.new { background: var(--diff-new-bg); color: var(--diff-new-ink); }
-.cmp-page { position: relative; flex: none; background: #fff; box-shadow: var(--page-shadow); }
+.cmp-page { position: relative; flex: none; background: var(--paper); box-shadow: var(--page-shadow); }
 .cmp-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cmp-mark { position: absolute; z-index: 1; border-radius: 2px; mix-blend-mode: multiply; }
 .cmp-mark.old { background: rgba(230, 60, 90, 0.32); box-shadow: 0 0 0 1px rgba(196, 49, 75, 0.6); }
@@ -2294,7 +2309,7 @@ kbd {
   cursor: pointer;
 }
 .scan-thumb.active { border-color: var(--accent); }
-.scan-thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.scan-thumb img { width: 100%; height: 100%; object-fit: contain; background: var(--paper); }
 .scan-thumb span {
   position: absolute; inset-inline-end: 3px; bottom: 3px;
   padding: 0 5px; border-radius: 8px;
@@ -2806,8 +2821,8 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 }
 .print-sheet { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
 .print-sheet img {
-  display: block; width: 100%; height: auto; background: #fff;
-  box-shadow: var(--page-shadow, 0 1px 4px rgba(0, 0, 0, .2)); transition: opacity .15s, filter .15s;
+  display: block; width: 100%; height: auto; background: var(--paper);
+  box-shadow: var(--page-shadow); transition: opacity .15s, filter .15s;
 }
 .print-sheet figcaption { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .print-sheet.skipped img { opacity: .28; filter: grayscale(1); }
@@ -2822,7 +2837,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 
 /* Repeated parts (repeated-parts.ts) */
 .repeated-dialog { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 20px; align-items: start; }
-.repeated-preview { position: relative; line-height: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); background: #fff; }
+.repeated-preview { position: relative; line-height: 0; box-shadow: 0 0 0 1px var(--paper-edge), 0 1px 4px var(--paper-lift); background: var(--paper); }
 .repeated-preview canvas { width: 100%; height: auto; }
 .repeated-box { position: absolute; box-sizing: border-box; min-width: 4px; min-height: 4px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 /* its number, in a little badge on the corner, as in the list */
@@ -2854,8 +2869,8 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-laid-out { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .print-sheet.laid-out { cursor: default; }
 .print-sheet canvas {
-  display: block; max-width: 100%; height: auto; background: #fff;
-  box-shadow: var(--page-shadow, 0 1px 4px rgba(0, 0, 0, .2));
+  display: block; max-width: 100%; height: auto; background: var(--paper);
+  box-shadow: var(--page-shadow);
 }
 .print-options { max-height: min(66vh, 600px); overflow: hidden auto; padding-inline-end: 6px; min-width: 0; }
 .print-options .field-input { width: 100%; min-width: 0; box-sizing: border-box; }
