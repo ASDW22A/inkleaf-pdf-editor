@@ -2301,9 +2301,10 @@ function renderUpdateStrip() {
   // versions behind with nothing on screen to explain it.
   const chipHidden = $('#update-state').offsetParent === null;
   const offered = update?.state === 'offered' && chipHidden ? update : null;
-  strip.hidden = !dl && !ready && !offered;
+  const failed = update?.state === 'check-failed' && chipHidden ? update : null;
+  strip.hidden = !dl && !ready && !offered && !failed;
   if (strip.hidden) return;
-  strip.dataset.state = dl ? 'downloading' : ready ? 'ready' : 'offered';
+  strip.dataset.state = dl ? 'downloading' : ready ? 'ready' : offered ? 'offered' : 'failed';
   const text = $('#update-strip-text');
   const track = $('#update-strip-track');
   const fill = $('#update-strip-fill');
@@ -2316,6 +2317,18 @@ function renderUpdateStrip() {
     const full = dl.full ? t(' · the whole file') : '';
     text.append(t('Updating to {version} · {percent}%{of}{full}', { version, percent: dl.percent, of, full }));
     fill.style.width = `${Math.max(3, Math.min(100, dl.percent))}%`;
+    return;
+  }
+  if (failed) {
+    // the same calm line the chip carries, where the chip cannot be seen
+    text.append(t('Couldn’t check for updates'));
+    strip.title = failed.message;
+    const again = h('button', { type: 'button' }, t('Try again'));
+    again.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.checkForUpdates();
+    });
+    actions.append(again);
     return;
   }
   if (offered) {
@@ -3315,9 +3328,14 @@ async function renderWelcome() {
       ),
       h('footer', { class: 'home-foot' },
         h('span', {}, ...richText(t('Built by {name}, free and open source'), { name: h('strong', {}, 'EPD') })),
-        // the version, on the screen he sees most: no document has to be open
-        h('button', { class: 'coffee-link', 'data-command': 'about', title: t('Version {version}', { version: runningVersion }) },
-          runningVersion ? `v${runningVersion}` : ''),
+        // the version, on the screen he sees most, and it is the shortest way
+        // to ask about a new one: pressing it checks, and the answer comes in
+        // the same words the chip and the strip use
+        h('button', {
+          class: 'coffee-link',
+          'data-command': 'check-updates',
+          title: t('Version {version}. Press to check for updates.', { version: runningVersion }),
+        }, runningVersion ? `v${runningVersion}` : ''),
         h('button', { class: 'coffee-link', 'data-command': 'donate' }, icon('coffee'), t('Buy me a coffee')),
       ),
     ),

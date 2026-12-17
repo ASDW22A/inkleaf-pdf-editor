@@ -105,5 +105,23 @@ const look = (win) => win.evaluate(() => {
   await app.close();
 }
 
+// --- 4. the version on the welcome screen asks for him ----------------------
+{
+  const { app, win } = await launch([]);
+  await win.waitForTimeout(1500);
+  const version = win.locator('.home-foot [data-command="check-updates"]');
+  check('the version on the welcome screen is a press', (await version.count()) === 1, String(await version.count()));
+  check('and it says what pressing it does', ((await version.getAttribute('title')) ?? '').length > 0);
+  // a check that fails with nothing open has no chip to sit in: it comes down
+  await win.evaluate(() => window.__inkleafUpdate({ state: 'check-failed', message: 'net::ERR_INTERNET_DISCONNECTED' }));
+  await win.waitForTimeout(300);
+  const seen = await look(win);
+  check('a failed check is on screen with nothing open', seen.stripSeen, JSON.stringify(seen));
+  check('in the same words as the chip', /check for updates/i.test(seen.stripText), seen.stripText);
+  check('with a Try again', seen.stripButtons.some((b) => /try again/i.test(b)), JSON.stringify(seen.stripButtons));
+  await win.screenshot({ path: '/downloads/offer-check-failed-welcome.png' });
+  await app.close();
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll good.');
 process.exit(failures ? 1 : 0);
