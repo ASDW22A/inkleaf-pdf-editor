@@ -30,6 +30,23 @@ const cache = new WeakMap<object, Promise<TextRun[]>>();
 export const ASCENT = 0.9;
 export const DESCENT = 0.24;
 
+/**
+ * How far a run's glyphs actually reach above and below the baseline: the ink,
+ * as against ASCENT and DESCENT, which are the roomier typographic line box
+ * (hit-testing a line shouldn't need the exact pixel).
+ *
+ * Every box that becomes a redaction rect has to be the ink box. The core
+ * takes out each glyph a box touches, not only the ones it swallows whole, so
+ * a cover built on the line box would reach into the descenders of the line
+ * above and take that line out with it.
+ *
+ * Both sit a little inside the core's own glyph box (0.75 above the baseline,
+ * 0.22 below, core/src/redact.rs): a cover still has to reach the glyph to take
+ * it out, and must not reach the next line.
+ */
+export const INK_ASCENT = 0.72;
+export const INK_DESCENT = 0.21;
+
 function guessFamily(family: string, name: string): FontFamily {
   const s = `${family} ${name}`.toLowerCase();
   if (/mono|courier|consol|menlo/.test(s)) return 'mono';
@@ -100,7 +117,7 @@ export function runBox(run: TextRun, pad = 0.6): Box {
     const [dx, dy] = rotateVec(lx, ly, run.angle);
     return [run.x + dx, run.y + dy];
   };
-  const top = run.size * ASCENT, bottom = -run.size * DESCENT;
+  const top = run.size * INK_ASCENT, bottom = -run.size * INK_DESCENT;
   return unionBox([corner(-pad, bottom), corner(run.width + pad, bottom), corner(-pad, top), corner(run.width + pad, top)]);
 }
 

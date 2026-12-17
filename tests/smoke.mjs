@@ -3628,6 +3628,35 @@ print(' '.join(map(str, counts)))
   }
 
   {
+    // a box dragged over the top of a line by eye, stopping short of its
+    // bottom: the words are still under the box, so they have to go. They used
+    // to stay, and came back out of the saved file in pdftotext.
+    const { app, win, errors } = await launch(path.join(fixtures, 'redact-hidden.pdf'));
+    await waitForPages(win);
+    const r = await win.evaluate(async () => {
+      const { getDoc, exportPdf } = window.__inkleaf;
+      const doc = getDoc();
+      // DIRECTSECRET is drawn at y 720 in 12pt, so its ink runs 717.5 to 728.6:
+      // this box clips its top and nothing below 724
+      doc.addAnnot(doc.pages[0].id, { id: 'top-clip', type: 'redact', color: '#000000', x: 60, y: 724, w: 400, h: 20 });
+      try {
+        return { bytes: Array.from((await exportPdf(doc, undefined, { requireCleanUp: true })).bytes) };
+      } catch (err) {
+        return { error: String(err?.message ?? err) };
+      }
+    });
+    check('a box over the top of a line saves', !!r.bytes, r.error);
+    const file = path.join(dir, 'top-clip.pdf');
+    fs.writeFileSync(file, Buffer.from(r.bytes ?? []));
+    const left = wordsIn(file, ['DIRECTSECRET']);
+    check('the line the box only clipped is taken out', left.length === 0, `still there: ${left.join(', ')}`);
+    const kept = wordsIn(file, ['XOBJSECRET', 'PUBLICTEXT']);
+    check('what the box never reached is kept', kept.length === 2, `kept: ${kept.join(', ')}`);
+    check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+    await quit(app, win);
+  }
+
+  {
     const { app, win } = await launch(path.join(fixtures, 'redact-unmeasured.pdf'));
     await waitForPages(win);
     const r = await redactAndSave(win);

@@ -4,9 +4,14 @@
 //!
 //! The idea is the same one Acrobat's redaction uses: replay the content
 //! stream with a minimal graphics/text state machine, work out where each
-//! glyph lands in user space, and when a glyph's centre lies inside a
-//! redaction box, drop it from the string and put a positioning adjustment in
-//! its place so the glyphs after it don't shift.
+//! glyph lands in user space, and when a redaction box covers any part of a
+//! glyph, drop it from the string and put a positioning adjustment in its
+//! place so the glyphs after it don't shift.
+//!
+//! Touching is enough, not swallowing: a box has to cover part of the glyph,
+//! not its middle. People drag a band over a line by eye and land a little
+//! short of the top or the bottom of it most of the time, and a word left
+//! alive under the black box is the one thing a redaction must never do.
 
 use crate::fonts::FontMetrics;
 use crate::lexer::{parse_ops, Op, Operand};
@@ -20,6 +25,17 @@ pub struct Rect {
     pub x1: f64,
     pub y1: f64,
 }
+
+/// How far above the baseline a glyph can reach, in ems. Caps stop at about
+/// 0.72 and the tallest ascenders just past 0.75.
+const GLYPH_TOP: f64 = 0.75;
+/// How far below the baseline a glyph can reach, in ems: descenders.
+const GLYPH_BOTTOM: f64 = -0.22;
+/// How much of a glyph a box has to cover for the glyph to count as under it.
+/// Glyphs sit edge to edge, so a box that stops exactly on the boundary
+/// between two of them has covered neither, and a hair of slack keeps a
+/// covered glyph's neighbours.
+const EDGE: f64 = 1e-3;
 
 impl Rect {
     fn contains(&self, x: f64, y: f64) -> bool {
@@ -37,6 +53,15 @@ impl Rect {
 
     pub fn contains_point(&self, x: f64, y: f64) -> bool {
         self.contains(x, y)
+    }
+
+    /// True when the box covers part of `area` (a glyph's own box), by more
+    /// than a hair. Touching an edge alone covers nothing.
+    pub fn covers(&self, area: [f64; 4]) -> bool {
+        let (lx, hx) = (self.x0.min(self.x1), self.x0.max(self.x1));
+        let (ly, hy) = (self.y0.min(self.y1), self.y0.max(self.y1));
+        let (al, ab, ar, at) = (area[0].min(area[2]), area[1].min(area[3]), area[0].max(area[2]), area[1].max(area[3]));
+        (hx.min(ar) - lx.max(al)) > EDGE && (hy.min(at) - ly.max(ab)) > EDGE
     }
 }
 
@@ -271,10 +296,10 @@ impl<'a> Redactor<'a> {
                             &[fs * th, 0.0, 0.0, fs, 0.0, self.gs.rise],
                             &mul(&self.tm, &self.gs.ctm),
                         );
-                        // a third of the way up the em box is a fair "centre" for
-                        // Latin text, sitting above the baseline but below caps
-                        let (cx, cy) = apply(&trm, w0 * 0.5, 0.33);
-                        let hit = self.rects.iter().any(|r| r.contains(cx, cy));
+                        // the glyph's own box: its advance across, and the
+                        // ink it can reach above and below the baseline
+                        let area = bounds(&trm, 0.0, GLYPH_BOTTOM, w0, GLYPH_TOP);
+                        let hit = self.rects.iter().any(|r| r.covers(area));
 
                         if hit {
                             removed_any = true;
@@ -661,6 +686,68 @@ mod tests {
         let (out, report) = redact_stream(content, &fonts, &[rect], IDENTITY);
         assert_eq!(report.removed_glyphs, 0);
         assert_eq!(out, content);
+    }
+
+    /// Two 10pt Courier lines, 12pt apart: "Total due" at y 700 and
+    /// "Second line" at y 688, both starting at x 100. Each glyph is 6pt
+    /// wide, so glyph boxes run 100, 106, 112, ... and the ink reaches 2.2pt
+    /// below the baseline and 7.5pt above it.
+    const TWO_LINES: &[u8] = b"BT /F1 10 Tf 100 700 Td (Total due) Tj 0 -12 Td (Second line) Tj ET";
+
+    #[test]
+    fn a_box_over_the_top_of_a_line_takes_the_line_out() {
+        let fonts = monospace("F1");
+        // the upper third of the first line: 703 to 708, short of both ends
+        let rect = Rect { x0: 99.0, y0: 703.0, x1: 160.0, y1: 708.0 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 9, "the whole first line");
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains("Total"), "{text}");
+        assert!(text.contains("(Second line) Tj"), "the second line stays: {text}");
+    }
+
+    #[test]
+    fn a_box_over_the_bottom_of_a_line_takes_the_line_out() {
+        let fonts = monospace("F1");
+        // 696 to 699: only the descender end of the first line, and clear of
+        // the second line's ink, which starts at 695.5
+        let rect = Rect { x0: 99.0, y0: 696.0, x1: 160.0, y1: 699.0 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 9, "the whole first line");
+        assert!(String::from_utf8(out).unwrap().contains("(Second line) Tj"));
+    }
+
+    #[test]
+    fn a_box_over_one_word_takes_only_that_word() {
+        let fonts = monospace("F1");
+        // "due" is the 7th to 9th glyph: x 136 to 154, clipped at the top
+        let rect = Rect { x0: 136.0, y0: 703.0, x1: 154.0, y1: 708.0 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 3);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("<546F74616C20>"), "Total stays: {text}");
+        assert!(!text.contains("647565"), "due is gone: {text}");
+    }
+
+    #[test]
+    fn a_box_in_the_gap_between_two_lines_leaves_both_alone() {
+        let fonts = monospace("F1");
+        // 695.8 to 697.5 sits between the first line's descenders (697.8) and
+        // the second line's ascenders (695.5): it covers no ink at all
+        let rect = Rect { x0: 99.0, y0: 695.8, x1: 160.0, y1: 697.5 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 0);
+        assert_eq!(out, TWO_LINES);
+    }
+
+    #[test]
+    fn a_box_stopping_on_a_glyph_edge_takes_nothing_from_it() {
+        let fonts = monospace("F1");
+        // ends exactly where the third glyph (x 112..118) begins
+        let rect = Rect { x0: 99.0, y0: 700.0, x1: 112.0, y1: 707.0 };
+        let (out, report) = redact_stream(b"BT /F1 10 Tf 100 700 Td (ABCD) Tj ET", &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 2, "A and B, not C");
+        assert!(String::from_utf8(out).unwrap().contains("<4344>"), "C and D stay");
     }
 
     #[test]

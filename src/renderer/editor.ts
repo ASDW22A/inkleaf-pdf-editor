@@ -8,7 +8,7 @@ import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStro
 import { turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
-import { blockHasOtherStyles, blockLinesRunOff, breakLines, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
+import { blockHasOtherStyles, blockLinesRunOff, breakLines, INK_ASCENT, INK_DESCENT, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
@@ -273,7 +273,7 @@ export class Editor extends EventTarget {
       const y = first ? first.y : lastBaseline - (i - paragraph.length + 1) * leading;
       const angle = first ? first.angle : annot.angle;
       const [dx, dy] = rotateVec(0, annot.size * BASELINE, angle);
-      const cover = line ? boxUnion(line.map((r) => runBox(r))) : { x, y: y - annot.size * 0.24, w: width, h: annot.size * 1.14 };
+      const cover = line ? boxUnion(line.map((r) => runBox(r))) : { x, y: y - annot.size * INK_DESCENT, w: width, h: annot.size * (INK_ASCENT + INK_DESCENT) };
       const text = lines[i] ?? '';
       doc.addAnnot(pageId, { ...annot, id: newId('r'), x: x + dx, y: y + dy, angle, text, cover: { ...cover, color: annot.cover.color } });
     }
@@ -797,7 +797,9 @@ export class Editor extends EventTarget {
       // the original words have to leave the page as well as the file, or they
       // stay where they were while the copy moves away from them
       const cover = runBox(run);
-      const pad = 1;
+      // a hair wider, to catch an edge that falls a fraction outside the box;
+      // any wider and it would reach the line above at single spacing
+      const pad = 0.25;
       doc.addAnnot(view.ref.id, {
         id: newId('obj'), type: 'redact', x: cover.x - pad, y: cover.y - pad, w: cover.w + pad * 2, h: cover.h + pad * 2,
         color: '#ffffff', objectDelete: true,
@@ -1060,8 +1062,10 @@ export class Editor extends EventTarget {
     if (!sel || !doc) return false;
     // a hair wider than the object: the box comes from the operator that drew
     // it, and the edge pixels can fall a fraction outside it, which would leave
-    // a sliver of the deleted object behind
-    const pad = 1;
+    // a sliver of the deleted object behind. No wider than a hair, because the
+    // save takes out whatever the box touches, and a whole point above a line
+    // of single-spaced text reaches the line above it
+    const pad = 0.25;
     const box = { x: sel.box.x - pad, y: sel.box.y - pad, w: sel.box.w + pad * 2, h: sel.box.h + pad * 2 };
     doc.addAnnot(sel.pageId, {
       // white: the save strips what is under the box, so the page is left as
@@ -1085,8 +1089,8 @@ export class Editor extends EventTarget {
     const view = sel && this.viewer.views.get(sel.pageId);
     if (!sel || !doc || !asset || !view) return false;
     // the new picture takes the old one's box exactly; only the redaction that
-    // removes the original is a point wider, so no edge of it is left behind
-    const pad = 1;
+    // removes the original is a hair wider, so no edge of it is left behind
+    const pad = 0.25;
     const box = sel.box;
     const cover = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
     const annot: ImageAnnot = {
