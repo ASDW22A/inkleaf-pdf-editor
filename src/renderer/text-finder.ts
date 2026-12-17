@@ -216,6 +216,41 @@ export function looksWrapped(lines: readonly TextRun[][]): boolean {
 }
 
 /**
+ * Whether the block's words all share one style. One replacement mark carries
+ * one style, so re-flowing a paragraph with a larger word in it, or a bold
+ * name, would quietly restyle the words that differ: those blocks are edited a
+ * line at a time instead.
+ */
+export function blockHasOtherStyles(lines: readonly TextRun[][], runs: readonly TextRun[], run: TextRun): boolean {
+  const boxes = lines.flat().map((r) => runBox(r));
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.w));
+  const top = Math.max(...boxes.map((b) => b.y + b.h));
+  const bottom = Math.min(...boxes.map((b) => b.y));
+  const same = (a: TextRun) => Math.abs(a.size - run.size) < 0.6 && a.bold === run.bold && a.italic === run.italic && a.font === run.font;
+  return runs.some((r) => {
+    if (same(r)) return false;
+    const b = runBox(r);
+    return b.x < right && b.x + b.w > left && b.y < top && b.y + b.h > bottom;
+  });
+}
+
+/**
+ * Whether the block's last line runs to its right edge, so its words carry on
+ * somewhere else — the next page, the next column — and re-flowing what is
+ * here would move words that belong to what is not.
+ */
+export function blockLinesRunOff(lines: readonly TextRun[][]): boolean {
+  if (lines.length < 2) return false;
+  const widths = lines.map((line) => {
+    const boxes = line.map((r) => runBox(r));
+    return Math.max(...boxes.map((b) => b.x + b.w)) - Math.min(...boxes.map((b) => b.x));
+  });
+  const block = Math.max(...widths);
+  return block > 0 && widths[widths.length - 1] > block * 0.98;
+}
+
+/**
  * A whole paragraph as one mark, so an edit to any of its lines re-wraps the
  * paragraph inside its own block: the words are laid out again from the block's
  * left margin to its right one, the lines below move up or down, and the run he

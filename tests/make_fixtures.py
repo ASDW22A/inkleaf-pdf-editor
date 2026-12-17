@@ -536,6 +536,67 @@ def objects(path):
     c.save()
 
 
+# --- the typing and re-flow limits: a rotated paragraph, a paragraph with two
+# sizes in it, and a paragraph that runs over a page break
+PARAGRAPH = [
+    "The hotel keeps a small library in the corner of the lobby,",
+    "and guests are welcome to borrow any book for the length of",
+    "their stay. Please return it to the shelf before you leave,",
+    "so the next guest finds it where you did.",
+]
+
+
+def typing_limits(folder):
+    """A page whose paragraph is turned 30 degrees."""
+    c = canvas.Canvas(str(folder / "rotated.pdf"), pagesize=A4)
+    c.saveState()
+    c.translate(120, 420)
+    c.rotate(30)
+    c.setFont("Helvetica", 12)
+    for i, line in enumerate(PARAGRAPH):
+        c.drawString(0, -i * 16, line)
+    c.restoreState()
+    c.showPage()
+    c.save()
+
+    """A wrapped paragraph with one word set larger than the rest."""
+    c = canvas.Canvas(str(folder / "twosize.pdf"), pagesize=A4)
+    c.setFont("Helvetica", 12)
+    c.drawString(72, 700, PARAGRAPH[0])
+    c.drawString(72, 684, "and guests are ")
+    c.setFont("Helvetica", 16)
+    c.drawString(72 + pdfmetrics.stringWidth("and guests are ", "Helvetica", 12), 684, "welcome")
+    c.setFont("Helvetica", 12)
+    c.drawString(72 + pdfmetrics.stringWidth("and guests are welcome ", "Helvetica", 12), 684, "to borrow any book")
+    c.drawString(72, 668, "for the length of their stay. Please return it to the")
+    c.drawString(72, 652, "shelf before you leave, so the next guest finds it where")
+    c.drawString(72, 636, "you did.")
+    c.showPage()
+    c.save()
+
+    """A paragraph whose four full lines end at the bottom of page one, and
+    whose last words are at the top of page two."""
+    c = canvas.Canvas(str(folder / "split.pdf"), pagesize=A4)
+    c.setFont("Helvetica", 12)
+    carried = [PARAGRAPH[0], PARAGRAPH[1], PARAGRAPH[2]]
+    # the last line on the page has to run to the block's right edge, the way a
+    # line whose words carry on over the break does
+    widest = max(pdfmetrics.stringWidth(line, "Helvetica", 12) for line in carried)
+    tail = "so the next guest finds it where you did."
+    for word in ("Please", "leave", "a", "note", "in", "the", "book"):
+        if pdfmetrics.stringWidth(tail, "Helvetica", 12) >= widest:
+            break
+        tail += " " + word
+    carried.append(tail)
+    for i, line in enumerate(carried):
+        c.drawString(72, 130 - i * 16, line)
+    c.showPage()
+    c.setFont("Helvetica", 12)
+    c.drawString(72, 760, "note in the book, and the desk will shelve it again.")
+    c.showPage()
+    c.save()
+
+
 sample(out / "sample.pdf")
 objects(out / "objects.pdf")
 office(out)
@@ -550,6 +611,7 @@ redact_hidden(out / "redact-hidden.pdf")
 redact_unmeasured(out / "redact-unmeasured.pdf")
 xfa_scripts(out / "xfa-scripts.pdf")
 xfa_flow(out / "xfa-flow.pdf")
+typing_limits(out)
 subprocess.run(["qpdf", "--encrypt", "", "owner-secret", "256", "--modify=none", "--",
                 str(out / "sample.pdf"), str(out / "owner-locked.pdf")], check=True)
 subprocess.run(["qpdf", "--encrypt", "open-sesame", "owner-secret", "256", "--",

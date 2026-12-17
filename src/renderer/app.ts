@@ -143,10 +143,15 @@ editor.addEventListener('textedit-none', (event) => {
 // into something that will not lay itself out again.
 const toldNoReflow = new Set<string>();
 editor.addEventListener('textedit-noreflow', (event) => {
-  const { pageId } = (event as CustomEvent<{ pageId: string }>).detail;
+  const { pageId, reason } = (event as CustomEvent<{ pageId: string; reason?: 'mixed' | 'runsOff' | 'column' }>).detail;
   if (toldNoReflow.has(pageId)) return;
   toldNoReflow.add(pageId);
-  toast(t('This block is a column of separate lines rather than a paragraph, so the words will not re-flow. Edit a line at a time here.'), 'info', 8000);
+  const why = reason === 'mixed'
+    ? t('This block mixes sizes or styles, so its words will not re-flow as one paragraph. Edit a line at a time here.')
+    : reason === 'runsOff'
+      ? t('This block runs off the edge of its column or page, so its words will not re-flow as one paragraph. Edit a line at a time here.')
+      : t('This block is a column of separate lines rather than a paragraph, so the words will not re-flow. Edit a line at a time here.');
+  toast(why, 'info', 8000);
 });
 const thumbs = new Thumbnails($('#thumbs'), viewer, getDoc);
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));

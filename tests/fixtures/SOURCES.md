@@ -14,3 +14,12 @@ Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
   page. The copy here is `test/pdfs/xfa_filled_imm1344e.pdf` from the pdf.js
   project (https://github.com/mozilla/pdf.js), where it's used for the same
   kind of test. The names and answers in it are made up.
+
+- `rotated.pdf`, `twosize.pdf`, `split.pdf`: the typing and re-flow limits. One
+  page whose paragraph is turned 30 degrees, one wrapped paragraph with a word
+  set larger than the rest, and one paragraph whose four full lines end at the
+  bottom of page one with its last words at the top of page two. Made by
+  `typing_limits()` in `tests/make_fixtures.py`.
+
+- `paragraph.pdf`, `column.pdf`: written by hand as the smallest possible PDFs,
+  one wrapped paragraph and one column of short entries.

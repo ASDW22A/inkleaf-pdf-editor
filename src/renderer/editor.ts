@@ -8,7 +8,7 @@ import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStro
 import { turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
-import { breakLines, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
+import { blockHasOtherStyles, blockLinesRunOff, breakLines, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
@@ -1751,9 +1751,16 @@ export class Editor extends EventTarget {
       // — a column of short entries, a table's cells — is edited as the single
       // line it is, and the panel says the words will not re-flow.
       const lines = paragraphOf(runs, run);
-      const wrapped = looksWrapped(lines);
+      const prose = looksWrapped(lines);
+      const mixed = prose && blockHasOtherStyles(lines, runs, run);
+      // a block whose last line runs to its right edge has words somewhere else
+      const runsOff = !mixed && blockLinesRunOff(lines);
+      const wrapped = prose && !mixed && !runsOff;
       const annot = wrapped ? paragraphReplacement(this.viewer, view, lines, run) : replacementFor(this.viewer, view, run);
-      if (lines.length > 1 && !wrapped) this.dispatchEvent(new CustomEvent('textedit-noreflow', { detail: { pageId } }));
+      if (lines.length > 1 && !wrapped) {
+        const reason = mixed ? 'mixed' : runsOff ? 'runsOff' : 'column';
+        this.dispatchEvent(new CustomEvent('textedit-noreflow', { detail: { pageId, reason } }));
+      }
       // Keep the line's own font when it's embedded and safe to reuse.
       // Usually it's already loaded from hovering; don't keep the click
       // waiting long if it isn't.
