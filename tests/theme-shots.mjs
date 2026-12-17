@@ -201,6 +201,22 @@ await shot('theme-dark-ribbon');
 await win.evaluate(() => window.__inkleaf.run('toggle-ribbon'));
 await win.waitForTimeout(700);
 
+// --- "System setting", the default: with no theme named, the palette follows
+// the operating system's own light or dark mode ---------------------------
+await win.evaluate(() => window.__inkleaf.run('theme-system'));
+for (const scheme of ['dark', 'light']) {
+  await win.emulateMedia({ colorScheme: scheme });
+  await win.waitForTimeout(500);
+  const seen = await win.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    return { attr: document.documentElement.dataset.theme ?? '', panel: cs.getPropertyValue('--panel').trim() };
+  });
+  const want = scheme === 'dark' ? '#24272c' : '#ffffff';
+  const bad = await audit();
+  check(`system setting: the window follows a ${scheme} system`, seen.attr === '' && seen.panel.toLowerCase() === want && bad.length === 0, JSON.stringify({ ...seen, bad: bad.slice(0, 4) }));
+}
+await win.emulateMedia({ colorScheme: null });
+
 if (errors.length) {
   check('no page errors', false, errors.join(' | '));
 } else check('no page errors', true);
