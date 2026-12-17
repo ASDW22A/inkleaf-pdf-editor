@@ -351,6 +351,13 @@ export interface Snapshot {
   pages: PageRef[];
   annots: Record<string, Annot[]>;
   forms: Record<string, FormValue>;
+  /**
+   * An XFA form's answers, as pdf.js's annotation storage holds them, by field
+   * id. An XFA form is laid out and filled in by pdf.js, not by us, so this is
+   * the only copy the document keeps; without it a typed answer is work the
+   * document can't see, undo or warn about.
+   */
+  xfa: Record<string, unknown>;
   decor: Decor;
   /** Bookmarks, once edited in Inkleaf; null keeps the file's own. */
   outline: OutlineItem[] | null;

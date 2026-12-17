@@ -398,6 +398,13 @@ function onDocChange(event: Event) {
     editor.layoutGrips();
   }
   if (kind === 'forms' || kind === 'all') forms.sync();
+  if (kind === 'xfa' || kind === 'all') {
+    // an answer typed into an XFA form is unsaved work as it is typed
+    updateSaveState();
+    reportDocumentState();
+    document.querySelector('#tabs .tab.active')?.classList.toggle('dirty', !!doc?.dirty);
+  }
+  if (kind === 'xfa-restored') xfaPages.apply(doc);
   if (kind === 'decor' || kind === 'all') {
     viewer.redraw();
     thumbs.schedule();
@@ -423,6 +430,12 @@ function updateChrome() {
   updatePager();
   renderTabs();
   updateRibbon();
+  reportDocumentState();
+  engine?.notify();
+}
+
+/** Tells the window whether there is unsaved work: its title dot and its close prompt. */
+function reportDocumentState() {
   const dirtyTabs = tabs.filter((t) => t.doc.dirty);
   api.setDocumentState({
     title: doc?.name ?? '',
@@ -431,7 +444,6 @@ function updateChrome() {
     dirtyCount: dirtyTabs.length,
     dirtyName: dirtyTabs[0]?.doc.name ?? '',
   });
-  engine?.notify();
 }
 
 function updatePager() {

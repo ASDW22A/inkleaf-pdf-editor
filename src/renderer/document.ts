@@ -24,7 +24,7 @@ export interface Asset {
   height: number;
 }
 
-export type ChangeKind = 'pages' | 'annots' | 'forms' | 'decor' | 'outline' | 'all';
+export type ChangeKind = 'pages' | 'annots' | 'forms' | 'xfa' | 'xfa-restored' | 'decor' | 'outline' | 'all';
 
 export interface ChangeDetail {
   kind: ChangeKind;
@@ -63,7 +63,7 @@ export class EditorDoc extends EventTarget {
   /** Set when the original file was password-protected or locked. */
   wasProtected = false;
 
-  private state: Snapshot = { pages: [], annots: {}, forms: {}, decor: NO_DECOR, outline: null };
+  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null };
   /** Changes outside the undo history (OCR adds a text layer to a source). */
   private sourceEdits = 0;
   private sourceEditsSaved = 0;
@@ -473,6 +473,22 @@ export class EditorDoc extends EventTarget {
     this.emit({ kind: 'forms' });
   }
 
+  /** The answers an XFA form is holding, by field id. */
+  get xfaAnswers(): Record<string, unknown> {
+    return this.state.xfa;
+  }
+
+  /**
+   * Takes an XFA form's answers from pdf.js's storage into the document, so
+   * they are unsaved work it can undo and warn about, not something only the
+   * field on screen knows. The caller commits.
+   */
+  setXfaAnswers(answers: Record<string, unknown>) {
+    if (sameAnswers(this.state.xfa, answers)) return;
+    this.state.xfa = answers;
+    this.emit({ kind: 'xfa' });
+  }
+
   // --- whole-document settings (each is its own undo step) ----------------------
 
   setDecor(decor: Decor) {
@@ -592,11 +608,12 @@ export class EditorDoc extends EventTarget {
   // undo instant and cheap however big the document gets.
 
   private snapshot(): Snapshot {
-    return { ...this.state, annots: { ...this.state.annots } };
+    return { ...this.state, annots: { ...this.state.annots }, xfa: { ...this.state.xfa } };
   }
 
   private static same(a: Snapshot, b: Snapshot): boolean {
     if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline) return false;
+    if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
     if (ka.length !== kb.length) return false;
     return ka.every((k) => a.annots[k] === b.annots[k]);
@@ -666,6 +683,7 @@ export class EditorDoc extends EventTarget {
       if (pageIds.length) this.emit({ kind: 'annots', pageIds });
     }
     if (before.forms !== this.state.forms) this.emit({ kind: 'forms' });
+    if (!sameAnswers(before.xfa, this.state.xfa)) this.emit({ kind: 'xfa-restored' });
     if (before.decor !== this.state.decor) this.emit({ kind: 'decor' });
     if (before.outline !== this.state.outline) this.emit({ kind: 'outline' });
     this.dispatchEvent(new CustomEvent('history'));
@@ -700,6 +718,13 @@ export class EditorDoc extends EventTarget {
   private emit(detail: ChangeDetail) {
     this.dispatchEvent(new CustomEvent<ChangeDetail>('change', { detail }));
   }
+}
+
+/** Two sets of XFA answers holding the same values. */
+function sameAnswers(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => a[k] === b[k]);
 }
 
 /** "D:20240131120000+05'30'" → milliseconds, or null. */

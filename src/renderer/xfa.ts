@@ -69,6 +69,10 @@ function hideScriptWarnings(root: HTMLElement) {
 /** Lays each page's XFA form over the page, and keeps it in step with the zoom. */
 export class XfaPages {
   private built = new WeakMap<PageView, { div: HTMLDivElement; page: PDFPageProxy }>();
+  /** The pages laid out now, so answers put back by undo can be shown again. */
+  private shown: PageView[] = [];
+  /** Typing rests this long before the answers become one undo step. */
+  private settleTimer = 0;
 
   constructor(
     private getDoc: () => EditorDoc | null,
@@ -99,6 +103,16 @@ export class XfaPages {
     const pdf = xfaOf(doc);
     if (!doc || !pdf || !view.pdfPage || !view.viewport || view.ref.src !== doc.mainSource) return;
     const page = view.pdfPage;
+    // Anything typed, ticked or picked is unsaved work. Heard on the page's
+    // form layer, in the capture phase: pdf.js's own field handlers stop the
+    // event on its way up, so a bubbling listener never heard it and the
+    // answer stayed invisible to the document, to undo and to the close prompt.
+    if (!view.forms.dataset.xfaListening) {
+      view.forms.dataset.xfaListening = '1';
+      const changed = (e: Event) => this.record(doc, pdf, e.type === 'change');
+      view.forms.addEventListener('input', changed, true);
+      view.forms.addEventListener('change', changed, true);
+    }
     const viewport = view.viewport.clone({ dontFlip: true });
     const known = this.built.get(view);
     if (known && known.page === page && known.div.isConnected) {
@@ -114,10 +128,65 @@ export class XfaPages {
     hideScriptWarnings(div);
     this.scripts(doc, pdf).attach(div);
     // anything typed, ticked or picked means there's something to save
-    const changed = () => this.onEdit(doc);
-    div.addEventListener('input', changed);
-    div.addEventListener('change', changed);
     this.built.set(view, { div, page });
+    if (!this.shown.includes(view)) this.shown.push(view);
+  }
+
+  /** The answers pdf.js is holding for this form, by field id. */
+  private answersOf(pdf: PDFDocumentProxy): Record<string, unknown> {
+    const answers: Record<string, unknown> = {};
+    for (const [id, value] of XfaPages.held(pdf)) answers[id] = value;
+    return answers;
+  }
+
+  /**
+   * pdf.js keeps the answers in a Map in some versions and a plain object in
+   * others (annotationStorage.serializable is whichever this one is).
+   */
+  private static held(pdf: PDFDocumentProxy): [string, unknown][] {
+    const store = (pdf.annotationStorage as unknown as { serializable?: unknown }).serializable;
+    if (store instanceof Map) return [...store.entries()];
+    if (store && typeof store === 'object') return Object.entries(store as Record<string, unknown>);
+    return [];
+  }
+
+  /** Writes one answer into pdf.js's own store, or takes it out. */
+  private static hold(pdf: PDFDocumentProxy, id: string, value: unknown, remove: boolean) {
+    const store = (pdf.annotationStorage as unknown as { serializable?: unknown }).serializable;
+    if (store instanceof Map) {
+      if (remove) store.delete(id);
+      else store.set(id, value);
+    } else if (store && typeof store === 'object') {
+      const record = store as Record<string, unknown>;
+      if (remove) delete record[id];
+      else record[id] = value;
+    }
+  }
+
+  /**
+   * Takes what was typed into the document as it happens, so the indicator,
+   * the tab's dot, undo and the close prompt all know the answer is here.
+   * Typing rests, then the answers become one undo step.
+   */
+  private record(doc: EditorDoc, pdf: PDFDocumentProxy, now: boolean) {
+    doc.setXfaAnswers(this.answersOf(pdf));
+    clearTimeout(this.settleTimer);
+    if (now) doc.commit();
+    else this.settleTimer = window.setTimeout(() => doc.commit(), 400);
+  }
+
+  /** Puts the document's answers back into pdf.js's storage (undo, redo) and shows them. */
+  apply(doc: EditorDoc) {
+    const pdf = xfaOf(doc);
+    if (!pdf) return;
+    const answers = doc.xfaAnswers;
+    for (const [id] of XfaPages.held(pdf)) if (!(id in answers)) XfaPages.hold(pdf, id, undefined, true);
+    for (const [id, value] of Object.entries(answers)) XfaPages.hold(pdf, id, value, false);
+    this.shown = this.shown.filter((view) => this.built.get(view)?.div.isConnected);
+    for (const view of this.shown) {
+      this.built.delete(view);
+      void this.layout(view);
+    }
   }
 }
 
