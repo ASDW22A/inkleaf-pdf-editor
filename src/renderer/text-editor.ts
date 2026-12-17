@@ -21,6 +21,10 @@ export class TextEditor {
   private isNew = false;
   /** How an opened line looked to start with, so a style-only change still counts. */
   private startLook = '';
+  /** The mark's words with their own line breaks, when the edit only appended. */
+  private keptText: string | null = null;
+  /** The paragraph mark as it opened, so later keystrokes still compare with it. */
+  private origReplace: ReplaceAnnot | null = null;
   private onDone: (() => void) | null = null;
   /** Told whenever editing ends; `byKey` is true for Esc or Ctrl+Enter. */
   /** Ctrl+B / I / U while typing; the editor turns these into style changes. */
@@ -67,6 +71,8 @@ export class TextEditor {
     this.annotId = annot.id;
     this.isNew = !!options.isNew;
     this.startLook = look(annot);
+    this.keptText = null;
+    this.origReplace = annot.type === 'replace' && annot.wrap ? annot : null;
     this.onDone = options.onDone ?? null;
 
     const area = document.createElement('textarea');
@@ -298,9 +304,13 @@ export class TextEditor {
     // word that no longer fits the block's measure drops to the left margin of
     // the next line; when the only change is words added at the end of one of
     // the paragraph's lines, it keeps its own line breaks instead.
-    if (next.type === 'replace' && annot.type === 'replace' && annot.wrap) {
-      const kept = keepAppendOnItsLine(annot, next.text);
-      if (kept) next = { ...next, text: kept, wrap: undefined };
+    this.keptText = null;
+    if (next.type === 'replace' && this.origReplace) {
+      const kept = keepAppendOnItsLine(this.origReplace, next.text);
+      if (kept) {
+        this.keptText = kept;
+        next = { ...next, text: kept, wrap: undefined };
+      }
     }
     // typing past the edge of the page: from here on the box wraps there
     if (next.type === 'text' && !next.wrap && this.view) {
@@ -337,7 +347,7 @@ export class TextEditor {
     let kept = false;
     if (doc && annot) {
       kept = true;
-      const text = area.value.replace(/\s+$/, '');
+      const text = this.keptText ?? area.value.replace(/\s+$/, '');
       if (annot.type === 'text' && !text.trim()) {
         // an empty new text box is just a stray click
         doc.removeAnnot(this.pageId, annot.id);
@@ -390,7 +400,9 @@ function keepAppendOnItsLine(mark: ReplaceAnnot, typed: string): string | null {
   // where each line ends in the flowing string the mark carries
   let at = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (at + lines[i].length === head) {
+    // the caret may sit just after the line's last word or after the space that
+    // separated it from the next line: both are the end of this line
+    if (at + lines[i].length === head || at + lines[i].length + 1 === head) {
       const next = lines.slice();
       next[i] = lines[i] + added;
       return next.join('\n');

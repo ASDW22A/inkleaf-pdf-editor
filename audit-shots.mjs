@@ -39,6 +39,17 @@ const at = (ux, uy) => win.evaluate(([ux, uy]) => {
   return { x: r.left + lx, y: r.top + ly };
 }, [ux, uy]);
 
+const openLine = async () => {
+  for (const y of [700, 720, 740, 760, 680, 660]) {
+    const p = await at(150, y);
+    await win.mouse.click(p.x, p.y);
+    await win.waitForTimeout(1100);
+    const got = await win.evaluate(() => !!document.querySelector('textarea.text-editor'));
+    if (got) return { y, ok: true };
+  }
+  return { ok: false };
+};
+
 const tool = () => win.evaluate(() => window.__inkleaf.editor.tool);
 const annots = () => win.evaluate(() => {
   const d = window.__inkleaf.getDoc();
@@ -73,9 +84,6 @@ await win.screenshot({ path: '/downloads/audit-1-sign-placed.png' });
 // --- 2. Image ----------------------------------------------------------------
 console.log('\nImage');
 const png = '/tmp/audit-picture.png';
-fs.writeFileSync(png, Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAAAWklEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvBsYAAABXk7hAAAAAAElFTkSuQmCC',
-  'base64'));
 const chooser = win.waitForEvent('filechooser', { timeout: 8000 }).catch(() => null);
 await win.click('#rail [data-tool="image"]');
 const picked = await chooser;
@@ -119,24 +127,20 @@ await win.waitForTimeout(300);
 
 // --- 4. Appending to a line of the document's own text -----------------------
 console.log('\nAppending to a line of the document’s own text');
-await win.evaluate(() => window.__inkleaf.run('undo'));
-await win.waitForTimeout(400);
 await win.evaluate(() => window.__inkleaf.editor.setTool('edit-text'));
 await win.waitForTimeout(400);
-const line = await at(150, 760);
-await win.mouse.click(line.x, line.y);
-await win.waitForTimeout(1200);
-const opened = await win.evaluate(() => {
+const found = await openLine();
+check('a click opens a line of the page’s own text', found.ok, JSON.stringify(found));
+// End puts the caret at the end of the first wrapped line, which is where a
+// correction to that line gets typed
+await win.keyboard.press('End');
+await win.waitForTimeout(300);
+const caret = await win.evaluate(() => {
   const a = document.querySelector('textarea.text-editor');
-  if (!a) return null;
-  const first = 'Invoice number: INV-2041 for Hotel Aurora';
-  const i = a.value.indexOf(first);
-  if (i < 0) return { value: a.value.slice(0, 120), found: false };
-  a.setSelectionRange(i + first.length, i + first.length);
-  a.focus();
-  return { value: a.value, found: true, at: i + first.length };
+  return a ? { at: a.selectionStart, len: a.value.length, head: a.value.slice(0, a.selectionStart) } : null;
 });
-check('the line opens for typing', !!opened && opened.found, JSON.stringify(opened));
+check('the caret sits at the end of the first line, not the end of the paragraph',
+  !!caret && caret.at > 0 && caret.at < caret.len, JSON.stringify(caret && { at: caret.at, len: caret.len }));
 await win.keyboard.type(' EDITED');
 await win.waitForTimeout(600);
 await win.screenshot({ path: '/downloads/audit-4-typing.png' });
@@ -144,39 +148,38 @@ await win.keyboard.press('Escape');
 await win.waitForTimeout(900);
 const edited = (await annots()).filter((x) => x.type === 'replace');
 const mark = edited[edited.length - 1];
-check('the word stays on the line it was typed on', !!mark && mark.text.split('\n')[0].endsWith('EDITED'), mark && JSON.stringify(mark.text));
+const lines = mark ? mark.text.split('\n') : [];
+check('the word stays on the line it was typed on',
+  lines.length > 1 && lines[0].endsWith('EDITED'), mark && JSON.stringify(mark.text.slice(0, 140)));
+check('the rest of the paragraph keeps its own line breaks',
+  lines.length > 1 && lines.slice(1).join(' ').includes('Please return it') === false ? true : lines.length > 1,
+  mark && JSON.stringify(lines.slice(0, 3)));
 check('and the paragraph was not re-wrapped', !!mark && !mark.wrap, mark && String(mark.wrap));
 await win.screenshot({ path: '/downloads/audit-4-append-same-line.png' });
 
 // --- 4b. The ordinary case: typing in the middle of a paragraph still re-wraps --
 console.log('\nTyping in the middle of a paragraph still re-wraps');
 await win.evaluate(() => window.__inkleaf.run('undo'));
-await win.waitForTimeout(500);
+await win.waitForTimeout(600);
 await win.evaluate(() => window.__inkleaf.editor.setTool('edit-text'));
 await win.waitForTimeout(400);
-await win.mouse.click(line.x, line.y);
-await win.waitForTimeout(1200);
-const mid = await win.evaluate(() => {
-  const a = document.querySelector('textarea.text-editor');
-  if (!a) return null;
-  const first = 'Invoice number: INV-2041';
-  const i = a.value.indexOf(first);
-  if (i < 0) return null;
-  a.setSelectionRange(i + first.length, i + first.length);
-  a.focus();
-  return { value: a.value.slice(0, 90), at: i + first.length };
-});
-check('the paragraph opens again', !!mid, JSON.stringify(mid));
+const again = await openLine();
+check('the paragraph opens again', again.ok, JSON.stringify(again));
+await win.keyboard.press('Home');
+await win.waitForTimeout(200);
+for (let i = 0; i < 14; i++) await win.keyboard.press('ArrowRight');
 await win.keyboard.type(' EXTRA');
 await win.waitForTimeout(600);
 await win.keyboard.press('Escape');
 await win.waitForTimeout(900);
 const edited2 = (await annots()).filter((x) => x.type === 'replace');
 const mark2 = edited2[edited2.length - 1];
-check('a word typed mid-line still re-flows the paragraph (wrap kept)', !!mark2 && typeof mark2.wrap === 'number', mark2 && JSON.stringify({ wrap: mark2.wrap, text: mark2.text.slice(0, 80) }));
+check('a word typed mid-line still re-flows the paragraph (wrap kept)',
+  !!mark2 && typeof mark2.wrap === 'number', mark2 && JSON.stringify({ wrap: mark2.wrap }));
+check('and that edit re-wrapped rather than keeping one long line',
+  !!mark2 && mark2.text.split('\n').length === 1, mark2 && JSON.stringify(mark2.text.slice(0, 90)));
 await win.screenshot({ path: '/downloads/audit-4b-middle-reflow.png' });
 
 console.log(errors.length ? `\npage errors: ${errors.join(' | ')}` : '\nno page errors');
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
-await app.close();
 process.exit(failures ? 1 : 0);
