@@ -3763,8 +3763,14 @@ async function imageAngleTest() {
   const undone = await win.evaluate(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).find((x) => x.id === 'pic').angle);
   check('undo goes back one turn', near(undone, 348), String(undone));
 
-  // the round-arrow handle: drag it a quarter turn round the centre
-  await win.evaluate(() => window.__inkleaf.editor.select({ pageId: window.__inkleaf.getDoc().pages[0].id, id: 'pic' }));
+  // the round-arrow handle: drag it a quarter turn round the centre. The handle
+  // belongs to the Edit object tool; Select moves a placed picture but does not
+  // offer the turn handle (see turnHandleAt in editor.ts).
+  await win.evaluate(() => {
+    const { editor, getDoc } = window.__inkleaf;
+    editor.setTool('object');
+    editor.select({ pageId: getDoc().pages[0].id, id: 'pic' });
+  });
   await win.waitForTimeout(200);
   const spot = await win.evaluate(() => {
     const { getDoc, viewer } = window.__inkleaf;
