@@ -1,0 +1,20 @@
+import { _electron as electron } from 'playwright-core';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const root = '/tmp/perf1';
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-'));
+const t0 = Date.now();
+const app = await electron.launch({ args: ['--no-sandbox', root, '/tmp/perf-big-300.pdf'], cwd: root, env: { ...process.env, INKLEAF_USER_DATA: profile } });
+const win = await app.firstWindow();
+await win.waitForFunction(() => !!document.querySelector('.page canvas'), null, { timeout: 90000 });
+const paint = Date.now() - t0;
+await win.waitForTimeout(300);
+const probe = await win.evaluate(async () => {
+  const p = '/tmp/perf-big-300.pdf';
+  const url = `app://inkleaf/@open?path=${encodeURIComponent(p)}`;
+  const time = async (headers) => { const t = performance.now(); const r = await fetch(url, { headers }); const b = await r.arrayBuffer(); return { ms: +(performance.now() - t).toFixed(1), status: r.status, bytes: b.byteLength, contentRange: r.headers.get('content-range') }; };
+  const head = await time({ Range: 'bytes=0-1048575' });
+  const tail = await time({ Range: 'bytes=-2097152' });
+  return { head, tail };
+});
+console.log(JSON.stringify({ spawnToFirstPaint: paint, probe }, null, 1));
+await app.close();
