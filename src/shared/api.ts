@@ -145,6 +145,8 @@ export type UpdateState =
   | { state: 'idle' }
   | { state: 'ready'; version: string }
   | { state: 'error'; message: string }
+  /** A check that failed with nothing on offer: one quiet line, cleared by the next good check. */
+  | { state: 'check-failed'; message: string }
   | { state: 'unavailable'; reason: string }
   /** Phones: a newer version is out; `url` downloads the APK, `page` shows the release. */
   | { state: 'available'; version: string; url: string; page: string };

@@ -229,5 +229,18 @@ function harness(estimate) {
   ok('after a failure the offer stops promising the smaller number');
 }
 
+// --- 11. a check that fails says so once, and a good one clears it ---------
+{
+  const { host, flow, states } = harness();
+  flow.check(false);
+  host.emit('error', { message: 'net::ERR_INTERNET_DISCONNECTED' });
+  check('a scheduled check that fails leaves one quiet line', states.length === 1 && states[0].state === 'check-failed', JSON.stringify(states[0]));
+  host.emit('error', { message: 'net::ERR_INTERNET_DISCONNECTED' });
+  check('the same failure is not said twice', states.length === 1, JSON.stringify(states));
+  host.emit('update-not-available');
+  check('a check that works takes the line away', states[states.length - 1].state === 'idle', JSON.stringify(states[states.length - 1]));
+  ok('a failed check is visible once and clears itself');
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll good.');
 process.exit(failures ? 1 : 0);

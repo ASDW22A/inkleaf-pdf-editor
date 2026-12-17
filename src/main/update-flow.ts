@@ -88,6 +88,8 @@ export function createUpdateFlow(
 
   host.on('update-not-available', (() => {
     if (manual) say({ state: 'none' });
+    // a check that works takes away the line a failed one left behind
+    else if (last?.state === 'check-failed') say({ state: 'idle' });
     manual = false;
   }) as never);
 
@@ -158,9 +160,15 @@ export function createUpdateFlow(
       offerAgain(message);
       return;
     }
-    // An offline computer is normal, so a check that fails before anything is
-    // offered stays quiet unless he asked for the check himself.
+    // Nothing is on offer, so this was the check itself failing. It leaves one
+    // quiet line in the chip rather than nothing: silence there cannot be told
+    // apart from "no update", and that is how a copy can sit versions behind
+    // without anyone noticing. Not a dialog, not a toast, said once - the same
+    // failure does not paint a second time - and the next check that works
+    // takes it away.
+    const shown = last?.state === 'check-failed' ? last.message : null;
     if (manual) say({ state: 'error', message });
+    else if (shown !== message) say({ state: 'check-failed', message });
     manual = false;
   }) as never);
 

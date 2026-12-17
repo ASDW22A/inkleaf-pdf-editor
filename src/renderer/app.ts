@@ -406,6 +406,8 @@ function onDocChange(event: Event) {
 
 function updateChrome() {
   $('#app').classList.toggle('no-doc', !doc);
+  // the offer moves between the chip and the strip as the command bar comes and goes
+  renderUpdateStrip();
   document.querySelectorAll<HTMLButtonElement>('[data-command="undo"]').forEach((b) => (b.disabled = !doc?.canUndo));
   document.querySelectorAll<HTMLButtonElement>('[data-command="redo"]').forEach((b) => (b.disabled = !doc?.canRedo));
   $('#zoom-label').textContent = `${Math.round(viewer.scale * 100)}%`;
@@ -569,6 +571,7 @@ function activate(tab: Tab | null) {
   updateEnhanceButton();
   // show the viewer before laying pages out, so positions can be measured
   $('#app').classList.toggle('no-doc', !doc);
+  renderUpdateStrip();
   forms.reset();
   thumbs.selected.clear();
   viewer.setRtl(tab?.rtl ?? false);
@@ -2291,9 +2294,16 @@ function renderUpdateStrip() {
   const dl = update?.state === 'downloading' ? update : null;
   const version = (update && 'version' in update && update.version) || updateVersion;
   const ready = update?.state === 'ready' && version !== stripDismissed;
-  strip.hidden = !dl && !ready;
+  // The chip that carries the offer lives in the command bar, and that bar is
+  // hidden with no document open and in the ribbon layout. When the chip
+  // cannot be seen the offer comes down here instead: an update nobody can
+  // see is an update nobody can take, and that is how a copy sat three
+  // versions behind with nothing on screen to explain it.
+  const chipHidden = $('#update-state').offsetParent === null;
+  const offered = update?.state === 'offered' && chipHidden ? update : null;
+  strip.hidden = !dl && !ready && !offered;
   if (strip.hidden) return;
-  strip.dataset.state = dl ? 'downloading' : 'ready';
+  strip.dataset.state = dl ? 'downloading' : ready ? 'ready' : 'offered';
   const text = $('#update-strip-text');
   const track = $('#update-strip-track');
   const fill = $('#update-strip-fill');
@@ -2306,6 +2316,27 @@ function renderUpdateStrip() {
     const full = dl.full ? t(' · the whole file') : '';
     text.append(t('Updating to {version} · {percent}%{of}{full}', { version, percent: dl.percent, of, full }));
     fill.style.width = `${Math.max(3, Math.min(100, dl.percent))}%`;
+    return;
+  }
+  if (offered) {
+    // the same words and the same two answers as the chip, in the one place
+    // that is on screen whatever the window is showing
+    const patched = offered.sizeKind === 'differential' && offered.size;
+    const size = patched
+      ? t(' · about {size} MB', { size: mb(offered.size!) })
+      : offered.size ? t(' · {size} MB', { size: mb(offered.size) }) : '';
+    text.append(t('Update {version} is available{size}', { version: offered.version, size }));
+    const get = h('button', { class: 'primary', type: 'button' }, t('Download'));
+    get.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.downloadUpdate();
+    });
+    const later = h('button', { type: 'button' }, t('Not now'));
+    later.addEventListener('click', (e) => {
+      e.stopPropagation();
+      api.dismissUpdate();
+    });
+    actions.append(get, later);
     return;
   }
   // ready: it says so, and it waits for him
@@ -2327,7 +2358,12 @@ function renderUpdateStrip() {
 
 function renderUpdate() {
   renderUpdateBar();
+  renderUpdateChip();
+  // after the chip: the strip has to know whether the chip can be seen at all
   renderUpdateStrip();
+}
+
+function renderUpdateChip() {
   const el = $('#update-state');
   const state = update?.state;
   el.dataset.state = state === 'downloading' || state === 'ready' || state === 'error' || state === 'offered' ? state : 'idle';
@@ -2367,6 +2403,13 @@ function renderUpdate() {
     el.title = t('InkLeaf PDF {version} is downloaded. Click to restart into it, or it installs the next time you quit.', { version });
     return;
   }
+  if (update?.state === 'check-failed') {
+    // calm: the check did not go through, the reason is in the tooltip, and
+    // pressing the chip tries again
+    el.append(t('Couldn’t check for updates'));
+    el.title = update.message;
+    return;
+  }
   if (update?.state === 'error') {
     el.append(t('Update failed'));
     el.title = update.message;
@@ -2394,6 +2437,10 @@ function renderUpdate() {
 $('#update-state').addEventListener('click', () => {
   if (update?.state === 'ready') {
     void saveAllBeforeClose().then((ok) => ok && api.installUpdate());
+    return;
+  }
+  if (update?.state === 'check-failed') {
+    api.checkForUpdates();
     return;
   }
   if (update?.state === 'error') {
@@ -2615,6 +2662,8 @@ function setLayout(useRibbon: boolean, remember: boolean) {
   }
   if (!useRibbon) status.remove();
   app.classList.toggle('ribbon', useRibbon);
+  // the chip lives in the command bar, which the ribbon hides
+  renderUpdateStrip();
   textToolbar.dock(useRibbon && ribbon ? ribbon.fontSlot : null);
   if (remember) {
     try { localStorage.setItem(LAYOUT_KEY, useRibbon ? 'ribbon' : 'classic'); } catch { /* fine: chosen again next time */ }
