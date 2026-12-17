@@ -2296,7 +2296,7 @@ function renderUpdate() {
     const patched = update.sizeKind === 'differential' && update.size;
     const size = patched
       ? t(' · about {size} MB', { size: mb(update.size!) })
-      : update.size ? ` · ${mb(update.size)} MB` : '';
+      : update.size ? t(' · {size} MB', { size: mb(update.size) }) : '';
     el.append(t('Update {version} is available{size}', { version, size }));
     const get = h('button', { class: 'update-answer primary' }, t('Download'));
     get.addEventListener('click', (e) => {

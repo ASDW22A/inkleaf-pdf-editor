@@ -39,7 +39,10 @@
     "release": "node scripts/build.mjs && electron-builder --publish always",
     "build:mobile": "node scripts/build-mobile.mjs && cap sync",
     "android:apk": "node scripts/android.mjs",
-    "android:release": "node scripts/android.mjs --release"
+    "android:release": "node scripts/android.mjs --release",
+    "test:update-estimate": "node --experimental-strip-types tests/update-estimate.mjs",
+    "test:update-chip": "node scripts/build.mjs && node tests/update-chip-shots.mjs",
+    "test:differential": "node --experimental-strip-types tests/differential-size.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

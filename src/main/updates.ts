@@ -12,12 +12,12 @@
 
 import { t } from '../shared/i18n';
 import { app } from 'electron';
-import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { UpdateState } from '../shared/api';
 import { createUpdateFlow, type UpdateFlow } from './update-flow';
-import { changedBytes, readBlockMap } from './update-size';
+import { estimateDownload } from './update-size';
 
 type Updater = typeof import('electron-updater').autoUpdater;
 
@@ -112,43 +112,16 @@ async function expectedDownload(info: { version?: string; files?: { url?: string
   } | null)?.updateInfoAndProvider;
   const file = held?.info.files?.[0];
   if (!held || !file?.url) return null;
-  const dir = updaterCacheDir();
-  let cached: string[] = [];
-  try {
-    cached = readdirSync(dir).filter((name) => name.toLowerCase().endsWith('.exe'));
-  } catch {
-    return null;
-  }
-  // nothing cached to patch: the whole file is the honest number
-  if (!cached.length) return null;
-  let urls: [URL, URL];
-  try {
-    urls = await held.provider.getBlockMapFiles(file.url, app.getVersion(), held.info.version ?? info.version ?? '');
-  } catch {
-    return null;
-  }
-  const fetchMap = async (url: URL) => {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw new Error(`blockmap ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
-  };
-  try {
-    let cachedMap: Buffer | null = null;
-    try {
-      cachedMap = readFileSync(path.join(dir, 'current.blockmap'));
-    } catch {
-      cachedMap = null;
-    }
-    const newBytes = await fetchMap(urls[1]);
-    const next = readBlockMap(newBytes);
-    if (!next) return null;
-    const oldBytes = cachedMap ?? (await fetchMap(urls[0]));
-    const prev = readBlockMap(oldBytes);
-    if (!prev) return null;
-    return changedBytes(prev, next) + newBytes.length + (cachedMap ? 0 : oldBytes.length);
-  } catch {
-    return null;
-  }
+  const url = file.url;
+  return estimateDownload({
+    cacheDir: updaterCacheDir(),
+    blockMapUrls: () => held.provider.getBlockMapFiles(url, app.getVersion(), held.info.version ?? info.version ?? ''),
+    fetchBytes: async (target) => {
+      const res = await fetch(target, { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error(`blockmap ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    },
+  });
 }
 
 /** The updater, set up the first time it's needed. Null if it can't load. */
