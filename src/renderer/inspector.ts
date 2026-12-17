@@ -6,8 +6,9 @@ import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
+import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
+import { movedPicture } from './placement';
 import { measureText } from './fonts';
 import { h, icon, pickImage, toast } from './ui';
 import { OBJECT_FILTERS } from './object-tool';
@@ -507,8 +508,27 @@ export class Inspector {
   }
 
   /** Read-only facts about the picked native object. */
+  /**
+   * Where the picked picture is on the page now. A picture the file drew that
+   * has been moved or resized is drawn where its mark puts it, so the panel
+   * reads the mark: the file's own numbers stop being what the person is
+   * looking at the moment the picture is dragged.
+   */
+  private livePictureBox(sel: ObjectSelection): Box | null {
+    if (sel.kind !== 'image' || sel.unavailable) return null;
+    const at = this.editor.selectedAnnot();
+    if (!at || at.type !== 'image' || !at.native) return null;
+    // the mark has to be the one this object became, not another picture
+    const n = at.native;
+    if (Math.abs(n.x - sel.box.x) > 0.5 || Math.abs(n.y - sel.box.y) > 0.5
+      || Math.abs(n.w - sel.box.w) > 0.5 || Math.abs(n.h - sel.box.h) > 0.5) return null;
+    return movedPicture(at) ? { x: at.x, y: at.y, w: at.w, h: at.h } : null;
+  }
+
   private objectFacts(sel: ObjectSelection) {
-    const b = sel.box;
+    // an untouched picture reads exactly as it always has: the two agree
+    const live = this.livePictureBox(sel);
+    const b = live ?? sel.box;
     const round = (n: number) => Math.round(n * 10) / 10;
     const kind = t(OBJECT_NAMES[sel.kind]);
     return h('dl', { class: 'facts' },
@@ -517,6 +537,8 @@ export class Inspector {
       h('dt', {}, t('Size')), h('dd', {}, `${round(b.w)} × ${round(b.h)} pt`),
       sel.unavailable ? h('dt', {}, t('Note')) : null,
       sel.unavailable ? h('dd', {}, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null,
+      live ? h('dt', {}, t('Note')) : null,
+      live ? h('dd', {}, t('Where the picture is on the page now; the file keeps its own place until you save.')) : null,
       sel.kind === 'image' && !sel.unavailable ? h('dt', {}, t('Note')) : null,
       sel.kind === 'image' && !sel.unavailable
         ? h('dd', {}, t('Replacing this picture removes it, and anything underneath it, from the file.'))

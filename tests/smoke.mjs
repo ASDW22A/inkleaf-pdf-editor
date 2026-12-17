@@ -6468,10 +6468,86 @@ async function alignTest() {
   await quit(app, win);
 }
 
+// --- a picture that changed without a drag ---------------------------------
+
+async function pictureRedrawTest() {
+  console.log('\nA picture moved or resized without a drag (objects.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'objects.pdf'));
+  await waitForPages(win);
+  const picture = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'image');
+    return a ? { x: a.x, y: a.y, w: a.w, h: a.h, native: a.native ?? null } : null;
+  });
+  const facts = () => win.locator('#inspector').innerText();
+  const round = (n) => Math.round(n * 10) / 10;
+
+  // pick the page's own picture and drag it a little, which lifts it into a mark
+  await win.keyboard.press('g');
+  const from = await at(win, 0, 400, 700);
+  await win.mouse.move(from.x, from.y);
+  await win.mouse.down();
+  await win.mouse.move(from.x + 40, from.y - 30, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForTimeout(1200);
+  const moved = await picture();
+  check('the picture is a mark where it was dragged to', !!moved && !!moved.native, JSON.stringify(moved));
+
+  // the panel reads what is on screen, not where the file has it
+  const panel = await facts();
+  const mine = `${round(moved.x)}, ${round(moved.y)} pt`;
+  const fileHas = `${round(moved.native.x)}, ${round(moved.native.y)} pt`;
+  check('the panel gives the mark’s position, not the file’s', panel.includes(mine) && !panel.includes(fileHas), `${mine} vs file ${fileHas} :: ${panel.split('\n').slice(0, 8).join(' / ')}`);
+  const size = `${round(moved.w)} × ${round(moved.h)} pt`;
+  check('and the mark’s size', panel.includes(size), `${size} :: ${panel.split('\n').slice(0, 8).join(' / ')}`);
+
+  // a long nudge: the page must draw the picture where the mark is, and stop
+  // drawing its own copy where the file has it
+  for (let i = 0; i < 10; i++) {
+    await win.keyboard.down('Shift');
+    await win.keyboard.press('ArrowRight');
+    await win.keyboard.press('ArrowUp');
+    await win.keyboard.up('Shift');
+  }
+  await win.waitForTimeout(1500);
+  const nudged = await picture();
+  const spots = await win.evaluate(([nx, ny, nw, nh, mx, my]) => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const view = viewer.views.get(getDoc().pages[0].id);
+    const canvas = view.el.querySelector('canvas');
+    const k = canvas.width / view.el.clientWidth;
+    const read = (x, y) => {
+      const [lx, ly] = viewer.toLocal(view, x, y);
+      const d = canvas.getContext('2d').getImageData(Math.round(lx * k) - 3, Math.round(ly * k) - 3, 7, 7).data;
+      let coloured = 0;
+      for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 60) coloured++;
+      return coloured;
+    };
+    return { file: read(nx + nw / 2, ny + nh / 2), mark: read(mx, my) };
+  }, [nudged.native.x, nudged.native.y, nudged.native.w, nudged.native.h, nudged.x + nudged.w / 2, nudged.y + nudged.h / 2]);
+  check('the picture is drawn once, where the mark is', spots.mark > 0 && spots.file === 0,
+    `at the mark ${spots.mark}, where the file has it ${spots.file}`);
+  const nudgedPanel = await facts();
+  check('the panel follows the nudge too', nudgedPanel.includes(`${round(nudged.x)}, ${round(nudged.y)} pt`), nudgedPanel.split('\n').slice(0, 8).join(' / '));
+  if (shots) await win.screenshot({ path: path.join(shots, 'picture-panel.png') });
+
+  // put it back: one undo per nudge, then the drag, and the panel reads the file again
+  await win.evaluate(() => { for (let i = 0; i < 30; i++) void window.__inkleaf.run('undo'); });
+  await win.waitForTimeout(1500);
+  // undone, the mark is gone and the panel is not showing its numbers any more
+  const back = await picture();
+  const backPanel = await facts();
+  check('undone, the mark is gone and the panel is not left showing its numbers',
+    !back && !backPanel.includes(`${round(nudged.x)}, ${round(nudged.y)} pt`), `${JSON.stringify(back)} :: ${backPanel.split('\n').slice(0, 8).join(' / ')}`);
+
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }
