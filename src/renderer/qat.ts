@@ -7,6 +7,7 @@
 // that upstream adds shows up by itself. A pinned button carries its source's
 // data-* attribute, so app.ts's delegated click handler runs it.
 
+import { MENU } from '../shared/commands';
 import { t } from '../shared/i18n';
 import { h, icon, modal } from './ui';
 
@@ -31,6 +32,47 @@ export const DEFAULTS: QatItem[] = [
 const same = (a: QatItem, b: QatItem) => a.kind === b.kind && a.id === b.id;
 const cloneItem = (item: QatItem): QatItem => ({ kind: item.kind, id: item.id });
 const attrOf = (kind: QatKind) => `data-${kind}`;
+
+/** The app menu's own words for each command, for a button that only carries an
+ *  icon: a pinned entry would otherwise show its id (`convert-to-pdf`) instead
+ *  of the name the menu gives it. */
+let commandLabels: Map<string, string> | null = null;
+function menuLabel(item: QatItem): string | null {
+  if (item.kind !== 'command') return null;
+  if (!commandLabels) {
+    commandLabels = new Map();
+    for (const section of MENU) {
+      for (const entry of section.items) {
+        if (entry === 'separator' || commandLabels.has(entry.command)) continue;
+        commandLabels.set(entry.command, entry.label);
+      }
+    }
+  }
+  const label = commandLabels.get(item.id);
+  return label ? t(label) : null;
+}
+
+/** The words on a button, without its shortcut key and with its parts spaced. */
+function visibleText(el: HTMLElement): string {
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('kbd').forEach((key) => key.remove());
+  return [...copy.childNodes]
+    .map((node) => (node.textContent ?? '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** What to call a catalog button: its own title, else the words on it, else its
+ *  menu name, and only then the raw id. */
+function nameOf(el: HTMLElement, item: QatItem): string {
+  const own = el.getAttribute('title') ?? el.getAttribute('aria-label');
+  if (own) return own;
+  const visible = visibleText(el);
+  if (visible) return visible;
+  return menuLabel(item) ?? item.id;
+}
 const keyOf = (item: QatItem) => `${item.kind}:${item.id}`;
 
 function isItem(value: unknown): value is QatItem {
@@ -111,7 +153,7 @@ function catalog(): Entry[] {
       const source = el.querySelector<Element>('svg.icon, [data-icon]');
       const entry: Entry = {
         item,
-        title: el.getAttribute('title') ?? el.getAttribute('aria-label') ?? id,
+        title: nameOf(el, item),
         iconNode: source ? source.cloneNode(true) : null,
         disabled: (el as HTMLButtonElement).disabled === true,
         pressed: el.getAttribute('aria-pressed') === 'true',
