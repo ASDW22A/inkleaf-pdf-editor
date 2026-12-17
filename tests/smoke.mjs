@@ -6544,10 +6544,206 @@ async function pictureRedrawTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, gripescape) runs just that part
+
+// --- the grips that widen a text box while it is being typed in --------------
+// The box being typed in under Add text shows two grips just outside its ends.
+// A press on one resizes the box by the same rule Select uses (the width is the
+// wrap width), the session stays open and the caret stays where it was.
+async function textGripTest() {
+  console.log('\nWidening the text box you are typing in (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await win.evaluate(() => window.__inkleaf.viewer.setScale(0.8));
+  await win.waitForTimeout(500);
+  const box = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    // a text box's width is its wrap width; it has no fixed height
+    return a ? { id: a.id, x: Math.round(a.x), y: Math.round(a.y), wrap: Math.round(a.wrap ?? 0), text: a.text } : null;
+  });
+  const grips = () => win.locator('.text-grip').count();
+  const lines = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    return a ? window.__inkleaf.debug.boxLines(a).length : 0;
+  });
+
+  await win.click('#rail [data-tool="text"]');
+  const p0 = await pos(win, 0, 90, 640);
+  await win.mouse.click(p0.x, p0.y);
+  await win.waitForSelector('.text-editor');
+  await win.keyboard.type('Widening this box has to reflow the words inside it nicely.');
+  await win.waitForTimeout(500);
+  check('the box being typed in shows two grips', (await grips()) === 2, String(await grips()));
+  if (shots) await win.screenshot({ path: path.join(shots, 'text-grip-typing.png') });
+
+  // caret in the middle of a word, then narrow the box with the right grip
+  await win.evaluate(() => {
+    const area = document.querySelector('.text-editor');
+    const at = area.value.indexOf('reflow');
+    area.setSelectionRange(at + 3, at + 3);
+  });
+  const before = await box();
+  const linesBefore = await lines();
+  const right = await win.locator('.text-grip-right').boundingBox();
+  await win.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
+  await win.mouse.down();
+  await win.mouse.move(right.x + right.width / 2 - 200, right.y + right.height / 2, { steps: 10 });
+  await win.mouse.up();
+  await win.waitForTimeout(700);
+  const widened = await box();
+  check('dragging the grip gives the box a fixed, narrower width', widened.wrap > 0 && widened.wrap < 300, `${before.wrap} -> ${widened.wrap}`);
+  check('and the words reflow into more lines', (await lines()) > linesBefore, `${linesBefore} -> ${await lines()}`);
+  check('the session is still open', await win.isVisible('.text-editor'));
+  check('and it is the same box, with the words intact', widened.id === before.id && widened.text === before.text,
+    JSON.stringify({ id: widened.id === before.id, same: widened.text === before.text }));
+  if (shots) await win.screenshot({ path: path.join(shots, 'text-grip-widened.png') });
+
+  // typing lands at the caret, in that word
+  await win.keyboard.type('XX');
+  await win.waitForTimeout(400);
+  const typed = await win.evaluate(() => document.querySelector('.text-editor').value);
+  check('a character typed after the drag lands at the caret', /refXXlow/.test(typed), typed.slice(0, 70));
+  const drawn = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    return { wrap: a.wrap };
+  });
+  check('the box kept the new width for wrapping', Math.abs(drawn.wrap - widened.wrap) < 1.5, `${before.wrap} -> ${drawn.wrap}`);
+
+  // Escape closes the session and keeps the new width; the undo steps are one
+  // per thing he did (while the session is open Ctrl+Z is the text editor's own
+  // undo, as in any text box)
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(500);
+  const afterEscape = await box();
+  check('Escape closes the session and keeps the new width', !!afterEscape && afterEscape.wrap === widened.wrap, JSON.stringify(afterEscape));
+  check('and the grips are gone once the session ends', (await grips()) === 0, String(await grips()));
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(700);
+  const u1 = await box();
+  check('the first Ctrl+Z takes back only what was typed after the resize',
+    !!u1 && u1.id === before.id && u1.wrap === widened.wrap && !/XX/.test(u1.text),
+    JSON.stringify({ wrap: u1?.wrap, text: u1?.text?.slice(0, 40) }));
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(700);
+  const u2 = await box();
+  check('the next Ctrl+Z puts the width and the words back together, in that one step',
+    !!u2 && u2.id === before.id && u2.wrap === before.wrap && (await lines()) === linesBefore,
+    `${widened.wrap} -> ${u2?.wrap}, ${linesBefore} -> ${await lines()}`);
+  await win.keyboard.press('Control+y');
+  await win.waitForTimeout(500);
+  await win.keyboard.press('Control+y');
+  await win.waitForTimeout(700);
+  const back = await box();
+  check('and two redos bring the widened, re-typed box back', !!back && back.wrap === widened.wrap && /XX/.test(back.text),
+    `${back?.wrap} ${back?.text?.slice(0, 30)}`);
+
+  // save, reopen: the narrow width is really in the file
+  const outPdf = path.join(out, 'text-grip.pdf');
+  const bytes = await win.evaluate(async () => {
+    const { exportPdf, getDoc } = window.__inkleaf;
+    const { bytes } = await exportPdf(getDoc());
+    return Array.from(bytes);
+  });
+  fs.writeFileSync(outPdf, Buffer.from(bytes));
+  const savedLines = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    return window.__inkleaf.debug.boxLines(a);
+  });
+  await quit(app, win);
+  const inFile = text(outPdf).split('\n').map((l) => l.trim()).filter((l) => /refXXlow|Widening this box|words inside it/.test(l));
+  check('the saved file holds the words wrapped at the new width', inFile.length >= 2, JSON.stringify(inFile));
+  const again = await launch(outPdf);
+  await again.win.waitForFunction(() => {
+    const d = window.__inkleaf.getDoc();
+    return !!d && d.annots(d.pages[0].id).some((x) => x.type === 'text');
+  }, null, { timeout: 8000 }).catch(() => {});
+  await waitForPages(again.win);
+  const reopened = await again.win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    return a ? { lines: window.__inkleaf.debug.boxLines(a), text: a.text } : null;
+  });
+  check('and reopened it is the same wrapped text',
+    !!reopened && reopened.lines.length === savedLines.length && reopened.text === typed,
+    `${savedLines.length} lines -> ${reopened?.lines.length}, ${JSON.stringify(reopened?.lines)}`);
+  if (shots) await again.win.screenshot({ path: path.join(shots, 'text-grip-reopened.png') });
+  check('no errors', errors.length === 0 && again.errors.length === 0, JSON.stringify([...errors, ...again.errors]).slice(0, 400));
+  await quit(again.app, again.win);
+}
+
+// Escape in the middle of a grip drag puts the box back and leaves the session
+// open; the grips are only ever drawn for the box being typed in.
+async function gripEscapeTest() {
+  console.log('\nEscape during a grip drag, and the hover rule (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await win.evaluate(() => window.__inkleaf.viewer.setScale(0.8));
+  await win.waitForTimeout(500);
+  const box = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    return a ? { id: a.id, wrap: Math.round(a.wrap ?? 0), text: a.text } : null;
+  });
+  const grips = () => win.locator('.text-grip').count();
+
+  await win.click('#rail [data-tool="text"]');
+  const p0 = await pos(win, 0, 90, 600);
+  await win.mouse.click(p0.x, p0.y);
+  await win.waitForSelector('.text-editor');
+  await win.keyboard.type('Escape in the middle of a resize should leave this line alone.');
+  await win.waitForTimeout(500);
+  const before = await box();
+  check('grips are there to drag', (await grips()) === 2, String(await grips()));
+
+  // press a grip, move well past the start, then hit Escape before letting go
+  const right = await win.locator('.text-grip-right').boundingBox();
+  await win.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
+  await win.mouse.down();
+  await win.mouse.move(right.x + right.width / 2 - 180, right.y + right.height / 2, { steps: 8 });
+  await win.waitForTimeout(200);
+  const during = await box();
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(300);
+  const afterEsc = await box();
+  await win.mouse.up();
+  await win.waitForTimeout(600);
+  const afterUp = await box();
+  check('the drag had really changed the width', during.wrap !== before.wrap, `${before.wrap} -> ${during?.wrap}`);
+  check('Escape mid-drag puts the width back where it was', afterEsc.wrap === before.wrap, `${during?.wrap} -> ${afterEsc?.wrap}`);
+  check('and the session is still open, words untouched',
+    (await win.isVisible('.text-editor')) && afterUp.text === before.text,
+    JSON.stringify({ open: await win.isVisible('.text-editor'), same: afterUp.text === before.text }));
+  check('and the width stays put when the button comes up', afterUp.wrap === before.wrap, `${afterEsc?.wrap} -> ${afterUp?.wrap}`);
+  check('and the grips are still there to try again', (await grips()) === 2, String(await grips()));
+
+  // hover rule: grips only for the box he is editing
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(500);
+  const rect = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const v = window.__inkleaf.viewer.views.get(d.pages[0].id);
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    const [lx, ly] = window.__inkleaf.viewer.toLocal(v, a.x + 30, a.y + 8);
+    const r = v.overlay.getBoundingClientRect();
+    return { x: r.left + lx, y: r.top + ly };
+  });
+  await win.click('#rail [data-tool="text"]');
+  await win.mouse.move(rect.x, rect.y);
+  await win.waitForTimeout(400);
+  check('hovering the box in the text tool shows no grips', (await grips()) === 0, String(await grips()));
+  await win.click('#rail [data-tool="object"]');
+  await win.mouse.move(rect.x + 2, rect.y + 2);
+  await win.waitForTimeout(400);
+  check('and none in Select either', (await grips()) === 0, String(await grips()));
+  check('no errors', errors.length === 0, JSON.stringify(errors).slice(0, 400));
+  await quit(app, win);
+}
+
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }
