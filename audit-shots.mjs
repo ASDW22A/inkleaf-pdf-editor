@@ -182,4 +182,26 @@ await win.screenshot({ path: '/downloads/audit-4b-middle-reflow.png' });
 
 console.log(errors.length ? `\npage errors: ${errors.join(' | ')}` : '\nno page errors');
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
+// --- 5. The same two from the ribbon, which the audit could not reach -------
+console.log('\nSign and Image from the ribbon');
+await win.evaluate(() => window.__inkleaf.run('toggle-ribbon'));
+await win.waitForTimeout(1500);
+check('the ribbon is the layout now', await win.evaluate(() => document.getElementById('app').classList.contains('ribbon')));
+await win.locator('.rb-tabs button', { hasText: 'Insert' }).first().click();
+await win.waitForTimeout(700);
+await win.click('#ribbon [data-tool="sign"]');
+await win.waitForTimeout(900);
+check('the ribbon’s Signature button opens the same dialog', await win.evaluate(() => !!document.querySelector('.sig-dialog')));
+await win.screenshot({ path: '/downloads/audit-5-ribbon-sign.png' });
+await win.keyboard.press('Escape');
+await win.waitForTimeout(700);
+const chooser2 = win.waitForEvent('filechooser', { timeout: 8000 }).catch(() => null);
+await win.click('#ribbon [data-tool="image"]');
+const picked2 = await chooser2;
+check('the ribbon’s Image button opens the file picker', !!picked2);
+if (picked2) await picked2.setFiles(png);
+await win.waitForTimeout(1200);
+check('and the tool arms from the ribbon too', (await tool()) === 'image', await tool());
+await win.screenshot({ path: '/downloads/audit-5-ribbon-image.png' });
+
 process.exit(failures ? 1 : 0);
