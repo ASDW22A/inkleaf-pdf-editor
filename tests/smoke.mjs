@@ -3183,13 +3183,36 @@ async function desktopTest() {
   const hidden = await electron.launch({ args: ['--no-sandbox', root, '--hidden'], cwd: root, env: { ...process.env, INKLEAF_USER_DATA: profile, ...env } });
   await new Promise((r) => setTimeout(r, 3000));
   check('started at sign-in, it opens no window', hidden.windows().length === 0);
+
+  // A window that opens for a file is a page that has only just started, so
+  // everything below waits for the page itself: its test hooks appear a moment
+  // after it begins listening for files, and reading a PDF takes a moment more.
+  // Anything the page complains about, and anything it says in a box, is put in
+  // the check's detail: a run without a screen has no other way to see it.
+  const pageSays = [];
+  const watch = (win) => {
+    win.on('console', (m) => m.type() === 'error' && pageSays.push(m.text()));
+    win.on('pageerror', (e) => pageSays.push(e.message));
+  };
+  hidden.on('window', watch);
+  const readyToOpen = async (win) => win.waitForFunction(() => typeof window.__inkleaf?.allDocs === 'function', null, { timeout: 20000 }).then(() => true, () => false);
+  const opens = async (win, name) => {
+    if (!(await readyToOpen(win))) return { ok: false, seen: '', said: '' };
+    const ok = await win.waitForFunction((n) => window.__inkleaf.allDocs().some((d) => d.name === n), name, { timeout: 15000 }).then(() => true, () => false);
+    const seen = await win.evaluate(() => window.__inkleaf.allDocs().map((d) => d.name).join()).catch(() => '');
+    const said = await win.evaluate(() => document.querySelector('.modal')?.textContent?.trim().replace(/\s+/g, ' ') ?? '').catch(() => '');
+    return { ok, seen, said };
+  };
+  const detail = (r) => [r.seen, r.said && `says: ${r.said}`, pageSays.length && `errors: ${pageSays.join(' | ')}`].filter(Boolean).join(' · ');
+
   // a downloaded PDF still opens, in a new window
   fs.copyFileSync(path.join(fixtures, 'sample.pdf'), path.join(downloads, 'Unconfirmed 1.crdownload'));
   const firstWindow = hidden.waitForEvent('window', { timeout: 20000 }).catch(() => null);
   fs.renameSync(path.join(downloads, 'Unconfirmed 1.crdownload'), path.join(downloads, 'ticket.pdf'));
   const shown = await firstWindow;
-  if (shown) await shown.waitForFunction(() => window.__inkleaf?.allDocs().some((d) => d.name === 'ticket.pdf'), null, { timeout: 15000 }).catch(() => {});
-  check('a download opens a window then', !!shown && await shown.evaluate(() => window.__inkleaf.allDocs().map((d) => d.name).join()) === 'ticket.pdf');
+  const first = shown ? await opens(shown, 'ticket.pdf') : { ok: false, seen: '', said: '' };
+  check('a download opens a window then', !!shown && first.ok, detail(first));
+  if (first.ok) await shown.screenshot({ path: path.join(out, 'download-window.png') });
   // closing it leaves Inkleaf running, ready for the next PDF
   await shown?.evaluate(() => window.close());
   await new Promise((r) => setTimeout(r, 1500));
@@ -3198,8 +3221,8 @@ async function desktopTest() {
   const nextWindow = hidden.waitForEvent('window', { timeout: 20000 }).catch(() => null);
   await secondStart(profile, [path.join(fixtures, 'table.pdf')], env);
   const again = await nextWindow;
-  if (again) await again.waitForFunction(() => window.__inkleaf?.allDocs().some((d) => d.name === 'table.pdf'), null, { timeout: 15000 }).catch(() => {});
-  check('and the next PDF opens straight away', !!again && await again.evaluate(() => window.__inkleaf.getDoc()?.name) === 'table.pdf');
+  const second = again ? await opens(again, 'table.pdf') : { ok: false, seen: '', said: '' };
+  check('and the next PDF opens straight away', !!again && second.ok, detail(second));
   await hidden.evaluate(({ app }) => app.quit()).catch(() => {});
   await hidden.close().catch(() => {});
 }

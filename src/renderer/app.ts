@@ -3481,7 +3481,9 @@ async function start() {
   // one after another, so several files (last session's, say) keep their order
   let opened = Promise.resolve();
   api.onOpenFile((file) => {
-    opened = opened.then(() => openFile(file)).catch(() => {});
+    // a file that cannot be opened says why in the console, rather than
+    // vanishing: a headless run has no other way to see it
+    opened = opened.then(() => openFile(file)).catch((e) => console.error('could not open the file main sent', e));
   });
   // which files are open here, for next time: on every change, and now and then for the page
   if (api.reportSession) setInterval(reportSession, 3000);
