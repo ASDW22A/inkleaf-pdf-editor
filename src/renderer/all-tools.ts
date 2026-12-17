@@ -109,7 +109,15 @@ export async function allTools(hasDoc: boolean): Promise<HubTool | null> {
     const cards = tools.filter((tool) => supports(tool.command)).map((tool) => {
       const needsDoc = !tool.standalone && !hasDoc;
       const title = t(isMobile() && tool.mobileTitle ? tool.mobileTitle : tool.title), detail = t(tool.detail);
-      const card = h('button', { class: 'hub-tool', 'data-hub': tool.command, title: needsDoc ? t('{detail} (opens a PDF first)', { detail }) : detail },
+      // the name the card is known by: what it does, then the detail under it,
+      // with the same separator the start screen uses
+      const name = `${title}: ${detail}`;
+      const card = h('button', {
+        class: 'hub-tool',
+        'data-hub': tool.command,
+        title: needsDoc ? t('{detail} (opens a PDF first)', { detail: name }) : name,
+        'aria-label': needsDoc ? t('{detail} (opens a PDF first)', { detail: name }) : name,
+      },
         h('span', { class: 'hub-icon' }, icon(tool.icon)),
         h('span', { class: 'hub-text' }, h('strong', {}, title), h('span', {}, detail)),
         tool.online ? h('span', { class: 'hub-badge', title: t('Uses the internet') }, icon('globe')) : '');

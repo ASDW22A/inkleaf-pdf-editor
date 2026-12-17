@@ -3188,8 +3188,16 @@ async function renderWelcome() {
     return el;
   };
 
+  // The name the button is known by: the label, then the line under it. Without
+  // this the two runs of text sit in the markup with nothing between them, so
+  // anything that reads the button's name gets "New blank PDFCtrl+N".
   const action = (iconName: string, title: string, sub: string, command: Command, primary = false) =>
-    h('button', { class: `start-action${primary ? ' primary' : ''}`, 'data-command': command },
+    h('button', {
+      class: `start-action${primary ? ' primary' : ''}`,
+      'data-command': command,
+      title: `${title}: ${sub}`,
+      'aria-label': `${title}: ${sub}`,
+    },
       h('span', { class: 'start-icon' }, icon(iconName)),
       h('span', { class: 'start-text' }, h('strong', {}, title), h('span', {}, sub)),
     );
