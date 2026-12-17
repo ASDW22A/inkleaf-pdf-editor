@@ -314,9 +314,9 @@ const TABS: Tab[] = [
       {
         label: msg('Theme'),
         small: [
-          { label: msg('Match system'), icon: 'monitor', command: 'theme-system' },
-          { label: msg('Light'), icon: 'sun', command: 'theme-light' },
-          { label: msg('Dark'), icon: 'moon', command: 'theme-dark' },
+          { label: msg('Light mode'), icon: 'sun', command: 'theme-light' },
+          { label: msg('Dark mode'), icon: 'moon', command: 'theme-dark' },
+          { label: msg('System setting'), icon: 'monitor', command: 'theme-system' },
         ],
       },
       {

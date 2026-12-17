@@ -217,7 +217,7 @@ const FIELD_LABELS: Record<FieldAnnot['kind'], string> = {
 
 /** A form field being designed: a tinted box with its name. */
 function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
-  ctx.fillStyle = 'rgba(43, 115, 86, 0.10)';
+  ctx.fillStyle = 'rgba(22, 104, 214, 0.10)';
   ctx.fillRect(a.x, a.y, a.w, a.h);
   ctx.save();
   // the dash pattern is set in device pixels so it looks the same at any zoom
@@ -225,14 +225,14 @@ function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
   const unit = 1 / Math.hypot(t.a, t.b);
   ctx.setLineDash([4 * unit, 3 * unit]);
   ctx.lineWidth = 1.2 * unit;
-  ctx.strokeStyle = '#2b7356';
+  ctx.strokeStyle = '#1668d6';
   ctx.strokeRect(a.x, a.y, a.w, a.h);
   ctx.restore();
   const size = Math.max(5, Math.min(9, a.h * 0.55));
   ctx.save();
   ctx.translate(a.x, a.y + a.h);
   ctx.scale(1, -1);
-  ctx.fillStyle = '#1f5a43';
+  ctx.fillStyle = '#12539f';
   ctx.font = `600 ${size}px ${cssFamily('sans')}`;
   ctx.textBaseline = 'middle';
   if (a.kind === 'checkbox') {
@@ -503,7 +503,7 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2f7a5b';
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--mark').trim() || '#1668d6';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1.25 * dpr;
   ctx.setLineDash([5 * dpr, 4 * dpr]);
@@ -552,7 +552,7 @@ export function drawObjectSelection(ctx: CanvasRenderingContext2D, transform: Tr
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2f7a5b';
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--mark').trim() || '#1668d6';
   const line = unavailable ? '#6b6b6b' : accent;
 
   // the tint shows at a glance how much of the page the pick covers

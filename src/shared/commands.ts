@@ -101,14 +101,21 @@ export const MENU: MenuSection[] = [
       { label: msg('Next Tab'), command: 'next-tab', key: 'Ctrl+Tab' },
       { label: msg('Previous Tab'), command: 'prev-tab', key: 'Ctrl+Shift+Tab' },
       'separator',
-      { label: msg('Match System Theme'), command: 'theme-system' },
-      { label: msg('Light Theme'), command: 'theme-light' },
-      { label: msg('Dark Theme'), command: 'theme-dark' },
-      { label: msg('Language…'), command: 'language' },
-      { label: msg('Settings…'), command: 'app-settings', key: 'Mod+,' },
-      'separator',
       { label: msg('Full Screen'), command: 'fullscreen', key: 'F11', macKey: 'Ctrl+Mod+F' },
       { label: msg('Developer Tools'), command: 'devtools', key: 'Mod+Shift+I', devOnly: true },
+    ],
+  },
+  {
+    // Foxit keeps the skin under its own heading (File > Skins); this is the
+    // same idea: one place in the menu, in both the ribbon and the rail.
+    label: msg('Appearance'),
+    items: [
+      { label: msg('Light mode'), command: 'theme-light' },
+      { label: msg('Dark mode'), command: 'theme-dark' },
+      { label: msg('System setting'), command: 'theme-system' },
+      'separator',
+      { label: msg('Language…'), command: 'language' },
+      { label: msg('Settings…'), command: 'app-settings', key: 'Mod+,' },
     ],
   },
   {

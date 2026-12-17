@@ -1546,7 +1546,11 @@ async function run(command: Command) {
     case 'theme-system':
     case 'theme-light':
     case 'theme-dark':
-      currentTheme = command.slice(6) as 'system' | 'light' | 'dark';
+      currentTheme = command.slice(6) as ThemeSetting;
+      // The palette is chosen here as well as in main: the attribute is what
+      // the stylesheet reads, so the window changes under the pointer instead
+      // of waiting for the operating system's colour scheme to come round.
+      paintTheme();
       api.setTheme(currentTheme);
       return;
 
@@ -2584,7 +2588,16 @@ async function backupsDialog() {
   }
 }
 
-let currentTheme: 'system' | 'light' | 'dark' = 'system';
+type ThemeSetting = 'system' | 'light' | 'dark';
+let currentTheme: ThemeSetting = 'system';
+
+/** Puts the chosen palette on the page: light and dark are named outright,
+    "system" leaves it to the stylesheet's prefers-color-scheme block. */
+function paintTheme() {
+  const root = document.documentElement;
+  if (currentTheme === 'system') delete root.dataset.theme;
+  else root.dataset.theme = currentTheme;
+}
 
 function updatePanelButtons() {
   const app = $('#app');
@@ -3578,6 +3591,7 @@ async function start() {
   const [theme, info] = await Promise.all([api.theme(), api.info()]);
   bootPhase('settings');
   currentTheme = theme;
+  paintTheme();
   packaged = info.packaged;
   userName = info.userName;
   try {

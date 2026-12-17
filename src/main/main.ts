@@ -194,21 +194,26 @@ function setNotice(message: string) {
   }
 }
 
-// The window frame is the same deep green in both themes, so the native
-// window buttons drawn over it need light symbols either way.
-const FRAME = { light: '#123b2f', dark: '#0d241d' };
-const FRAME_SYMBOLS = '#d9e8e1';
+// The frame follows the palette (styles.css --frame), so the native window
+// buttons drawn over it change with it: dark symbols on the light chrome,
+// light ones on the dark chrome.
+const FRAME = { light: '#f2f4f7', dark: '#202329' };
+const FRAME_SYMBOLS = { light: '#1e2329', dark: '#e7eaee' };
 const TITLEBAR_HEIGHT = 40;
 
 function frameColour() {
   return nativeTheme.shouldUseDarkColors ? FRAME.dark : FRAME.light;
 }
 
+function frameSymbols() {
+  return nativeTheme.shouldUseDarkColors ? FRAME_SYMBOLS.dark : FRAME_SYMBOLS.light;
+}
+
 function applyTheme(setting: ThemeSetting) {
   nativeTheme.themeSource = setting;
   for (const ctx of windows.values()) {
     if (process.platform !== 'darwin' && !ctx.win.isDestroyed()) {
-      ctx.win.setTitleBarOverlay({ color: frameColour(), symbolColor: FRAME_SYMBOLS, height: TITLEBAR_HEIGHT });
+      ctx.win.setTitleBarOverlay({ color: frameColour(), symbolColor: frameSymbols(), height: TITLEBAR_HEIGHT });
     }
   }
 }
@@ -285,7 +290,7 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 14, y: 13 } }
-      : { titleBarOverlay: { color: frameColour(), symbolColor: FRAME_SYMBOLS, height: TITLEBAR_HEIGHT } }),
+      : { titleBarOverlay: { color: frameColour(), symbolColor: frameSymbols(), height: TITLEBAR_HEIGHT } }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

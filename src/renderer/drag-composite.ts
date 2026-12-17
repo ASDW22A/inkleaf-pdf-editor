@@ -178,7 +178,7 @@ export class DragComposite {
     c.fillRect(this.was[0], this.was[1], this.was[2], this.was[3]);
     c.drawImage(this.picture, nx, ny, nw, nh);
     const ratio = view.pixelRatio || 1;
-    c.strokeStyle = 'rgba(47, 122, 91, 0.9)';
+    c.strokeStyle = 'rgba(22, 104, 214, 0.9)';
     c.lineWidth = Math.max(1, 1.25 * ratio);
     c.strokeRect(nx + 0.5, ny + 0.5, Math.max(0, nw - 1), Math.max(0, nh - 1));
   }

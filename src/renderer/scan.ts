@@ -602,7 +602,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.closePath();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#93e6c1';
+    ctx.strokeStyle = '#8fb8f2';
     ctx.stroke();
     for (const p of pts) {
       ctx.beginPath();
@@ -610,7 +610,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.lineWidth = 3;
-      ctx.strokeStyle = '#2b7356';
+      ctx.strokeStyle = '#1668d6';
       ctx.stroke();
     }
   };
