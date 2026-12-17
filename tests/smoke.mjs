@@ -5990,6 +5990,74 @@ async function imageMoveTest() {
     return a ? { x: a.x, y: a.y } : null;
   });
   check('one undo takes the whole drag back', !!undone && Math.abs(undone.x - box.x) < 2 && Math.abs(undone.y - box.y) < 2, JSON.stringify(undone));
+
+  // Resizing the picture. Each corner has to resize it, keeping the corner
+  // opposite the one held where it is: a press on a corner that moves the
+  // picture instead, or does nothing, is the bug this is here for.
+  const picture = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id)[0];
+    return a ? { x: a.x, y: a.y, w: a.w, h: a.h } : null;
+  });
+  const corners = [
+    ['bottom-right', (b) => [b.x + b.w, b.y + b.h], (b) => [b.x, b.y]],
+    ['top-right', (b) => [b.x + b.w, b.y], (b) => [b.x, b.y + b.h]],
+    ['bottom-left', (b) => [b.x, b.y + b.h], (b) => [b.x + b.w, b.y]],
+    ['top-left', (b) => [b.x, b.y], (b) => [b.x + b.w, b.y + b.h]],
+  ];
+  const cornerReport = [];
+  for (const [name, held, opposite] of corners) {
+    await win.evaluate(() => window.__inkleaf.editor.select({ pageId: window.__inkleaf.getDoc().pages[0].id, id: window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id)[0].id }));
+    await win.waitForTimeout(150);
+    const was = await picture();
+    const [hx, hy] = held(was);
+    const from = await at(win, 0, hx, hy);
+    await win.mouse.move(from.x, from.y);
+    await win.mouse.down();
+    await win.mouse.move(from.x + 60, from.y + 40, { steps: 8 });
+    await win.mouse.up();
+    await win.waitForTimeout(400);
+    const now = await picture();
+    const [ox, oy] = opposite(was);
+    // a corner drag can make it bigger or smaller depending on which way the
+    // pointer goes; what matters is that it resized and the far corner held
+    const grew = Math.abs(now.w - was.w) > 1 || Math.abs(now.h - was.h) > 1;
+    const stayed = Math.abs((now.x + (ox === was.x ? 0 : now.w)) - ox) < 2 && Math.abs((now.y + (oy === was.y ? 0 : now.h)) - oy) < 2;
+    cornerReport.push(`${name}: ${Math.round(was.w)}x${Math.round(was.h)} -> ${Math.round(now.w)}x${Math.round(now.h)}${grew ? '' : ' (did not resize)'}${stayed ? '' : ' (the far corner moved)'}`);
+    check(`holding the ${name} corner resizes the picture`, grew && stayed, cornerReport[cornerReport.length - 1]);
+    await win.evaluate(() => void window.__inkleaf.run('undo'));
+    await win.waitForTimeout(350);
+  }
+
+  // and a resized picture is drawn once: the page itself must not still draw
+  // its own copy where the file has the picture, or the two overlap on screen
+  const was = await picture();
+  const [hx, hy] = [was.x + was.w, was.y + was.h];
+  const grab = await at(win, 0, hx, hy);
+  await win.mouse.move(grab.x, grab.y);
+  await win.mouse.down();
+  await win.mouse.move(grab.x + 70, grab.y + 50, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForTimeout(900);
+  const grown = await picture();
+  const drawnTwice = await win.evaluate(([nx, ny, nw, nh]) => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const view = viewer.views.get(getDoc().pages[0].id);
+    const canvas = view.el.querySelector('canvas');
+    // the middle of where the file itself has the picture
+    const [lx, ly] = viewer.toLocal(view, nx + nw / 2, ny + nh / 2);
+    const k = canvas.width / view.el.clientWidth;
+    const d = canvas.getContext('2d').getImageData(Math.round(lx * k) - 3, Math.round(ly * k) - 3, 7, 7).data;
+    let coloured = 0;
+    for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 60) coloured++;
+    return coloured;
+  }, [box.x, box.y, box.w, box.h]);
+  check('a resized picture is drawn once, not over the page’s own copy', drawnTwice === 0,
+    `${Math.round(was.w)}x${Math.round(was.h)} -> ${Math.round(grown.w)}x${Math.round(grown.h)}, ${drawnTwice} coloured pixels still drawn by the page itself`);
+  await win.screenshot({ path: path.join(out, 'picture-resized.png') });
+  // back to where the rest of this test expects it
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(400);
   // a second undo takes the lifted mark away, so the next pick starts clean
   await win.evaluate(() => void window.__inkleaf.run('undo'));
   await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 0);
