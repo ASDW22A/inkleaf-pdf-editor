@@ -27,6 +27,8 @@ export type UpdateFlow = {
   download(): void;
   dismiss(): void;
   install(): void;
+  /** The patch could not be applied, so the whole installer is being fetched. */
+  differentialFailed(): void;
 };
 
 type Info = {
@@ -48,6 +50,8 @@ export function createUpdateFlow(
   host: UpdaterLike,
   report: (state: UpdateState) => void,
   log: (line: string) => void,
+  /** What the update will actually fetch, when that can be worked out. */
+  estimate?: (info: Info) => Promise<number | null>,
 ): UpdateFlow {
   let manual = false;
   let ready = false;
@@ -60,6 +64,8 @@ export function createUpdateFlow(
   /** A transfer is running: a check must not paint an offer over it. */
   let downloading = false;
   let last: UpdateState | null = null;
+  /** The patch was tried and the whole installer is being fetched instead. */
+  let fellBack = false;
 
   const say = (state: UpdateState) => {
     last = state;
@@ -69,6 +75,7 @@ export function createUpdateFlow(
   /** Back to the offer, with the same number, after a download that did not start. */
   const offerAgain = (why: string) => {
     downloading = false;
+    fellBack = false;
     if (!pending) return;
     log(`could not download ${pending}: ${why}`);
     say({ state: 'offered', version: pending, size: offered });
@@ -94,12 +101,29 @@ export function createUpdateFlow(
       return;
     }
     say({ state: 'offered', version: pending, size: offered });
+    // A patched update fetches a fraction of the installer, and he is paying
+    // for every byte: refine the number once it is known, and only ever
+    // downwards. Until then the offer shows the whole file, which is the worst
+    // case and never a promise the app might break.
+    const version = pending;
+    const whole = offered;
+    estimate?.(info)
+      .then((bytes) => {
+        if (typeof bytes !== 'number' || bytes <= 0) return;
+        if (whole != null && bytes >= whole) return;
+        if (pending !== version || downloading || ready || last?.state !== 'offered') return;
+        log(`the update patches the copy already here: about ${bytes} bytes instead of ${whole ?? '?'}`);
+        say({ state: 'offered', version, size: bytes, sizeKind: 'differential', fullSize: whole });
+      })
+      .catch(() => {
+        // no estimate is not an error: the offer keeps the whole file's size
+      });
   }) as never);
 
   host.on('download-progress', ((p: Info) => {
     log(`downloaded ${Math.round(p.percent ?? 0)}% of ${p.total ?? 0} bytes at ${Math.round((p.bytesPerSecond ?? 0) / 1024)} KB/s`);
     const total = typeof p.total === 'number' && p.total > 0 ? p.total : undefined;
-    say({ state: 'downloading', version: pending, percent: Math.round(p.percent ?? 0), total });
+    say({ state: 'downloading', version: pending, percent: Math.round(p.percent ?? 0), total, full: fellBack || undefined });
   }) as never);
 
   host.on('update-downloaded', ((info: Info) => {
@@ -142,6 +166,12 @@ export function createUpdateFlow(
 
   return {
     state: () => last,
+    differentialFailed: () => {
+      if (!downloading || fellBack) return;
+      fellBack = true;
+      log('the differential download was not possible, so the whole installer is being downloaded instead');
+      if (last?.state === 'downloading') say({ ...last, full: true });
+    },
     check(byUser: boolean) {
       // a new check is a new chance to be told: "not now" lasts until here
       dismissed = '';

@@ -131,8 +131,16 @@ export type UpdateState =
   | { state: 'checking' }
   | { state: 'none' }
   /** A version is out. Nothing has been downloaded: that takes a click. */
-  | { state: 'offered'; version: string; size?: number }
-  | { state: 'downloading'; version: string; percent: number; total?: number }
+  | {
+      state: 'offered';
+      version: string;
+      size?: number;
+      /** Whether `size` is the whole installer or only the blocks a patch fetches. */
+      sizeKind?: 'full' | 'differential';
+      /** The whole installer's size, when `size` is the smaller patched number. */
+      fullSize?: number;
+    }
+  | { state: 'downloading'; version: string; percent: number; total?: number; full?: boolean }
   /** Put off for now: the chip goes quiet until the next check. */
   | { state: 'idle' }
   | { state: 'ready'; version: string }

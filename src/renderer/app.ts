@@ -2290,7 +2290,13 @@ function renderUpdate() {
     // The size is the feed's own number, and it is left out rather than
     // guessed when the feed does not give one.
     const version = update.version;
-    const size = update.size ? ` · ${mb(update.size)} MB` : '';
+    // A patched update fetches a fraction of the installer, and that is the
+    // number he will pay for: it is marked as approximate, because the patch
+    // can fail and fall back to the whole file.
+    const patched = update.sizeKind === 'differential' && update.size;
+    const size = patched
+      ? t(' · about {size} MB', { size: mb(update.size!) })
+      : update.size ? ` · ${mb(update.size)} MB` : '';
     el.append(t('Update {version} is available{size}', { version, size }));
     const get = h('button', { class: 'update-answer primary' }, t('Download'));
     get.addEventListener('click', (e) => {
@@ -2303,7 +2309,9 @@ function renderUpdate() {
       api.dismissUpdate();
     });
     el.append(get, later);
-    el.title = t('InkLeaf PDF {version} is ready to download. Nothing is downloaded until you choose Download.', { version });
+    el.title = patched && update.fullSize
+      ? t('InkLeaf PDF {version} patches the copy already on this computer: about {size} MB. If the patch can’t be applied it downloads the whole {full} MB instead.', { version, size: mb(update.size!), full: mb(update.fullSize) })
+      : t('InkLeaf PDF {version} is ready to download. Nothing is downloaded until you choose Download.', { version });
     return;
   }
   if (update?.state === 'ready') {
@@ -2323,7 +2331,9 @@ function renderUpdate() {
     // he can see what he is spending; a differential download reports the
     // smaller number it is actually fetching
     const of = update.total ? t(' of {size} MB', { size: mb(update.total) }) : '';
-    el.append(t('Updating to {version} · {percent}%{of}', { version, percent: update.percent, of }));
+    // the patch gave up and the whole installer is coming instead
+    const full = update.full ? t(' · the whole file') : '';
+    el.append(t('Updating to {version} · {percent}%{of}{full}', { version, percent: update.percent, of, full }));
     el.title = t('Downloading InkLeaf PDF {version}…', { version });
     const fill = h('i', {});
     fill.style.width = `${Math.max(3, Math.min(100, update.percent))}%`;
@@ -2343,7 +2353,9 @@ $('#update-state').addEventListener('click', () => {
     const message = update.message;
     void modal({
       title: t('The update didn’t finish'),
-      body: t('{message} The downloaded update is kept, so trying again only fetches what is missing.', { message }),
+      // the truth matters on a metered connection: a half-finished download is
+      // thrown away and a retry starts the transfer again from the beginning
+      body: t('{message} Trying again starts the download over; it does not carry on from where it stopped.', { message }),
       buttons: [{ label: t('Close'), value: 'close' }, { label: t('Try again'), value: 'retry', primary: true }],
     }).then((choice) => {
       if (choice === 'retry') api.checkForUpdates();

@@ -54,11 +54,11 @@ function fakeUpdater() {
   };
 }
 
-function harness() {
+function harness(estimate) {
   const host = fakeUpdater();
   const states = [];
   const lines = [];
-  const flow = createUpdateFlow(host, (state) => states.push(state), (line) => lines.push(line));
+  const flow = createUpdateFlow(host, (state) => states.push(state), (line) => lines.push(line), estimate);
   return { host, flow, states, lines, last: () => states[states.length - 1] };
 }
 
@@ -156,6 +156,77 @@ function harness() {
   quiet.host.emit('update-not-available');
   check('and stays quiet when there is nothing new', quiet.states.length === 0);
   ok('a manual check talks, a scheduled one does not');
+}
+
+
+// --- 6. a patched update shows what it will really fetch --------------------
+{
+  const FULL = 166567029;
+  const { host, flow, states, lines } = harness(async () => 712345);
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: FULL }] });
+  check('the offer starts on the whole file, which is the worst case', states[0]?.size === FULL && !states[0]?.sizeKind, JSON.stringify(states[0]));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const shown = states[states.length - 1];
+  check('then it refines to the blocks the patch fetches', shown.state === 'offered' && shown.size === 712345 && shown.sizeKind === 'differential', JSON.stringify(shown));
+  check('and keeps the whole file\'s size to fall back on', shown.fullSize === FULL);
+  check('the refinement is logged', lines.some((l) => l.includes('patches the copy already here')), lines.join(' | '));
+  ok('an offer shows the patched size once it is known');
+}
+
+// --- 7. an estimate that is no smaller than the whole file is ignored -------
+{
+  const FULL = 1000;
+  const { host, flow, states } = harness(async () => FULL + 1);
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: FULL }] });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const shown = states[states.length - 1];
+  check('an estimate at or above the whole file is dropped', shown.size === FULL && !shown.sizeKind, JSON.stringify(shown));
+  ok('never a smaller number than the download will be');
+}
+
+// --- 8. no estimate leaves the whole file's size ----------------------------
+{
+  const FULL = 500;
+  const { host, flow, states } = harness(async () => null);
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: FULL }] });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const shown = states[states.length - 1];
+  check('an unknown estimate leaves the full size alone', shown.size === FULL && !shown.sizeKind, JSON.stringify(shown));
+  ok('the full size when the app cannot tell');
+}
+
+// --- 9. a patch that gives up says so while it downloads --------------------
+{
+  const { host, flow, states, lines } = harness(async () => 700);
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 166567029 }] });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  flow.download();
+  host.emit('download-progress', { percent: 5, total: 700 });
+  check('a patched download starts without the full-file mark', states[states.length - 1].full !== true);
+  flow.differentialFailed();
+  check('a patch that gives up marks the download as the whole file', states[states.length - 1].full === true, JSON.stringify(states[states.length - 1]));
+  check('and says so in the log', lines.some((l) => l.includes('whole installer is being downloaded')), lines.join(' | '));
+  flow.differentialFailed();
+  check('it says it once, not on every line', states.filter((s) => s.full === true).length === 1);
+  ok('a fallback to the full installer is visible, once');
+}
+
+// --- 10. a retry after a failure offers the whole file again ----------------
+{
+  const { host, flow, states } = harness(async () => 700);
+  flow.check(false);
+  host.emit('update-available', { version: '9.9.9', files: [{ size: 166567029 }] });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  flow.download();
+  flow.differentialFailed();
+  host.emit('error', { message: 'net::ERR_INTERNET_DISCONNECTED' });
+  check('a failed patched download goes back to the offer', states[states.length - 1].state === 'offered');
+  check('and the offer is the whole file again, not the patch', states[states.length - 1].size === 166567029 && !states[states.length - 1].sizeKind, JSON.stringify(states[states.length - 1]));
+  ok('after a failure the offer stops promising the smaller number');
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll good.');
