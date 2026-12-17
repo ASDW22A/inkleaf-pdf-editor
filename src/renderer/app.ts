@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { currentLocale, isRtl, msg, t } from '../shared/i18n';
 import { TextToolbar } from './text-toolbar';
+import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
 import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type UpdateState } from '../shared/api';
 import { FindBar } from './find';
@@ -804,6 +805,7 @@ async function openFileNow(file: OpenedFile) {
   }
   try {
     if (!file.data) file = { ...file, data: await readOpenedFile(file) };
+    bootPhase('read');
     const opened = await withBusy(t('Opening…'), async () => {
       return withUnlocked(file.data!, file.name, async (bytes, wasProtected) => {
         const next = await EditorDoc.open(bytes, file.name, file.path);
@@ -812,7 +814,11 @@ async function openFileNow(file: OpenedFile) {
       });
     });
     if (!opened) return;
+    bootPhase('parsed');
     const tab = addTab(opened);
+    bootPhase('tab');
+    // two frames on: the page is drawn and on the screen
+    requestAnimationFrame(() => requestAnimationFrame(() => bootDone()));
     // back where it was: last session's place, or wherever it was left last time
     const page = file.page || lastPage(file.path, fingerprintOf(opened));
     if (page) tab.pendingPage = page;
@@ -3413,7 +3419,9 @@ async function start() {
   } catch {
     // ignore
   }
+  bootPhase('start');
   const [theme, info] = await Promise.all([api.theme(), api.info()]);
+  bootPhase('settings');
   currentTheme = theme;
   packaged = info.packaged;
   userName = info.userName;

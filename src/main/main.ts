@@ -7,6 +7,13 @@ import fs from 'node:fs/promises';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { logDebug, setNoticeSink, useLogDirectory, writeJson } from './debug-log';
+
+// Where the main process spends the time before the window exists: one line in
+// the debug log per step, so a slow start can be read instead of guessed at.
+const MAIN_T0 = Date.now();
+function mainMark(name: string) {
+  logDebug(`startup-main: ${name} ${Date.now() - MAIN_T0}`);
+}
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CombineRequest, DesktopSettings, OpenedFile, RecentFile, SessionState, ThemeSetting } from '../shared/api';
@@ -262,6 +269,7 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
   const saved = loadBounds();
   // cascade new windows slightly so they don't stack perfectly
   const offset = windows.size * 28;
+  mainMark('window');
   const win = new BrowserWindow({
     width: saved?.width ?? 1280,
     height: saved?.height ?? 840,
@@ -1294,6 +1302,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     useLogDirectory(app.getPath('userData'));
+    mainMark('ready');
     setNoticeSink(setNotice);
     // tests on a Linux box without a keychain still need to store AI keys
     if (!app.isPackaged && process.env.INKLEAF_TEST_PLAIN_KEYS && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
@@ -1313,11 +1322,14 @@ if (!app.requestSingleInstanceLock()) {
       done(allowed.has(permission) && !audio && ours(wc.getURL()));
     });
     session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => allowed.has(permission) && ours(origin || wc?.getURL() || ''));
+    mainMark('session');
     applyTheme(readJson<{ theme?: ThemeSetting }>(settingsFile(), {}).theme ?? 'system');
     loadLocale(readJson<{ language?: string }>(settingsFile(), {}).language);
+    mainMark('locale');
     nativeTheme.on('updated', () => applyTheme(nativeTheme.themeSource as ThemeSetting));
     registerIpc();
     buildMenu((command, win) => runWindowCommand(command, win));
+    mainMark('ipc');
 
     startLink({
       onEvent: (event) => {
@@ -1341,6 +1353,7 @@ if (!app.requestSingleInstanceLock()) {
       windowCount: () => windows.size,
     });
 
+    mainMark('starts');
     const launch = parseLaunch(process.argv, argStart());
     launch.files.unshift(...openQueue.splice(0));
     await handleLaunch(launch, true);
