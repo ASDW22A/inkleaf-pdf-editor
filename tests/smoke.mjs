@@ -1216,21 +1216,49 @@ print(' '.join(p.text for p in docx.Document(sys.argv[1]).paragraphs))
   check('unlock saves a copy without the password', execFileSync('qpdf', ['--show-encryption', unlocked]).toString().includes('not encrypted') && text(unlocked).includes('Invoice number'));
   await clearToasts(win);
 
-  // web page to PDF, from a little local server
-  const http = await import('node:http');
+  // web page to PDF: an address on this computer is refused before anything
+  // loads. The little server is listening, so if the refusal were gone the
+  // request would arrive, and a tab would open with its page.
+  let requests = 0;
   const server = http.createServer((_req, res) => {
+    requests++;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><title>Checkout rules</title><h1>Checkout rules</h1><p id="p">Late checkout until 2 pm</p><script>document.getElementById("p").textContent += " on request";</script>');
+    res.end('<!doctype html><title>Checkout rules</title><h1>Checkout rules</h1><p>Late checkout until 2 pm</p>');
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   before = await win.evaluate(() => window.__inkleaf.tabCount());
   await win.evaluate(() => { void window.__inkleaf.run('web-to-pdf'); });
   await win.fill('.modal input[type="url"]', `http://127.0.0.1:${server.address().port}/`);
   await modalButton(win, 'Make PDF');
-  await newTab(win, before);
-  const web = await docText(win);
+  const refused = await win.waitForFunction(() => {
+    const shown = [...document.querySelectorAll('.modal')].map((m) => m.textContent).join(' ');
+    return shown.includes('on this computer or your own network') ? shown : false;
+  }, null, { timeout: 60000 }).then((handle) => handle.jsonValue());
+  const tabsAfter = await win.evaluate(() => window.__inkleaf.tabCount());
+  check('a web address on this computer is refused, with a reason and nothing fetched',
+    refused.includes('on this computer or your own network') && requests === 0 && tabsAfter === before,
+    `modal: ${String(refused).slice(0, 160)} | requests: ${requests} | tabs ${before} -> ${tabsAfter}`);
+  // the refusal is logged on purpose; it must not read as a stray renderer error
+  const logged = errors.filter((e) => e.includes('on this computer or your own network'));
+  for (const e of logged) errors.splice(errors.indexOf(e), 1);
+  check('the refusal is logged, not swallowed', logged.length === 1, errors.join(' | '));
+  await modalButton(win, 'OK');
   server.close();
-  check('web page to PDF prints the page, scripts and all', web.name === 'Checkout rules.pdf' && web.text.includes('Late checkout until 2 pm on request'), JSON.stringify(web).slice(0, 200));
+
+  // the print-to-PDF path itself, with no web address involved: an .html file
+  // the test writes goes through the built-in converter, which prints it with
+  // scripts off. This is what catches a break in printing now that a page on
+  // this machine can no longer be fetched to print.
+  const localPage = path.join(out, 'checkout-rules.html');
+  fs.writeFileSync(localPage, '<!doctype html><title>Checkout rules</title><h1>Checkout rules</h1><p id="p">Late checkout until 2 pm</p><script>document.getElementById("p").textContent += " on request";</script>');
+  before = await win.evaluate(() => window.__inkleaf.tabCount());
+  await stubDialog(app, 'showOpenDialog', [localPage]);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await newTab(win, before);
+  const printed = await docText(win);
+  check('an .html file prints to PDF, scripts and all left out',
+    printed.name === 'checkout-rules.pdf' && printed.text.includes('Late checkout until 2 pm') && !printed.text.includes('on request'),
+    JSON.stringify(printed).slice(0, 200));
 
   // scan to PDF from a photo of a page on a dark table
   const photo = path.join(out, 'photo-of-page.jpg');
