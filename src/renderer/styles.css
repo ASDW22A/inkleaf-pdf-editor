@@ -3208,3 +3208,25 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .align-btn .icon { width: 16px; height: 16px; }
 .align-btn:hover { background: var(--panel-2); color: var(--ink); }
 .align-btn:active { background: var(--panel-2); }
+
+/* The ends of the text box being typed in (editor.ts, layoutGrips): a press
+   here widens the box without leaving Add text. Just outside the box, so a
+   press meant for the caret still lands in the text. */
+.text-grip {
+  position: absolute;
+  width: 19px;
+  height: 22px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.text-grip::before {
+  content: '';
+  position: absolute;
+  inset: 6px 7px;
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+}
+.text-grip:hover { background: var(--accent-soft, var(--panel-2)); }

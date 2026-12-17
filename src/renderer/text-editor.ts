@@ -38,6 +38,11 @@ export class TextEditor {
 
   constructor(private viewer: Viewer, private getDoc: () => EditorDoc | null) {}
 
+  /** Called after the box is laid out, so anything drawn at its ends follows. */
+  onLayout: (() => void) | null = null;
+  /** Takes Escape before it ends the session; returns true when it has handled it. */
+  onEscape: (() => boolean) | null = null;
+
   get active() {
     return this.area !== null;
   }
@@ -101,6 +106,8 @@ export class TextEditor {
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
         e.preventDefault();
         e.stopPropagation();
+        // a grip drag can take Escape for itself and leave the session open
+        if (this.onEscape?.()) return;
         this.finish(true);
       }
       const mod = e.metaKey || e.ctrlKey;
@@ -214,6 +221,27 @@ export class TextEditor {
     this.onInput();
   }
 
+  /**
+   * Where the caret was when something else took the focus, so a resize with
+   * the grips can hand it back afterwards: typing then lands where it left
+   * off, in the word it left off in.
+   */
+  private caret: { start: number; end: number } | null = null;
+
+  rememberCaret() {
+    const area = this.area;
+    if (area) this.caret = { start: area.selectionStart, end: area.selectionEnd };
+  }
+
+  /** Focus comes back with the caret where it was, after a grip drag. */
+  refocus() {
+    const area = this.area;
+    if (!area) return;
+    const { start, end } = this.caret ?? { start: area.value.length, end: area.value.length };
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(start, end);
+  }
+
   /** Repositions and restyles the textarea (after zoom, or a style change). */
   layout() {
     const area = this.area, view = this.view, annot = this.current();
@@ -255,6 +283,7 @@ export class TextEditor {
     });
     // the browser may wrap a word sooner than the page does: never hide a line
     if (wraps && area.scrollHeight > area.clientHeight) area.style.height = `${area.scrollHeight}px`;
+    this.onLayout?.();
   }
 
   private onInput() {

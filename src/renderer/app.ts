@@ -101,6 +101,7 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
     // an XFA page's words arrive a moment later; mark Find's hits once they're there
     if (xfaOf(doc)) void xfaPages.layout(view).then(() => findBar.layout(view));
     if (editor.text.active) editor.text.layout();
+    editor.layoutGrips();
   },
 });
 const editor = new Editor(viewer, getDoc);
@@ -386,6 +387,8 @@ function onDocChange(event: Event) {
     // a picture the page drew, moved or undone: the page has to be drawn again
     editor.forgetPictures();
     projections.schedule();
+    // the grips on the box being typed in follow it as the words change its size
+    editor.layoutGrips();
   }
   if (kind === 'forms' || kind === 'all') forms.sync();
   if (kind === 'decor' || kind === 'all') {

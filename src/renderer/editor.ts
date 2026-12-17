@@ -13,6 +13,7 @@ import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import { isMobile } from '../shared/platform';
+import { t } from '../shared/i18n';
 import type { PageView, Viewer } from './viewer';
 import type { HiddenPicture } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
@@ -163,6 +164,10 @@ export class Editor extends EventTarget {
   private ghost: HTMLImageElement | null = null;
   /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
   private cutOuts = new Map<string, HTMLCanvasElement>();
+  /** The two grips that widen a text box while it is being typed in. */
+  private grips: { left: HTMLDivElement; right: HTMLDivElement } | null = null;
+  /** The box as it was when a grip drag began, so Escape can put it back. */
+  private gripFrom: Annot | null = null;
   /** The picture drawn under the pointer from a copy of the page (see drag-composite.ts). */
   readonly dragComposite = new DragComposite({
     // under the words and the marks, over the page and its own pictures
@@ -181,11 +186,17 @@ export class Editor extends EventTarget {
     // After Esc the box stays selected, so it can be dragged or restyled
     // straight away without hunting for it again.
     this.text.onFinished = ({ pageId, id, kept, byKey }) => {
+      this.layoutGrips();
       if (kept) void this.reflowAfterEdit(pageId, id);
       if (kept && byKey) this.select({ pageId, id });
       this.dispatchEvent(new CustomEvent('selectionchange'));
     };
     this.text.onStarted = () => this.dispatchEvent(new CustomEvent('selectionchange'));
+    // the grips sit at the box's ends, so they move whenever the box does
+    this.text.onLayout = () => this.layoutGrips();
+    // Escape in the middle of a grip drag puts the box back and lets him carry
+    // on typing, rather than ending the session on a half-made resize
+    this.text.onEscape = () => this.cancelGripDrag();
     this.text.onStyleKey = (name) => {
       const a = this.activeAnnot()?.annot;
       if (a && (a.type === 'text' || a.type === 'replace' || a.type === 'callout')) this.applyStyle('text', { [name]: !a[name] });
@@ -923,6 +934,84 @@ export class Editor extends EventTarget {
   }
 
   /**
+   * Two small grips at the ends of the box being typed in, so Add text can make
+   * it wider or narrower without switching to Select. They are only there while
+   * the text tool has a box open: a box that is merely selected or hovered gets
+   * nothing, and neither does a box open under another tool.
+   *
+   * They sit just outside the box's ends rather than on it, so a press meant for
+   * the caret still lands in the text.
+   */
+  layoutGrips() {
+    const doc = this.doc;
+    const at = this.text.active ? doc?.findAnnot(this.text.editingId) : null;
+    const view = at && this.viewer.views.get(at.pageId);
+    const editable = at && (at.annot.type === 'text' || at.annot.type === 'replace');
+    if (!doc || !at || !view?.viewport || !editable || this.tool !== 'text') {
+      this.hideGrips();
+      return;
+    }
+    if (!this.grips) {
+      const make = (index: 0 | 1, side: 'left' | 'right') => {
+        const el = document.createElement('div');
+        el.className = `text-grip text-grip-${side}`;
+        el.setAttribute('role', 'slider');
+        el.setAttribute('aria-label', t(side === 'left' ? 'Widen the text box from this end' : 'Widen the text box'));
+        el.addEventListener('pointerdown', (e) => this.startGripDrag(e, index));
+        return el;
+      };
+      this.grips = { left: make(0, 'left'), right: make(1, 'right') };
+    }
+    const bounds = annotBounds(at.annot);
+    const [lx, ly] = this.viewer.toLocal(view, bounds.x, bounds.y + bounds.h / 2);
+    const [rx, ry] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y + bounds.h / 2);
+    Object.assign(this.grips.left.style, { left: `${lx - 11}px`, top: `${ly - 11}px` });
+    Object.assign(this.grips.right.style, { left: `${rx + 3}px`, top: `${ry - 11}px` });
+    for (const el of [this.grips.left, this.grips.right]) if (el.parentElement !== view.overlay) view.overlay.append(el);
+  }
+
+  private hideGrips() {
+    this.grips?.left.remove();
+    this.grips?.right.remove();
+  }
+
+  /**
+   * A press on a grip resizes the box the same way Select does, and leaves the
+   * typing session open: the caret goes back where it was when the grip is let
+   * go. The box itself is not drawn live, so the words stay in one place.
+   */
+  private startGripDrag(e: PointerEvent, index: 0 | 1) {
+    const doc = this.doc;
+    const at = doc?.findAnnot(this.text.editingId);
+    const view = at && this.viewer.views.get(at.pageId);
+    if (!doc || !at || !view?.viewport) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // what has been typed so far is one step of its own, so undoing the resize
+    // afterwards puts the width back and leaves the words alone
+    doc.commit();
+    this.text.rememberCaret();
+    this.gripFrom = at.annot;
+    this.select({ pageId: at.pageId, id: at.annot.id });
+    this.drag = { kind: 'handle', view, original: at.annot, index };
+    this.viewer.container.setPointerCapture(e.pointerId);
+  }
+
+  /** Escape during a grip drag: the box goes back the way it was, typing carries on. */
+  private cancelGripDrag(): boolean {
+    if (!this.gripFrom || this.drag?.kind !== 'handle') return false;
+    const doc = this.doc;
+    const at = doc?.findAnnot(this.text.editingId);
+    if (doc && at) doc.updateAnnot(at.pageId, this.gripFrom);
+    this.drag = null;
+    this.gripFrom = null;
+    this.text.layout();
+    this.layoutGrips();
+    this.text.refocus();
+    return true;
+  }
+
+  /**
    * A dropped picture stays a layer where it was dropped: the page keeps
    * drawing itself without it and the mark keeps drawing it, the way a PDF
    * viewer keeps its content and its objects apart. Nothing waits for the page
@@ -1422,7 +1511,10 @@ export class Editor extends EventTarget {
 
     const view = this.viewer.viewAt(e.target);
     const wasEditing = this.text.active;
-    if (wasEditing) this.text.finish();
+    if (wasEditing) {
+      this.text.finish();
+      this.layoutGrips();
+    }
 
     if (!view?.viewport) {
       this.select(null);
@@ -2198,6 +2290,14 @@ export class Editor extends EventTarget {
       case 'handle':
       case 'erase':
         doc.commit();
+        if (drag.kind === 'handle' && this.gripFrom) {
+          // a grip drag leaves the typing session open: the caret goes back
+          // where it was, and the grips follow the box's new ends
+          this.gripFrom = null;
+          this.layoutGrips();
+          this.text.layout();
+          this.text.refocus();
+        }
         break;
       case 'ink':
         this.finishInk(drag);
@@ -2412,6 +2512,7 @@ export class Editor extends EventTarget {
     }
 
     if (e.key === 'Escape') {
+      if (this.cancelGripDrag()) return;
       if (this.polygon) this.finishPolygon(false);
       else if (this.placement) this.setTool('select');
       else if (this.objectSelection) this.setObjectSelection(null);
