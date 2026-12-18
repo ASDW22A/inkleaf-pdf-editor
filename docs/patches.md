@@ -530,8 +530,6 @@ exists at all.
 - **A new text box follows its words.** In an Arabic document a new box used to
   open flush left and stay left; it now takes the edge of its first strong letter
   and the bar shows that edge. Alignment is not sticky on the pen.
-- **A reply note outside every redaction box survives the save.** Replies used to
-  be dropped with their comment regardless of where they sat.
 - **An undone XFA answer shows the form's formatting** ("$1,234.50", not
   "1234.5"). Display only; the data was always right. `tests/xfa-undo-display`
   proves it on the fixture's own display-pattern fields, which were there all
@@ -552,6 +550,14 @@ be retyped. Form fields were never affected.
 `dialog-frame`, which had suites that nothing ran. `tests/arabic-textlayer.mjs`
 is the one that closes the hole the ligature suite left: 42 words covering the
 shared glyph body of ب ت ث ن ي.
+
+**Held back after CI caught it:** keeping a reply note that sits outside every
+redaction box is a real fix and it is not in this build. On the smoke suite's own
+redaction fixture it left "REPLYSECRET" in the saved file - a reply under the box
+surviving the redaction - and a redaction that leaves text behind is worse than
+one that takes a reply with its comment. The commit was reverted; it goes into
+3.4.93 once the reply's own geometry can be trusted for a reply read back from a
+file.
 
 **Known gaps, recorded not fixed:** `core/src/redact_doc.rs` still drops a
 comment's replies for comments the app has not adopted; a saved reply loses its

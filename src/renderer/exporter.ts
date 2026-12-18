@@ -895,20 +895,28 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
 }
 
 /**
- * Comments that touch a redaction box are left out of the saved file, since
- * their text is usually about what's under the box. The core does the same
- * for the comments it finds in the file itself.
- *
- * A reply is judged by where it sits, not by what it replies to: one that no
- * box covers stays, as a comment of its own. Taking away words the person
- * never put a box over is the one thing a redaction must not do.
+ * Comments that touch a redaction box are left out of the saved file, with
+ * any replies to them, since their text is usually about what's under the
+ * box. The core does the same for the comments it finds in the file itself.
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
   const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : a.type === 'image' && a.cover ? [a.cover] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
-  return notes.filter((n) => !touches(n));
+  const dropped = new Set(notes.filter(touches));
+  // replies, and replies to those
+  for (let grew = true; grew;) {
+    grew = false;
+    const gone = new Set([...dropped].map((n) => n.fileRef).filter(Boolean));
+    for (const n of notes) {
+      if (!dropped.has(n) && n.replyTo && gone.has(n.replyTo)) {
+        dropped.add(n);
+        grew = true;
+      }
+    }
+  }
+  return notes.filter((n) => !dropped.has(n));
 }
 
 const hexColour = (hex: string) => {

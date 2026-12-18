@@ -69,10 +69,14 @@
     "test:protect-arabic": "node scripts/build.mjs && xvfb-run -a node tests/protect-arabic.mjs",
     "test:arabic-textlayer": "node scripts/build.mjs && xvfb-run -a node tests/arabic-textlayer.mjs",
     "test:two-windows": "node scripts/build.mjs && xvfb-run -a node tests/two-windows-same-file.mjs",
+<<<<<<< HEAD
     "test:page-cursor": "node scripts/build.mjs && xvfb-run -a node tests/page-cursor.mjs",
     "test:redact-notes": "node scripts/build.mjs && xvfb-run -a node tests/redact-notes.mjs",
     "test:replace-picture": "node scripts/build.mjs && xvfb-run -a node tests/replace-picture.mjs",
     "test:xfa-undo": "node scripts/build.mjs && xvfb-run -a node tests/xfa-undo-display.mjs"
+=======
+    "test:page-cursor": "node scripts/build.mjs && xvfb-run -a node tests/page-cursor.mjs"
+>>>>>>> parent of 1fdea7f (fix: a reply note outside every redaction box survives the save)
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
