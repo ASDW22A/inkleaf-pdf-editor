@@ -962,6 +962,14 @@ function registerIpc() {
       xml: [t('Form data (XML)'), 'xml', t('Save form data')],
     };
     const [label, ext, title] = kinds[kind] ?? kinds.pdf;
+    // a test that drives the copy end to end cannot answer a native save
+    // dialog; unpackaged builds may name a folder to write into instead
+    const auto = !app.isPackaged ? process.env.INKLEAF_SAVE_COPY_TO : undefined;
+    if (auto) {
+      const target = path.join(auto, safeFileName(suggestedName).replace(/\.pdf$/i, '') + `.${ext}`);
+      await writeFileSafely(target, data);
+      return target;
+    }
     const result = await dialog.showSaveDialog(ctx.win, {
       title,
       defaultPath: safeFileName(suggestedName),

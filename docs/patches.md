@@ -5,6 +5,30 @@ to land it on today's tree, and what its tests prove. The patches were written
 against an older tree, so most of them arrive as a specification to implement
 rather than a diff to apply; this is the record of what was actually done.
 
+## Prepare to send - v3.4.72
+
+- **Behaviour:** Tools > Prepare to Send makes a copy that is safe to hand over
+  and leaves the document you have open exactly as it is. The copy drops the
+  file's identifier and its author, program and date, strips scripts, actions,
+  attachments and risky or hidden comments, flattens annotations and form fields
+  into the page, and can keep the form fillable if asked. The dialog says what
+  it removes and what it draws in, before it writes anything.
+- **Adaptation:** the strip pass that used to live inside the PDF/A converter is
+  now `src/renderer/pdf-clean.ts`, shared by both, so there is one
+  implementation. The form default stays flatten. A test seam was added: an
+  unpackaged build may name a folder in `INKLEAF_SAVE_COPY_TO`, because a test
+  that drives the copy end to end cannot answer a native save dialog.
+- **Tests prove:** `tests/prepare-to-send.mjs` (60 checks: the strip pass, the
+  fingerprint test that unzips the original page's /PieceInfo and proves the copy
+  has none, odd forms, a locked file refused in plain words, and that the Rust
+  prune is called once with the copy and what it returns is what the copy
+  becomes), and `tests/prepare-to-send-app.mjs` (9, in the app: the dialog says
+  what it removes; the copy is written through the app's own save path; the file
+  on disk is byte for byte unchanged by hash; the copy opens with no marks, no
+  form field, and a click where the field was starts no typing).
+- **Not covered here:** Check signatures on a signed original - the fixture in
+  this suite is unsigned, so that case still needs a signed file.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |

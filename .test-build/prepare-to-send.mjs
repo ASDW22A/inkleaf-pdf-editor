@@ -22927,6 +22927,22 @@ try {
   lockedMessage = err.message;
 }
 check("a locked file is refused in plain words", /Remove its password/.test(lockedMessage), lockedMessage);
+{
+  const source2 = new Uint8Array(fs.readFileSync(path.join(root, "tests", "fixtures", "sample.pdf")));
+  let handed = 0;
+  let handedBytes = null;
+  const plain = await prepare(source2, {});
+  const pruned = await prepare(source2, {
+    finalize: async (bytes) => {
+      handed++;
+      handedBytes = bytes;
+      return new Uint8Array([...bytes, 0]);
+    }
+  });
+  check("the prune is called once, with the copy", handed === 1, `${handed} calls`);
+  check("and with bytes that are a PDF of the copy", !!handedBytes && handedBytes.length > 1e3, `${handedBytes?.length} bytes`);
+  check("and what it returns is what the copy becomes", pruned.bytes.length === plain.bytes.length + 1, `${pruned.bytes.length} against ${plain.bytes.length}`);
+}
 console.log(failures ? `
 ${failures} failed` : "\nAll prepare-to-send checks passed.");
 process.exit(failures ? 1 : 0);

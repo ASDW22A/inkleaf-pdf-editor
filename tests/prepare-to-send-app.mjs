@@ -43,7 +43,12 @@ const file = await formFixture();
 const before = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-prep-profile-'));
-const app = await electron.launch({ args: ['--no-sandbox', root, file], cwd: root, env: { ...process.env, INKLEAF_USER_DATA: profile } });
+const saves = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-prep-saves-'));
+const app = await electron.launch({
+  args: ['--no-sandbox', root, file],
+  cwd: root,
+  env: { ...process.env, INKLEAF_USER_DATA: profile, INKLEAF_SAVE_COPY_TO: saves },
+});
 const win = await app.firstWindow();
 const errors = [];
 win.on('pageerror', (e) => errors.push(e.message));
@@ -53,17 +58,10 @@ await win.waitForTimeout(1000);
 
 console.log('prepare to send');
 
-// the copy is caught where it would be written to disk
-await win.evaluate(() => {
-  window.__copied = null;
-  window.inkleaf.saveCopy = async (data) => {
-    window.__copied = Array.from(data);
-    return '/tmp/prepare-to-send-copy.pdf';
-  };
-  window.inkleaf.showInFolder = () => {};
-});
+// the copy lands in a folder the test named, through the app's own save path
 
-await win.evaluate(() => window.__inkleaf.run('prepare-to-send'));
+// the command resolves only when its dialog closes, so it is not awaited
+void win.evaluate(() => window.__inkleaf.run('prepare-to-send')).catch(() => {});
 await win.waitForSelector('.to-send', { timeout: 15000 });
 const dialog = await win.evaluate(() => ({
   title: document.querySelector('.modal-title')?.textContent ?? '',
@@ -72,12 +70,15 @@ const dialog = await win.evaluate(() => ({
 check('the dialog opens and says what it removes', /Removed from the copy|إزالة/.test(dialog.words) || dialog.words.length > 40, dialog.words.slice(0, 120));
 
 await win.click('.modal .btn-primary');
-await win.waitForFunction(() => !!window.__copied, null, { timeout: 30000 });
-await win.waitForTimeout(400);
-
-const copied = await win.evaluate(() => window.__copied);
-check('the copy was made', Array.isArray(copied) && copied.length > 1000, `${copied?.length} bytes`);
-fs.writeFileSync(path.join(work, 'copy.pdf'), Buffer.from(copied));
+let copyPath = null;
+for (let i = 0; i < 60 && !copyPath; i++) {
+  await win.waitForTimeout(500);
+  const found = fs.readdirSync(saves).filter((f) => f.endsWith('.pdf'));
+  if (found.length) copyPath = path.join(saves, found[0]);
+}
+check('the copy was made', !!copyPath, copyPath ?? 'nothing in the save folder');
+const copied = copyPath ? Array.from(fs.readFileSync(copyPath)) : [];
+check('and it is a PDF of a sensible size', copied.length > 1000, `${copied.length} bytes`);
 
 // the document on disk is untouched
 const after = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
