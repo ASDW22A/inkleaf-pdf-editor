@@ -107,12 +107,26 @@ const state = () => evaluate(`(() => {
 })()`);
 
 let ready = false;
+let pressedDownload = false;
 const deadline = Date.now() + waitMinutes * 60 * 1000;
 while (Date.now() < deadline) {
   await sleep(5000);
   const s = await state();
   say(`bar: ${s}`);
   if (s && /ready to install/i.test(s)) { ready = true; break; }
+  // an older build waits for a Download click before it fetches anything, and
+  // that is the step a person takes too
+  if (s && !pressedDownload && /"Download"/.test(s)) {
+    pressedDownload = true;
+    const answer = await evaluate(`(() => {
+      const strip = document.querySelector('#update-strip');
+      const button = [...(strip?.querySelectorAll('button') ?? [])].find((b) => /download/i.test(b.textContent));
+      if (!button) return 'no download button';
+      button.click();
+      return 'pressed download';
+    })()`);
+    say(`download: ${answer}`);
+  }
 }
 say(ready ? 'the bar reached the ready state' : 'the bar never reached the ready state');
 
