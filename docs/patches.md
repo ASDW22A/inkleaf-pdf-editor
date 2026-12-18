@@ -115,6 +115,17 @@ rather than a diff to apply; this is the record of what was actually done.
   handler, and that is the next change, with its own acceptance: copy a line
   that spans a chunk boundary and find a word, on one Chrome-made Arabic file,
   in one build.
+- **The page-shape decision, and where it is weak:** whether a page's runs are
+  grouped into lines or kept in the file's own order is decided per page, by
+  whether most of its runs are single characters and any of them is CJK. Two
+  shapes therefore read less well than they could, and both are worth knowing
+  before someone reports them as new bugs: a page that mixes columned text with
+  an ordinary line gets the file's drawing order for both, so the ordinary line
+  is not grouped; and a columned page whose runs are not mostly single
+  characters (a column of two-character words, say) is still grouped, and reads
+  across its columns. Neither is wrong for the files we have, and
+  `tests/page-text-order.mjs` pins both sides of the decision: the vertical
+  fixture keeps its order, an ordinary Arabic page still groups.
 - **Size:** the same page with twenty lam-alef variants saves at 11,045 bytes
   here against 9,341 in 3.4.68 - the code table is one code per
   glyph-and-letters pair, so it grows with distinct pairs rather than with

@@ -3913,6 +3913,8 @@ async function start() {
       /** The text pieces of a page, the way the Word, HTML, Markdown and Excel exports read them. */
       pieces: async (page: PDFPageProxy) => (await import('./pdf-structure')).pieces(page),
       boxLines: (a: TextAnnot) => boxLines(a),
+      /** A page's text as Find reads it, with its folded form and where each run starts. */
+      pageText: async (page: PDFPageProxy) => (await import('./text-finder')).pageText(page),
       /** How wide each drawn line really is, measured with the font it is drawn in. */
       lineWidths: (a: TextAnnot) => boxLines(a).map((line) => lineWidth(a, line, a.size)),
       /** How wide a whole run of text is in one unbroken line, at this mark's style. */
