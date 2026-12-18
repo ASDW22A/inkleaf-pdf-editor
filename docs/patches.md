@@ -401,6 +401,62 @@ rather than a diff to apply; this is the record of what was actually done.
 - **Tests prove:** nothing new in the app. The proof is the reproduction run
   from 3.4.88 to 3.4.89, and its four numbers are recorded with the release.
 
+## Micro-refinement, first batch - v3.4.90
+
+Five patches from four agents, merged one at a time, each gated on the exact
+tree it landed on. Nothing here changes what the app does; it changes how it
+feels and how it says what it does.
+
+- **The ribbon fits.** The Font group's clipped zoom and its scrollbar are gone,
+  the pressed state is a different colour from hover, the group labels show in
+  Arabic, and Undo mirrors in Arabic. The ribbon draws its own tooltip card, so
+  a button's words live in `data-tip`; the tooltip test reads that and still
+  asserts the same words.
+- **The ribbon panel's height is a floor, not a cap.** At a narrow window the
+  panel scrolls sideways and the horizontal scrollbar was being taken out of the
+  panel's own height, costing every group its bottom 10px - the group label.
+  Measured at 760x520: File's panel was 104/94 before, 104/104 after; File,
+  Clipboard and Font all read in full. Deliberate side effect, kept: below about
+  987px, switching between a scrolling tab and Convert or AI moves the page 10px,
+  rather than reserving scrollbar height everywhere and leaving dead space at
+  1280.
+- **Dragging and resizing feel direct.** A cursor per handle (corners used to
+  say nwse everywhere), 8px handles with a 2px border and a 17x17 grab square
+  (15x15 before), snap to whole pixels with Shift to free, a 16ms cap on document
+  updates during a drag, and Escape putting the object back exactly.
+- **A turned picture resizes from its own sides.** Before this, a side handle on
+  a turned picture changed its box without moving the picture at all. With the
+  fix forced off, `tests/drag-feel.mjs` goes red on "a turned picture stretches
+  from its side" and "with the edge across from it held still"; with it, both
+  pass. A cancelled drag also no longer leaves the document marked unsaved.
+- **One frame for every dialog.** `.modal-head`, `.modal-body`, `.modal-actions`:
+  one scroller (the body), the button row outside it, one primary per dialog, Tab
+  kept inside the dialog, Enter meaning the primary except in a textarea or on a
+  button you tabbed to, and a remembered size and place for the large dialogs
+  under `inkleaf.dialog.<name>` - namespaced so it cannot collide with a document
+  id. In the watermark window the OK row used to sit below the fold with two
+  nested scrollbars; it is now pinned with the content scrolling under it.
+- **Arabic reads as Arabic.** Counts inside a sentence take Arabic-Indic digits
+  (٣ صفحات) while values keep the Western ones (a version, a page number, a
+  margin in points), `dir="auto"` on document and user data, every letter-spacing
+  routed through a `--track` variable that goes `normal` for rtl, a 1.6 line
+  height in the text edit box, and the compare view's Before/After badges moved
+  into the translation table with قبل/بعد.
+
+**Found and fixed during the merge, not in any patch:** the new digit rule
+rounded every value to a whole number, so the line-weight row read "1 pt 1 pt 2
+pt 4 pt 8 pt" - a 0.5 pt line shown as a whole point. `arabic-window-shots`
+caught it. `valueDigits` now keeps a fraction when the value has one and trims
+only float noise.
+
+**Not run in this environment:** the smoke suite's PDF/A validation step. The
+gate's python has pikepdf 9.5.2, which does not offer the `pdfa` extra at all
+(`pip install "pikepdf[pdfa]"` answers "does not provide the extra 'pdfa'"), so
+that step stops there. Every other suite ran. `tests/header-footer-shots.mjs`
+did not finish inside two minutes in this sandbox and was not used as evidence;
+`tests/page-select.mjs` hangs in its second scenario (a second window) on the
+original code too, so that hang is the sandbox, not this batch.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -427,6 +483,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.87 | An update downloads by itself | shipped |
 | 3.4.88 | The Restart that installs | shipped |
 | 3.4.89 | The proof of the silent install | shipped |
+| 3.4.90 | Micro-refinement, first batch (ribbon, drag, dialogs, Arabic) | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
