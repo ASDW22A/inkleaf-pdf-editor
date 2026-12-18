@@ -252,6 +252,13 @@ const lastToast = async (win) => (await toasts(win)).at(-1) ?? '';
     const want = arabicOf(name);
     await win.click('.rail-tool[data-shapes]');
     await win.waitForTimeout(500);
+    // The first click arms the shape the button is showing; the second opens the
+    // gallery. Click again only when no gallery came up, so this also works where
+    // one click is all it takes.
+    if ((await win.evaluate(() => document.querySelectorAll('#menus .menu-item').length)) === 0) {
+      await win.click('.rail-tool[data-shapes]');
+      await win.waitForTimeout(500);
+    }
     const spot = await win.evaluate((label) => {
       const item = [...document.querySelectorAll('#menus .menu-item')]
         .find((b) => (b.querySelector('.menu-label')?.textContent ?? '').trim() === label);
