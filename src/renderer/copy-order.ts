@@ -11,7 +11,10 @@
 // DOM order is - a line drawn back to front, a line whose runs arrive out of
 // order across a stream boundary, or an ordinary line that needs no change.
 
-import { baseLetters } from './shaped-text';
+/** The letters behind the joined forms a shaped font draws: ﻋ becomes ع. */
+function baseLetters(text: string): string {
+  return text.normalize('NFKC');
+}
 
 const CJK = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 const RTL = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u074f\u0750-\u077f\ufb1d-\ufdff\ufe70-\ufeff]/;
@@ -131,12 +134,16 @@ export function inReadingOrder(pieces: readonly Piece[]): string {
       const first = [...next.text][0] ?? '';
       // a column set one character per run is joined without spaces
       if (CJK.test(last) && CJK.test(first)) return;
+      // a bracket or a dash sits against its word: punctuation never earns a
+      // space, whatever the gap between the boxes
+      const wordish = (t: string) => /[\p{L}\p{N}]/u.test(t);
+      if (!wordish(last) || !wordish(first)) return;
       const gap = rtl ? piece.left - next.right : next.left - piece.right;
       if (gap > (piece.bottom - piece.top) * 0.2) text += ' ';
     });
     out.push(text);
   }
-  return out.join('\n');
+  return out.join('\n').replace(/ {2,}/g, ' ');
 }
 
 /**

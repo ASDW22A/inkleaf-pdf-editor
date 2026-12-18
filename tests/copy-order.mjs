@@ -49,6 +49,18 @@ const rtlColumns = [box('عقد', 320, 100), box('إيجار', 320, 120), box('�
 check('a right-to-left page reads its columns from the right',
   inReadingOrder(rtlColumns) === 'عقد\nإيجار\nشقة', JSON.stringify(inReadingOrder(rtlColumns)));
 
+// a line that starts with a number or a bracket still reads by its first letter
+const startsWithDigits = [box('تقرير', 60, 100), box('2026', 120, 100)];
+check('a line starting with a number reads right to left', inReadingOrder(startsWithDigits) === '2026 تقرير', JSON.stringify(inReadingOrder(startsWithDigits)));
+const startsWithBracket = [box('تقرير', 60, 100, 42), box('(', 106, 100, 6), box(')', 40, 100, 6)];
+check('a line starting with a bracket reads right to left', inReadingOrder(startsWithBracket) === '(تقرير)', JSON.stringify(inReadingOrder(startsWithBracket)));
+
+// the spaces are the page's own: none run together, none doubled
+const spaced = [box('عقد', 120, 100), box(' ', 112, 100, 6), box('إيجار', 60, 100)];
+check('a copied line has the spaces the page shows', inReadingOrder(spaced) === 'عقد إيجار', JSON.stringify(inReadingOrder(spaced)));
+const doubled = [box('عقد', 120, 100), box(' ', 112, 100, 6), box(' ', 100, 100, 6), box('إيجار', 60, 100)];
+check('and never two where the page shows one', !/  /.test(inReadingOrder(doubled)), JSON.stringify(inReadingOrder(doubled)));
+
 // nothing selected, nothing written
 check('an empty selection is empty', inReadingOrder([]) === '');
 
