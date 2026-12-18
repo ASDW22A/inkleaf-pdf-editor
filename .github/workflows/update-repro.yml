@@ -1,0 +1,58 @@
+# Reproduces the update on a Windows machine, end to end, against the real
+# release feed: installs a published version silently, launches the installed
+# exe, lets it find the next version and download it, presses the bar's Restart
+# the way the button presses it, and reads the version back from the installed
+# files. The app's own log is printed at the end.
+#
+# Manual only: it installs software and talks to GitHub releases.
+name: Update reproduction
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: The version to install first
+        required: true
+        default: '3.4.82'
+      to:
+        description: The version it should update to
+        required: true
+        default: '3.4.85'
+      press:
+        description: Press Restart when it is ready (else quit without pressing)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install, launch, update, press Restart
+        shell: bash
+        run: |
+          node scripts/update-repro.mjs \
+            --from '${{ inputs.from }}' --to '${{ inputs.to }}' \
+            ${{ inputs.press && '--press' || '--no-press' }}
+
+      - name: The log, even when the step above failed
+        if: always()
+        shell: bash
+        run: |
+          log="$APPDATA/Inkleaf/gesture.log"
+          if [ -f "$log" ]; then
+            echo "::group::gesture.log"
+            cat "$log"
+            echo "::endgroup::"
+          else
+            echo "no log at $log"
+          fi
