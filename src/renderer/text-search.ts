@@ -93,7 +93,11 @@ export function preserve(original: string, typed: string): string {
   let out = '';
   for (let i = 0, j = 0; i < n || j < m; ) {
     if (i < n && j < m && a.text[i] === b.text[j]) {
-      out += original[a.map[i]];
+      // the page's own form is kept only when the person typed the plain
+      // letter: if they typed a marked one (أ, إ, آ), the mark is theirs and it
+      // is what the line has to say, or every lam-alef comes out as لا
+      const typedChar = typed[b.map[j]];
+      out += typedChar !== b.text[j] ? typedChar : original[a.map[i]];
       i++;
       j++;
     } else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) {
