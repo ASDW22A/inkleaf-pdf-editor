@@ -39,6 +39,9 @@ export function icon(name: string): SVGElement {
   wrapper.innerHTML = icons[name] ?? icons['x'];
   const svg = wrapper.firstElementChild as SVGElement;
   svg.classList.add('icon');
+  // which icon this is, so a stylesheet can turn the directional ones round in
+  // Arabic without the script having to redraw anything
+  svg.setAttribute('data-icon', name);
   svg.setAttribute('aria-hidden', 'true');
   return svg;
 }

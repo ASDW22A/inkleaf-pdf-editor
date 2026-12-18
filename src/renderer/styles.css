@@ -2980,6 +2980,15 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 #app.ribbon #commandbar, #app.ribbon #rail { display: none !important; }
 #app:not(.ribbon) #ribbon, #app:not(.ribbon) #statusbar { display: none; }
 
+/* The ribbon's one measuring unit. Every height, gap and padding below is a
+   multiple of it, and every row of buttons is --rb-row tall, so a small row and
+   a third of a large button are the same height on every tab. */
+:root {
+  --rb-row: 24px;
+  --rb-gap: 4px;
+  --rb-pad: 8px;
+}
+
 .ribbon {
   position: relative;
   z-index: 20;
@@ -2987,7 +2996,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   border-bottom: 1px solid var(--line);
   user-select: none;
 }
-.rb-tabs { display: flex; align-items: flex-end; gap: 2px; height: 34px; padding: 0 8px; }
+.rb-tabs { display: flex; align-items: flex-end; gap: var(--rb-gap); height: 36px; padding: 0 var(--rb-pad); }
 .rb-tab {
   position: relative;
   height: 32px;
@@ -3000,6 +3009,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   cursor: pointer;
 }
 .rb-tab:hover { background: var(--panel-2); color: var(--ink); }
+.rb-tab:active { background: var(--panel-3); color: var(--ink); }
 .rb-tab[aria-selected="true"] { color: var(--accent); }
 .rb-tab[aria-selected="true"]::after {
   content: "";
@@ -3011,7 +3021,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   background: var(--accent);
 }
 .rb-spacer { flex: 1; }
-.rb-tab-end { display: flex; align-items: center; gap: 2px; align-self: center; }
+.rb-tab-end { display: flex; align-items: center; gap: var(--rb-gap); align-self: center; }
 .rb-fold {
   align-self: center;
   width: 28px;
@@ -3023,15 +3033,18 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   cursor: pointer;
 }
 .rb-fold:hover { background: var(--panel-2); color: var(--ink); }
-.rb-fold .icon { width: 16px; height: 16px; }
+.rb-fold:active { background: var(--panel-3); color: var(--ink); }
+.rb-fold .icon { width: 16px; height: 16px; stroke-width: 2; }
 
 .rb-panel {
   display: flex;
   align-items: stretch;
   gap: 0;
-  /* the same height on every tab, so the page doesn't jump when switching */
-  height: 100px;
-  padding: 4px 6px 0;
+  /* the same height on every tab, so the page doesn't jump when switching:
+     the top gap, three rows of buttons and the group label, plus the hairline
+     above the panel */
+  height: calc(var(--rb-gap) + var(--rb-row) * 3 + var(--rb-gap) * 2 + 20px + 1px);
+  padding: var(--rb-gap) var(--rb-pad) 0;
   overflow-x: auto;
   overflow-y: visible;
   border-top: 1px solid var(--line);
@@ -3053,19 +3066,20 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   display: flex;
   flex-direction: column;
   flex: none;
-  padding: 0 6px;
+  padding: 0 var(--rb-gap);
   border-inline-end: 1px solid var(--line);
 }
 .rb-group:last-child { border-inline-end: 0; }
-.rb-group-body { display: flex; align-items: flex-start; gap: 2px; flex: 1; }
+.rb-group-body { display: flex; align-items: flex-start; gap: var(--rb-gap); flex: 1; }
 .rb-group-label {
-  padding: 2px 0 5px;
+  padding: var(--rb-gap) 0;
+  line-height: 12px;
   color: var(--ink-3);
   font-size: 11px;
   text-align: center;
   white-space: nowrap;
 }
-.rb-stack { display: flex; flex-direction: column; gap: 1px; }
+.rb-stack { display: flex; flex-direction: column; gap: var(--rb-gap); }
 
 .rb-btn {
   display: inline-flex;
@@ -3077,46 +3091,80 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   font: 12px var(--font);
   cursor: pointer;
 }
+/* four states on every button: at rest, under the pointer, held down, and off */
 .rb-btn:hover:not(:disabled) { background: var(--panel-2); }
-.rb-btn:disabled { opacity: 0.38; cursor: default; }
 .rb-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.rb-btn[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.rb-btn:active:not(:disabled) { background: var(--panel-3); }
+.rb-btn[aria-pressed="true"]:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
+.rb-btn:disabled { color: var(--ink-3); opacity: 0.45; cursor: default; }
 .rb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .rb-large {
   flex-direction: column;
   justify-content: flex-start;
-  gap: 4px;
+  gap: var(--rb-gap);
   min-width: 56px;
   max-width: 84px;
-  height: 70px;
-  padding: 6px 6px 4px;
+  /* three rows and the two gaps between them */
+  height: calc(var(--rb-row) * 3 + var(--rb-gap) * 2);
+  padding: var(--rb-pad) var(--rb-pad) var(--rb-gap);
   text-align: center;
 }
-.rb-large > .icon:first-child { width: 24px; height: 24px; flex: none; color: var(--accent); }
+/* One icon size for each button size, and one optical stroke: the set is drawn
+   on a 24-unit grid, so 2 at 16px and 1.33 at 24px both come out at 1.33px. */
+.rb-large > .icon:first-child { width: 24px; height: 24px; flex: none; color: var(--accent); stroke-width: 1.33; }
 .rb-large[aria-pressed="true"] > .icon:first-child { color: inherit; }
 .rb-large .rb-label { line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.rb-large > .icon:last-child:not(:first-child) { width: 12px; height: 12px; margin-top: -3px; opacity: 0.6; }
+.rb-large > .icon:last-child:not(:first-child) { width: 16px; height: 16px; margin-top: calc(var(--rb-gap) * -1); opacity: 0.6; stroke-width: 2; }
 
-.rb-small { gap: 6px; height: 23px; padding: 0 8px 0 6px; white-space: nowrap; }
-.rb-small > .icon { width: 16px; height: 16px; flex: none; color: var(--ink-2); }
+.rb-small { gap: var(--rb-gap); height: var(--rb-row); padding-block: 0; padding-inline: var(--rb-pad); white-space: nowrap; }
+.rb-small > .icon { width: 16px; height: 16px; flex: none; color: var(--ink-2); stroke-width: 2; }
 .rb-small[aria-pressed="true"] > .icon { color: inherit; }
 
+/* In Arabic the browser lays the ribbon out from the right, which turns the
+   groups and the tabs round on its own. The icons that draw a direction of
+   reading or a side of the window have to turn round with it, or Undo points
+   the wrong way and Pages points at the wrong edge. */
+[dir="rtl"] .ribbon .icon[data-icon="undo-2"],
+[dir="rtl"] .ribbon .icon[data-icon="redo-2"],
+[dir="rtl"] .ribbon .icon[data-icon="panel-left"],
+[dir="rtl"] .ribbon .icon[data-icon="panel-right"] { transform: scaleX(-1); }
+
+/* The card that hangs under a ribbon button (ribbon.ts), a form of .tool-tip */
+.tool-tip.from-above { width: max-content; max-width: 252px; min-width: 132px; animation: rb-tip-in 90ms ease-out; }
+.tool-tip.from-above::before {
+  top: -5px;
+  left: calc(var(--arrow-x, 16px) - 5px);
+  box-shadow: -1px -1px 0 color-mix(in srgb, var(--ink) 8%, transparent);
+}
+@keyframes rb-tip-in { from { opacity: 0; transform: translateY(-3px); } }
+
 /* the font controls, docked in Home › Font */
-.rb-font { display: flex; align-items: center; padding-top: 4px; }
+.rb-font { display: flex; align-items: center; }
 .text-toolbar.docked {
   position: static;
   z-index: auto;
   flex-wrap: wrap;
-  row-gap: 4px;
+  row-gap: 0;
   width: 352px;
   padding: 0;
   background: transparent;
   box-shadow: none;
   transform: none;
 }
+/* the docked controls take the ribbon's row height, so their three rows line up
+   with the three rows of buttons beside them instead of running past the panel */
+.text-toolbar.docked .tt-btn,
+.text-toolbar.docked .tt-font,
+.text-toolbar.docked .tt-size { height: var(--rb-row); }
+.text-toolbar.docked .icon { stroke-width: 2; }
+.text-toolbar.docked .tt-colour .icon { width: 16px; height: 16px; }
 .text-toolbar.docked .tt-font { width: 170px; justify-content: space-between; border: 1px solid var(--line); background: var(--panel); }
 .text-toolbar.docked .tt-size { border: 1px solid var(--line); }
-.text-toolbar.docked .tt-sep:nth-of-type(1) { flex-basis: 100%; width: 0; height: 0; margin: 0; }
+/* the break between the font row and the style row is a gap, not an empty line */
+.text-toolbar.docked .tt-sep:nth-of-type(1) { flex-basis: 100%; width: 0; height: var(--rb-gap); margin: 0; background: transparent; }
+.text-toolbar.docked .tt-opacity { margin-block-start: var(--rb-gap); }
 .text-toolbar.docked .tt-pop { top: calc(100% + 4px); }
 
 /* page, saving and zoom along the bottom */

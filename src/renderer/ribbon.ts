@@ -342,6 +342,8 @@ const TABS: Tab[] = [
 
 const TAB_KEY = 'inkleaf.ribbon-tab';
 const COLLAPSED_KEY = 'inkleaf.ribbon-collapsed';
+/** How long the pointer rests on a button before its card appears. */
+const TIP_DELAY = 400;
 
 const read = (key: string) => {
   try {
@@ -371,14 +373,16 @@ function button(b: Button, size: 'large' | 'small'): HTMLElement {
   const el = h('button', {
     class: `rb-btn rb-${size}`,
     type: 'button',
-    title: tooltip(b),
+    // the card under the button reads this; the browser's own tooltip is not
+    // used, because it arrives after its own delay and cannot be styled
+    'data-tip': tooltip(b),
     'data-command': b.command,
     'data-menu': b.menu,
     'data-tool': b.tool,
     'aria-haspopup': b.menu ? 'menu' : undefined,
   }, icon(b.icon), h('span', { class: 'rb-label' }, t(b.label)), b.menu ? icon('chevron-down') : null);
   // shortcuts can change while the ribbon is up
-  el.addEventListener('pointerenter', () => { el.title = tooltip(b); });
+  el.addEventListener('pointerenter', () => { el.dataset.tip = tooltip(b); });
   return el;
 }
 
@@ -441,8 +445,8 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
       return b;
     });
     fold.replaceChildren(icon(isCollapsed ? 'chevron-down' : 'chevron-up'));
-    fold.title = isCollapsed ? `${t('Show the ribbon')} (Ctrl+F1)` : `${t('Collapse the ribbon')} (Ctrl+F1)`;
-    fold.setAttribute('aria-label', fold.title);
+    fold.dataset.tip = isCollapsed ? `${t('Show the ribbon')} (Ctrl+F1)` : `${t('Collapse the ribbon')} (Ctrl+F1)`;
+    fold.setAttribute('aria-label', fold.dataset.tip);
     tabRow.replaceChildren(...tabs, h('span', { class: 'rb-spacer' }), tabEnd, fold);
   };
 
@@ -485,6 +489,108 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
     const target = e.target as HTMLElement;
     if (peeking && !target.closest('#ribbon') && !target.closest('.menu') && !target.closest('.tt-pop')) endPeek();
   });
+
+  // --- the card under a button -------------------------------------------------
+  // A button's words live in data-tip: the name and its key on the first line,
+  // what the button does after it. The card waits for the pointer to settle
+  // rather than flashing up, and the browser's own tooltip is kept out of the
+  // way, since it cannot be styled and arrives on its own schedule.
+  const tipName = h('strong', { class: 'tool-tip-name' });
+  const tipKey = h('kbd', { class: 'tool-tip-key' });
+  const tipText = h('p', { class: 'tool-tip-text' });
+  const tipCard = h('div', { class: 'tool-tip from-above', id: 'rb-tip', role: 'tooltip', hidden: true },
+    h('div', { class: 'tool-tip-head' }, tipName, tipKey), tipText);
+  document.body.append(tipCard);
+
+  let tipTimer = 0;
+  let tipOn: HTMLElement | null = null;
+  /** Controls that name themselves with a title, and the title taken while their card is up. */
+  const lifted = new Map<HTMLElement, string>();
+
+  const tipWords = (words: string) => {
+    const [head, ...rest] = words.split('\n');
+    const m = /^(.*?)\s*\(([^()]{1,24})\)$/.exec(head);
+    return { name: (m ? m[1] : head).trim(), key: m ? m[2] : '', text: rest.join('\n').trim() };
+  };
+
+  function hideTip() {
+    window.clearTimeout(tipTimer);
+    if (!tipCard.hidden) {
+      tipCard.hidden = true;
+      tipOn?.removeAttribute('aria-describedby');
+    }
+    // the browser's own tooltip comes back with the pointer
+    if (tipOn) {
+      const title = lifted.get(tipOn);
+      if (title !== undefined) {
+        tipOn.setAttribute('title', title);
+        lifted.delete(tipOn);
+      }
+    }
+    tipOn = null;
+  }
+
+  function showTip(button: HTMLElement) {
+    const words = tipWords(button.dataset.tip ?? '');
+    if (!words.name) return;
+    tipName.textContent = words.name;
+    tipKey.textContent = words.key;
+    tipKey.hidden = !words.key;
+    tipText.textContent = words.text;
+    tipText.hidden = !words.text;
+    tipCard.hidden = false;
+    tipOn = button;
+    button.setAttribute('aria-describedby', 'rb-tip');
+
+    // under the button, its start edge lined up with the button's, kept on screen
+    const r = button.getBoundingClientRect();
+    const w = tipCard.offsetWidth;
+    const rtl = document.documentElement.dir === 'rtl';
+    const x = Math.min(Math.max(8, rtl ? r.right - w : r.left), window.innerWidth - w - 8);
+    const y = Math.min(r.bottom + 8, window.innerHeight - tipCard.offsetHeight - 8);
+    tipCard.style.left = `${Math.round(x)}px`;
+    tipCard.style.top = `${Math.round(y)}px`;
+    tipCard.style.setProperty('--arrow-x', `${Math.round(Math.min(Math.max(12, r.left + r.width / 2 - x), w - 12))}px`);
+  }
+
+  /** The button or control a pointer event landed on, with its title turned into data-tip. */
+  const tipTarget = (node: EventTarget | null) => {
+    const el2 = (node as HTMLElement | null)?.closest<HTMLElement>('[data-tip], [title]');
+    if (!el2 || !el.contains(el2)) return null;
+    const title = el2.getAttribute('title');
+    if (title) {
+      el2.dataset.tip = title;
+      el2.removeAttribute('title');
+      lifted.set(el2, title);
+    }
+    return el2.dataset.tip ? el2 : null;
+  };
+
+  el.addEventListener('pointerover', (e) => {
+    const target = tipTarget(e.target);
+    if (!target || target === tipOn) return;
+    hideTip();
+    tipTimer = window.setTimeout(() => showTip(target), TIP_DELAY);
+  });
+  el.addEventListener('pointerout', (e) => {
+    const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+    if (!target || !el.contains(target)) return;
+    const to = e.relatedTarget as Node | null;
+    if (to && target.contains(to)) return;
+    hideTip();
+  });
+  el.addEventListener('pointerdown', hideTip);
+  el.addEventListener('focusin', (e) => {
+    const target = tipTarget(e.target);
+    if (target?.matches(':focus-visible')) showTip(target);
+  });
+  el.addEventListener('focusout', hideTip);
+  el.addEventListener('scroll', hideTip, true);
+  window.addEventListener('resize', hideTip);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideTip();
+  });
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'F1' && e.ctrlKey && !e.altKey && !e.metaKey && document.body.contains(el) && el.offsetParent !== null) {
       e.preventDefault();

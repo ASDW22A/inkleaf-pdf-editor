@@ -331,8 +331,12 @@ rather than a diff to apply; this is the record of what was actually done.
   The end-to-end proof is the Windows reproduction workflow, which installs a
   published version, updates it, presses Restart and reads the version back from
   the installed exe.
-- **Not yet proven:** the reproduction has not been run against 3.4.88 itself;
-  that is the next run, and the version it reports afterwards is the proof.
+- **Proven, 18:53:** the reproduction ran 3.4.88 updating itself to 3.4.89 and
+  the installed exe reports 3.4.89. The updater's own line changed from
+  `--updated,--force-run` to `--updated,/S,--force-run`: the installer ran
+  silently, finished in under fifteen seconds, and the app came back on the new
+  version. The same run's bar read "Updating to 3.4.89 - 18% of 0.8 MB", so the
+  delta moved a version bump in under a megabyte.
 
 ## The proof of the silent install - v3.4.89
 

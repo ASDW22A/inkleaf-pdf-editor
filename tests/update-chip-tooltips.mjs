@@ -98,7 +98,8 @@ if (!(await objectTool.count())) {
 } else {
   await objectTool.hover();
   await win.waitForTimeout(1600);
-  const head = ((await objectTool.getAttribute('title')) ?? '').split('\n')[0];
+  // the ribbon draws its own card now, and the words it shows live in data-tip
+  const head = ((await objectTool.getAttribute('data-tip')) ?? '').split('\n')[0];
   check('object: the tooltip names it in Arabic', !/[A-Za-z]{3,}/.test(leftovers(head.replace(/\s*\([A-Z]\)$/, ''))), head);
   check('object: the tooltip keeps its shortcut', /\([A-Z]\)$/.test(head), head);
   console.log(`  object: ${JSON.stringify(head)}`);
