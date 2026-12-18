@@ -6,6 +6,7 @@ import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
 import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
+import { isFiniteBox } from './mark-box';
 import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 
 export interface Source {
@@ -526,6 +527,13 @@ export class EditorDoc extends EventTarget {
   // their own. Call commit() when the gesture is finished.
 
   addAnnot(pageId: string, annot: Annot) {
+    // a box that is not a box: a rotated or cropped page can hand back an edge
+    // nobody expected, and a mark with NaN in its rect can land anywhere or
+    // make a reader refuse the page. It is refused here, once, for every mark.
+    if (!isFiniteBox(annot)) {
+      console.warn('mark refused: its box is not a number', { pageId, type: annot.type, annot });
+      return;
+    }
     this.state.annots[pageId] = [...this.annots(pageId), annot];
     this.emit({ kind: 'annots', pageIds: [pageId] });
   }
