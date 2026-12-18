@@ -4,7 +4,7 @@ import type { EditorDoc } from './document';
 import { boxLines, cssFont, LINE_HEIGHT, measureText } from './fonts';
 import { roomAlong, userToFrame } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
-import { editorAlign } from './text-align';
+import { firstStrongAlign, restingAlign } from './text-align';
 import type { PageView, Viewer } from './viewer';
 
 type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
@@ -35,6 +35,12 @@ export class TextEditor {
   private isNew = false;
   /** How an opened line looked to start with, so a style-only change still counts. */
   private startLook = '';
+  /**
+   * A new box whose edge is not decided yet: the first strong letter typed
+   * picks it (Arabic right, English left). It stops being true as soon as a
+   * letter decides it or he picks an edge in the bar himself.
+   */
+  private followsText = false;
   /** The mark's words with their own line breaks, when the edit only appended. */
   private keptText: string | null = null;
   /** The paragraph mark as it opened, so later keystrokes still compare with it. */
@@ -58,6 +64,8 @@ export class TextEditor {
 
   /** Called after the box is laid out, so anything drawn at its ends follows. */
   onLayout: (() => void) | null = null;
+  /** Told when the first letter typed has decided the box's edge, so the bar can show it. */
+  onAlignChosen: (() => void) | null = null;
   /** Takes Escape before it ends the session; returns true when it has handled it. */
   onEscape: (() => boolean) | null = null;
 
@@ -84,6 +92,10 @@ export class TextEditor {
     this.pageId = view.ref.id;
     this.annotId = annot.id;
     this.isNew = !!options.isNew;
+    // a box that opens with no alignment of its own starts on the side its
+    // words will belong to; an alignment already on the pen is his own choice
+    // and stays
+    this.followsText = this.isNew && !annot.align;
     this.startLook = look(annot);
     this.keptText = null;
     this.origReplace = annot.type === 'replace' && annot.wrap ? annot : null;
@@ -97,12 +109,13 @@ export class TextEditor {
     // each line takes its own direction (Arabic right to left, English left to
     // right), and the box opens on the paragraph's own edge: an Arabic
     // paragraph sits at the right, a centred one in the middle, and only a
-    // left-aligned one starts at the left. The box is where the words are
+    // left-aligned one starts at the left. A new, empty box has no words yet,
+    // so it opens on the interface's own edge. The box is where the words are
     // edited; how they are drawn on the page is the page's business and does
     // not change here.
     area.dir = 'auto';
     area.style.unicodeBidi = 'plaintext';
-    area.style.textAlign = editorAlign(annot);
+    area.style.textAlign = restingAlign(annot);
     this.undo = [];
     this.redo = [];
     this.lastValue = area.value;
@@ -298,7 +311,7 @@ export class TextEditor {
       font: cssFont(style, annot.size * scale),
       lineHeight: String(BOX_LINE_HEIGHT),
       color: annot.color,
-      textAlign: annot.align ?? 'left',
+      textAlign: restingAlign({ ...annot, text: area.value }),
       textDecoration: annot.underline ? 'underline' : 'none',
       backgroundColor: annot.background ?? 'transparent',
       boxShadow: pad ? `0 0 0 ${pad}px ${annot.background}` : '',
@@ -345,7 +358,22 @@ export class TextEditor {
       const room = roomAlong(doc.viewBox(this.view.ref), next.x, next.y, next.angle) - next.size * 0.6;
       if (room >= next.size * 4 && measureText(next).width > room) next = { ...next, wrap: room };
     }
+    // the first strong letter typed decides where the box sits, until he says
+    // otherwise: an Arabic box ends on the right, an English one on the left
+    let chosen = false;
+    if (this.followsText) {
+      const edge = firstStrongAlign(next.text);
+      if (edge) {
+        this.followsText = false;
+        if (next.align !== edge) {
+          next = { ...next, align: edge };
+          chosen = true;
+        }
+      }
+    }
     doc.updateAnnot(this.pageId, next, { quiet: annot.type === 'text' });
+    // after the box itself has the new edge, so the bar reads it from the box
+    if (chosen) this.onAlignChosen?.();
     this.layout();
   }
 
@@ -354,6 +382,8 @@ export class TextEditor {
     const doc = this.getDoc();
     const annot = this.current();
     if (!doc || !annot) return;
+    // an edge picked in the bar is his: typing later does not take it back
+    if ('align' in patch) this.followsText = false;
     doc.updateAnnot(this.pageId, { ...annot, ...patch } as Editable);
     this.layout();
     if (options.focus !== false) this.area?.focus();

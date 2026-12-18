@@ -55,6 +55,7 @@
     "test:macros-builder": "node scripts/build.mjs && xvfb-run -a node tests/macros-builder.mjs",
     "test:text-align": "node --experimental-strip-types tests/text-align-rule.mjs",
     "test:text-align-edit": "node scripts/build.mjs && xvfb-run -a node tests/text-align-edit.mjs",
+    "test:text-box-align": "node scripts/build.mjs && xvfb-run -a node tests/new-text-box-align.mjs",
     "test:compress-estimate": "node scripts/build.mjs && xvfb-run -a node tests/compress-estimate.mjs",
     "test:update-policy": "esbuild tests/update-policy.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/update-policy.mjs && node .test-build/update-policy.mjs",
     "test:save-window": "node scripts/build.mjs && xvfb-run -a node tests/save-window.mjs",

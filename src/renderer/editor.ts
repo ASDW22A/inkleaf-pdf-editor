@@ -215,6 +215,9 @@ export class Editor extends EventTarget {
     this.text.onStarted = () => this.dispatchEvent(new CustomEvent('selectionchange'));
     // the grips sit at the box's ends, so they move whenever the box does
     this.text.onLayout = () => this.layoutGrips();
+    // the first letter typed decides a new box's edge: the bar follows it, so
+    // it shows the edge the words are on rather than the one they started with
+    this.text.onAlignChosen = () => this.dispatchEvent(new CustomEvent('stylechange'));
     // Escape in the middle of a grip drag puts the box back and lets him carry
     // on typing, rather than ending the session on a half-made resize
     this.text.onEscape = () => this.cancelGripDrag();
@@ -616,9 +619,12 @@ export class Editor extends EventTarget {
   /** Changes style for the current tool and anything selected or being edited. */
   applyStyle<K extends keyof ToolStyles>(group: K, patch: Partial<ToolStyles[K]>, options: { remember?: boolean; focus?: boolean } = {}) {
     // a font from inside one PDF means nothing to the next, so that kind of
-    // choice changes the text in hand without becoming the default
+    // choice changes the text in hand without becoming the default. Alignment
+    // is the same: it belongs to the words of the box he chose it for, not to
+    // the tool, so it never becomes the next box's edge
+    const remembered = group === 'text' && 'align' in patch ? { ...patch, align: undefined } : patch;
     if (options.remember !== false) {
-      Object.assign(this.styles[group], patch);
+      Object.assign(this.styles[group], remembered);
       saveStyles(this.styles);
     }
 
@@ -2593,7 +2599,12 @@ export class Editor extends EventTarget {
     this.viewer.container.classList.remove('panning');
   }
 
-  /** Opens a new, empty text box with the caret where the pointer is, in the Text tool's style. */
+  /**
+   * Opens a new, empty text box with the caret where the pointer is, in the
+   * Text tool's style. The style carries an alignment only when he picked one
+   * in the bar; without one the box takes the edge of the first letter typed,
+   * so an Arabic box ends on the right and an English one on the left.
+   */
   private newTextAt(view: PageView, clientX: number, clientY: number) {
     const doc = this.doc!;
     const s = this.styles.text;
@@ -2607,7 +2618,8 @@ export class Editor extends EventTarget {
 
   /**
    * A callout: the click is where the pointer touches, and the box floats up
-   * and to the left of it so the pointer has room to be seen.
+   * and to the left of it so the pointer has room to be seen. Its words decide
+   * its edge the same way a text box's do.
    */
   private newCalloutAt(view: PageView, clientX: number, clientY: number) {
     const doc = this.doc!;

@@ -39,7 +39,11 @@ export const DEFAULT_STYLES: ToolStyles = {
   highlight: { color: '#ffe169' },
   shape: { color: '#d1345b', width: 2, fill: null },
   line: { color: '#d1345b', width: 2 },
-  text: { font: 'sans', size: 14, color: '#1a1a1a', bold: false, italic: false, underline: false, background: null, align: 'left', opacity: 1 },
+  // no alignment in the pen, and none is ever put there: alignment belongs to
+  // the words of the box he chose it for, so a new box always follows its own
+  // (right for Arabic, left for English) and one box's edge never becomes the
+  // next one's
+  text: { font: 'sans', size: 14, color: '#1a1a1a', bold: false, italic: false, underline: false, background: null, opacity: 1 },
   whiteout: { color: '#ffffff' },
   shade: { color: '#ffe169', opacity: 0.35 },
   redact: { color: '#000000' },
@@ -65,9 +69,17 @@ export const LINE_COLOUR = '#d1345b';
 
 const KEY = 'inkleaf.styles.v1';
 
+/** The version of what KEY holds; 2 is the first that leaves the pen unaligned. */
+const STYLES_VERSION = 2;
+
 export function loadStyles(): ToolStyles {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    // A profile written before this fix has the pen's alignment set to "left",
+    // because that used to be the default rather than a choice: kept, it would
+    // go on putting every new Arabic box on the left. Drop that one value once;
+    // an edge he picked himself (right, centre, justified) is kept.
+    if (saved.v !== STYLES_VERSION && saved.text?.align === 'left') delete saved.text.align;
     const merged = structuredClone(DEFAULT_STYLES) as unknown as Record<string, Record<string, unknown>>;
     for (const group of Object.keys(merged)) Object.assign(merged[group], saved[group] ?? {});
     return merged as unknown as ToolStyles;
@@ -78,7 +90,7 @@ export function loadStyles(): ToolStyles {
 
 export function saveStyles(styles: ToolStyles) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(styles));
+    localStorage.setItem(KEY, JSON.stringify({ ...styles, v: STYLES_VERSION }));
   } catch {
     // storage can be unavailable; defaults are fine then
   }

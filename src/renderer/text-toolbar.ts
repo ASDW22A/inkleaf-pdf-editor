@@ -10,6 +10,7 @@ import type { EditorDoc } from './document';
 import type { Editor } from './editor';
 import { cssFamily } from './fonts';
 import { annotBounds } from './geometry';
+import { restingAlign } from './text-align';
 import { INK_COLORS } from './styles';
 import type { FontFamily, ReplaceAnnot, TextAlign, TextAnnot } from './types';
 import { h, icon, toast } from './ui';
@@ -237,7 +238,8 @@ export class TextToolbar {
 
     const align = h('div', { class: 'tt-seg', role: 'group', 'aria-label': t('Alignment') },
       ...(['left', 'center', 'right', 'justify'] as TextAlign[]).map((value) => {
-        const b = h('button', { class: 'tt-btn', title: { left: t('Align left'), center: t('Centre'), right: t('Align right'), justify: t('Justify') }[value], 'aria-pressed': String((a.align ?? 'left') === value) }, icon(`align-${value}`));
+        // a box with no alignment of its own shows the edge its words are on
+        const b = h('button', { class: 'tt-btn', title: { left: t('Align left'), center: t('Centre'), right: t('Align right'), justify: t('Justify') }[value], 'aria-pressed': String(restingAlign(a) === value) }, icon(`align-${value}`));
         b.addEventListener('click', () => this.apply({ align: value }));
         return b;
       }));
