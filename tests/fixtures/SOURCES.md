@@ -32,3 +32,10 @@ Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
 
 - `paragraph.pdf`, `column.pdf`: written by hand as the smallest possible PDFs,
   one wrapped paragraph and one column of short entries.
+
+- `chrome-arabic.pdf`: an Arabic page printed by Chromium itself - Electron's
+  `webContents.printToPDF` on a hidden window, Electron 152 / Chromium
+  152.0.7977.167 - so it carries a real browser's shaping. Its runs arrive one
+  character at a time in visual left-to-right order, the reverse of how the
+  line reads, which is what `tests/copy-arabic-chrome.mjs` needs and asserts.
+  Regenerate with `node tests/fixtures-src/chrome-arabic/make.mjs`.

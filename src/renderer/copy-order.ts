@@ -11,6 +11,8 @@
 // DOM order is - a line drawn back to front, a line whose runs arrive out of
 // order across a stream boundary, or an ordinary line that needs no change.
 
+import { baseLetters } from './shaped-text';
+
 const CJK = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 const RTL = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u074f\u0750-\u077f\ufb1d-\ufdff\ufe70-\ufeff]/;
 const LETTER = /[\p{L}]/u;
@@ -32,14 +34,19 @@ function piecesOf(range: Range): Piece[] {
     if (!range.intersectsNode(node)) return;
     const from = node === range.startContainer ? range.startOffset : 0;
     const to = node === range.endContainer ? range.endOffset : node.data.length;
-    const text = node.data.slice(from, to);
-    if (!text.trim()) return;
+    const raw = node.data.slice(from, to);
+    if (!raw.length) return;
+    // a space the file draws is a piece of its own; dropping it would run two
+    // words together
+    const text = raw.trim() ? raw : ' ';
     const at = document.createRange();
     at.setStart(node, from);
     at.setEnd(node, to);
     const box = at.getBoundingClientRect();
     if (!box.width && !box.height) return;
-    pieces.push({ text, left: box.left, right: box.right, top: box.top, bottom: box.bottom });
+    // a browser-made PDF stores a shaped line as joined forms: the copy says
+    // what the page shows, so the letters come back before it is written
+    pieces.push({ text: baseLetters(text.normalize('NFKC')), left: box.left, right: box.right, top: box.top, bottom: box.bottom });
   };
   if (root.nodeType === Node.TEXT_NODE) visit(root as Text);
   else for (let n = walker.nextNode(); n; n = walker.nextNode()) visit(n as Text);
@@ -48,13 +55,13 @@ function piecesOf(range: Range): Piece[] {
 
 /** Whether a line reads right to left: most of its letters are Arabic or Hebrew. */
 function readsRtl(text: string): boolean {
-  let rtl = 0, ltr = 0;
+  // the first strong character decides, the way bidi does: a line that starts
+  // in Arabic reads right to left even when most of it is Latin
   for (const ch of text) {
     if (!LETTER.test(ch)) continue;
-    if (RTL.test(ch)) rtl++;
-    else ltr++;
+    return RTL.test(ch);
   }
-  return rtl > ltr;
+  return false;
 }
 
 /** The pieces split into columns: boxes that do not overlap left to right. */
@@ -103,6 +110,17 @@ export function inReadingOrder(pieces: readonly Piece[]): string {
     const rtl = readsRtl(line.map((p) => p.text).join(''));
     // right to left reads from the right edge; left to right from the left
     const ordered = [...line].sort((a, b) => (rtl ? b.right - a.right : a.left - b.left));
+    if (rtl) {
+      // a Latin word inside an Arabic line keeps its own left-to-right order:
+      // sorting the whole line one way would spell it backwards
+      for (let i = 0; i < ordered.length; i++) {
+        if (readsRtl(ordered[i].text)) continue;
+        let j = i;
+        while (j < ordered.length && !readsRtl(ordered[j].text)) j++;
+        if (j - i > 1) ordered.splice(i, j - i, ...ordered.slice(i, j).sort((a, b) => a.left - b.left));
+        i = j;
+      }
+    }
     let text = '';
     ordered.forEach((piece, i) => {
       text += piece.text;
