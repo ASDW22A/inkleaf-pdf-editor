@@ -82,29 +82,41 @@ export function preserve(original: string, typed: string): string {
   const a = foldWithMap(original, false);
   const b = foldWithMap(typed, false);
   if (a.text === b.text) return original;
-  const n = a.text.length, m = b.text.length;
-  // longest common subsequence of the two folded words, worked from the end
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = a.text[i] === b.text[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
+  // walked by the typed text's own characters, in order: a mark the person
+  // typed has no fold position of its own, and dropping it (or taking the
+  // page's form for a letter they marked) is what flattened every lam-alef
+  // to لا. A letter keeps the page's form only when it is the plain letter
+  // and the page has one left to pair it with; everything else is theirs.
   let out = '';
-  for (let i = 0, j = 0; i < n || j < m; ) {
-    if (i < n && j < m && a.text[i] === b.text[j]) {
-      // the page's own form is kept only when the person typed the plain
-      // letter: if they typed a marked one (أ, إ, آ), the mark is theirs and it
-      // is what the line has to say, or every lam-alef comes out as لا
-      const typedChar = typed[b.map[j]];
-      out += typedChar !== b.text[j] ? typedChar : original[a.map[i]];
-      i++;
-      j++;
-    } else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) {
-      i++; // a character the page has and the new words do not: it goes
-    } else if (j < m) {
-      out += typed[b.map[j]];
-      j++;
+  let i = 0;
+  for (let j = 0; j < typed.length; j++) {
+    const ch = typed[j];
+    const folded = ch.normalize('NFKC');
+    if (!folded.length || !b.text.includes(folded)) {
+      // a mark, a tatweel, or a letter that folds away: appended as typed
+      out += ch;
+      continue;
+    }
+    if (folded !== ch) {
+      // marked (أ, إ, آ, a Persian yeh): the mark is theirs
+      out += ch;
+      continue;
+    }
+    // the plain letter: keep the page's form only when the two words are the
+    // same word written another way - the same number of letters. A longer or
+    // shorter typed word is a different word, and pairing across it would let
+    // a page's إ turn a typed لا into لإ
+    if (a.text.length !== b.text.length) {
+      out += ch;
+      continue;
+    }
+    let at = -1;
+    for (let k = i; k < a.text.length; k++) if (a.text[k] === folded) { at = k; break; }
+    if (at >= 0) {
+      out += original[a.map[at]];
+      i = at + 1;
+    } else {
+      out += ch;
     }
   }
   return out;
