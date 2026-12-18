@@ -90,6 +90,8 @@ export class FormScripts {
   private storageOf = new Map<number, string[]>();
   private roots = new Set<HTMLElement>();
   private problems = new Map<number, string>();
+  /** Set while a save's script work runs: what the form says then stops the save (see saving). */
+  private asked: { reason: string | null } | null = null;
   /** Set once loading has failed: the form works as before, without its scripts. */
   failed = false;
   readonly ready: Promise<void>;
@@ -160,6 +162,15 @@ export class FormScripts {
   /** A form's message box, or its question, as an InkLeaf dialog. */
   private async answer(q: { kind: string; message?: string; title?: string; buttons?: number; value?: string; password?: boolean }): Promise<string> {
     const title = q.title?.trim() || t('Message from the form');
+    if (this.asked) {
+      // A save is running. It must end in one stated result, not wait behind a
+      // box the person may never see, so the form's words become that result
+      // and the box is answered as if it were closed: nothing is written.
+      const said = (q.message ?? '').trim();
+      const from = (q.title ?? '').trim();
+      this.asked.reason ??= said && from ? `${from}: ${said}` : said || from || title;
+      return q.kind === 'response' ? '\u0000' : this.dismissed(q.buttons);
+    }
     if (q.kind === 'response') {
       const value = await promptDialog(title, q.message ?? '', { value: q.value ?? '', type: q.password ? 'password' : 'text' });
       return value === null ? '\u0000' : value;
@@ -174,7 +185,31 @@ export class FormScripts {
     const buttons = sets[q.buttons ?? 0] ?? sets[0];
     const choice = await modal({ title, body: q.message ?? '', buttons });
     // closing the box is its "no": Cancel when there is one, otherwise the only button
-    return choice === 'cancel' || !choice ? (buttons.find((b) => b.value === '2' || b.value === '3')?.value ?? buttons[0].value) : choice;
+    return choice === 'cancel' || !choice ? this.dismissed(q.buttons) : choice;
+  }
+
+  /** What closing a box of that kind means to the form: Cancel or No when it has one. */
+  private dismissed(buttons: number | undefined): string {
+    const kind = [0, 1, 2, 3].includes(buttons ?? 0) ? buttons ?? 0 : 0;
+    // XFA's buttons: 0 OK, 1 OK/Cancel, 2 Yes/No, 3 Yes/No/Cancel; answers OK 1, Cancel 2, No 3, Yes 4
+    return kind === 1 || kind === 3 ? '2' : kind === 2 ? '3' : '1';
+  }
+
+  /**
+   * The script work a save needs. A form that speaks while it runs has stopped
+   * the save: its own words are returned as the reason, and the caller writes
+   * nothing, so the file on disk stays as it was. The box is not shown as a
+   * dialog of its own, because the save ends with that one stated result.
+   */
+  async saving(work: () => Promise<void>): Promise<string | null> {
+    const asked: { reason: string | null } = { reason: null };
+    this.asked = asked;
+    try {
+      await work();
+      return asked.reason;
+    } finally {
+      this.asked = null;
+    }
   }
 
   /** Engine calls one after another, each applied before the next. */

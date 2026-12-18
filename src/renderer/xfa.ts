@@ -328,8 +328,15 @@ export async function saveXfa(pdf: PDFDocumentProxy, original: Uint8Array): Prom
   // scripts keep in the data too: that's what goes in
   const scripts = scriptsOf(pdf);
   if (scripts && !scripts.failed) {
-    await scripts.flush();
-    await scripts.before('preSave');
+    // The form's own checks run here: on the field being typed in, then its
+    // preSave. A form that refuses the change says so, and then nothing is
+    // written: the save ends with what the form said, rather than waiting on a
+    // box the person may never see, with the spinner behind it.
+    const stopped = await scripts.saving(async () => {
+      await scripts.flush();
+      await scripts.before('preSave');
+    });
+    if (stopped) throw new Error(t('The form stopped the save. {message}', { message: stopped }));
     const datasets = await scripts.datasets();
     if (datasets) {
       const { core } = await import('./core');
