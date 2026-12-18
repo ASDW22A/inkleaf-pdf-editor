@@ -103,10 +103,13 @@ export function preserve(original: string, typed: string): string {
       continue;
     }
     // the plain letter: keep the page's form only when the two words are the
-    // same word written another way - the same number of letters. A longer or
-    // shorter typed word is a different word, and pairing across it would let
-    // a page's إ turn a typed لا into لإ
-    if (a.text.length !== b.text.length) {
+    // same word written another way - the same letters, or one with letters
+    // added. A different word pairs nothing, or a page's إ would turn a typed
+    // لا into لإ; and a word with letters added keeps the forms it inherited
+    // (ایجار -> ایجارات), which is the case that matters most in practice.
+    const sameWord = a.text.length === b.text.length
+      || b.text.startsWith(a.text) || a.text.startsWith(b.text);
+    if (!sameWord) {
       out += ch;
       continue;
     }
