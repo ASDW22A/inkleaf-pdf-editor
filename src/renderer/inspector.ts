@@ -6,7 +6,9 @@ import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
+import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAnnot, Tool } from './types';
+import { linkDialog, linkSummary } from './link-dialog';
+import { namedDestinationsIn } from './link-targets';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { movedPicture } from './placement';
 import { measureText } from './fonts';
@@ -56,6 +58,7 @@ const ANNOT_NAMES: Record<Annot['type'], string> = {
   cloud: msg('Cloud'), poly: msg('Polygon'), callout: msg('Callout'),
   highlight: msg('Highlight'), markup: msg('Text mark'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
   replace: msg('Edited text'), image: msg('Image'), note: msg('Comment'), stamp: msg('Stamp'), field: msg('Form field'),
+  link: msg('Link'),
   other: msg('Mark from another app'),
 };
 
@@ -202,12 +205,13 @@ export class Inspector {
     }
 
     const group = active ? styleGroupFor(active.annot.type) : groupForTool(tool);
-    if (group && active?.annot.type !== 'image') {
+    if (group && active?.annot.type !== 'image' && active?.annot.type !== 'link') {
       const values = active ? { ...editor.styles[group], ...(active.annot as object) } : editor.styles[group];
       parts.push(...this.controls(group, values as Record<string, unknown>));
     }
 
     if (active?.annot.type === 'field') parts.push(...this.fieldProperties(active.pageId, active.annot));
+    if (active?.annot.type === 'link') parts.push(...this.linkProperties(active.pageId, active.annot));
     if (!active && tool === 'crop') parts.push(this.section(msg('Crop'), h('div', { class: 'insp-actions' },
       this.actionButton('maximize-2', msg('Remove crop from this page'), () => this.run('uncrop-page')),
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
@@ -378,6 +382,10 @@ export class Inspector {
         kinds.classList.add('two-rows');
         return [this.section(msg('Field type'), kinds)];
       }
+      case 'link':
+        // a link's border is the next step's work (link-dialog.ts); until then
+        // the panel shows the destination, which is the part that matters
+        return [];
     }
   }
 
@@ -400,6 +408,76 @@ export class Inspector {
       this.section(msg('Colour'), this.swatches(STAMP_COLORS, v.color as string, (color) => this.apply('stamp', { color }), false)),
       this.section(msg('Date'), h('label', { class: 'check' }, dated, t(' Add today’s date'))),
     ];
+  }
+
+  /**
+   * Where a link goes, and how it looks. The destination is changed in the
+   * same dialog that made it; the border is changed here, a click at a time.
+   */
+  private linkProperties(pageId: string, link: LinkAnnot): HTMLElement[] {
+    const doc = this.getDoc();
+    const pageNumber = (id: string) => {
+      const index = doc ? doc.pageIndex(id) : -1;
+      return index < 0 ? null : index + 1;
+    };
+    const where = h('p', { class: 'insp-note link-where' }, linkSummary(link.target, pageNumber));
+    const change = h('button', { class: 'btn small', type: 'button' }, icon('pencil'), t('Change…'));
+    change.addEventListener('click', () => void this.changeLink(pageId, link));
+
+    const border = link.border;
+    const thickness = this.segmented(
+      [0, 1, 2, 4].map((w) => ({ label: w === 0 ? t('None') : t('{w} pt', { w }), value: w })),
+      Math.round(border.width),
+      (width) => this.editor.setLinkBorder({ width }),
+    );
+    const style = this.segmented(
+      [{ label: msg('Solid'), value: 'solid' }, { label: msg('Dashed'), value: 'dashed' }, { label: msg('Underline'), value: 'underline' }] as { label: string; value: LinkBorder['style'] }[],
+      border.style,
+      (next) => this.editor.setLinkBorder({ style: next }),
+    );
+    const highlight = this.segmented(
+      [{ label: msg('None'), value: 'none' }, { label: msg('Invert'), value: 'invert' }, { label: msg('Outline'), value: 'outline' }, { label: msg('Inset'), value: 'inset' }] as { label: string; value: LinkBorder['highlight'] }[],
+      border.highlight,
+      (next) => this.editor.setLinkBorder({ highlight: next }),
+    );
+    const note = h('p', { class: 'field-hint' }, border.width > 0
+      ? t('A border shows on screen and on paper.')
+      : t('No border: the link shows only while the Link tool is in hand.'));
+    // a link outside the part of the page that is shown can never be clicked
+    const page = doc?.page(pageId);
+    const view = page ? doc!.viewBox(page) : null;
+    const outside = !!view && (link.x + link.w < view.x || link.x > view.x + view.w
+      || link.y + link.h < view.y || link.y > view.y + view.h);
+    const cropped = outside ? h('p', { class: 'field-hint' }, t('This link sits outside the part of the page that is shown, so it can’t be clicked. Remove the crop, or move the link back into view.')) : null;
+    return [
+      this.section(msg('Goes to'), where, h('div', { class: 'insp-actions' }, change), cropped),
+      this.section(msg('Border'), thickness, note, style, highlight,
+        this.swatches(['#1a73e8', '#1a1a1a', '#d93025', '#188038'], border.color, (color) => this.editor.setLinkBorder({ color }), false)),
+    ];
+  }
+
+  /** Opens Create Link again, on a link that is already there. */
+  private async changeLink(pageId: string, link: LinkAnnot) {
+    const doc = this.getDoc();
+    if (!doc) return;
+    const source = doc.sources.get(doc.mainSource);
+    const named = source ? await namedDestinationsIn(source.pdf) : [];
+    const here = doc.page(pageId);
+    const choice = await linkDialog({
+      title: t('Edit link'),
+      target: link.target,
+      border: link.border,
+      pages: doc.pages.map((p, i) => ({ id: p.id, label: t('Page {n}', { n: i + 1 }) })),
+      named,
+      where: null,
+      onPageId: here ? pageId : null,
+    });
+    if (!choice) return;
+    doc.setLinkTarget(pageId, link.id, choice.target);
+    if (JSON.stringify(choice.border) !== JSON.stringify(link.border)) {
+      this.editor.select({ pageId, id: link.id });
+      this.editor.setLinkBorder(choice.border);
+    }
   }
 
   /** Name, choices and "required" for a form field being designed. */

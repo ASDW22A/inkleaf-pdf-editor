@@ -59,3 +59,28 @@ rather than a diff to apply; this is the record of what was actually done.
   range that includes and excludes pages), and `tests/hf-one-header.mjs`: a file
   with an older header gets one from the window, and the saved page carries
   exactly one header - the window's.
+
+## Links - in progress
+
+- **Contract (from the patch's own three suites, 108 checks):**
+  - *Format* (`tests/link-format.mjs`): five link kinds written and read back -
+    a web address as a URI action, a page destination as a GoTo, a named
+    destination using a name the document already has and never writing to the
+    name tree, an email as a mailto: with subject and body, and no border
+    meaning no appearance stream. A link to a page that was left out of the
+    save is dropped, and the file's own name tree is left untouched. Saving
+    twice does not double a link; an untouched link stays byte for byte; a
+    changed link replaces the file's own rather than adding a second. A bare
+    host becomes https, http is allowed, and javascript:, file: and data: are
+    refused, as is an empty box.
+  - *Guard* (`tests/link-guard.mjs`): what a document may open - a web page, a
+    bare host given a scheme, a new email with and without a subject, a path
+    with a space encoded rather than dropped, a very long address refused, and
+    nothing at all refused.
+  - *UI* (`tests/link-ui.mjs`): the Link tool draws a box and the Create Link
+    dialog opens on it; nothing is added until it is answered; the link lands
+    with the address, its border, print set, and our mark on it; the panel
+    says where it goes and can change the border; undo and redo work; and a
+    link the file came with is picked up and can be changed.
+- **Adaptation:** to be written.
+- **Tests prove:** to be written.

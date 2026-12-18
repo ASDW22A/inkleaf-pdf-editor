@@ -402,6 +402,31 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
     case 'note':
       drawNote(ctx, a);
       break;
+    case 'link': {
+      // the box itself is drawn by the page (a /Link annotation has no
+      // appearance unless it has a border); here is the border, and a tint
+      // while the Link tool is in hand, so an invisible link can be found
+      if (linkLook.tool) {
+        ctx.fillStyle = linkLook.tint;
+        ctx.fillRect(a.x, a.y, a.w, a.h);
+      }
+      if (a.border.width > 0) {
+        ctx.strokeStyle = a.border.color;
+        ctx.lineWidth = a.border.width;
+        if (a.border.style === 'dashed') ctx.setLineDash([3, 2]);
+        const inset = a.border.width / 2;
+        ctx.beginPath();
+        if (a.border.style === 'underline') {
+          ctx.moveTo(a.x + inset, a.y + inset);
+          ctx.lineTo(a.x + a.w - inset, a.y + inset);
+        } else {
+          ctx.rect(a.x + inset, a.y + inset, Math.max(0, a.w - 2 * inset), Math.max(0, a.h - 2 * inset));
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      break;
+    }
     case 'stamp':
       drawStamp(ctx, a);
       break;
@@ -485,6 +510,9 @@ export function drawAnnots(
  * guide. Set by the editor, drawn with the selection.
  */
 export const turnGuide = { active: false, pointer: [0, 0] as Point, snapped: false };
+
+/** While the Link tool is in hand, every link box is tinted so it can be found. */
+export const linkLook = { tool: false, tint: 'rgba(26, 115, 232, 0.14)' };
 
 /** Dashed outline and grab handles for the selected annotation, in device pixels. */
 /** The selection box, with the handles that resize it only when the tool can use them. */

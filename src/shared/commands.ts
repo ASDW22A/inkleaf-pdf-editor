@@ -75,6 +75,8 @@ export const MENU: MenuSection[] = [
       'separator',
       { label: msg('Select All'), command: 'select-all', key: 'Mod+A' },
       { label: msg('Find…'), command: 'find', key: 'Mod+F' },
+      'separator',
+      { label: msg('Add Link'), command: 'link' },
     ],
   },
   {

@@ -32,6 +32,7 @@ type Drag =
   | { kind: 'line'; view: PageView; id: string; start: Point }
   | { kind: 'erase'; view: PageView; erased: number }
   | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement }
+  | { kind: 'linkbox'; view: PageView; start: Point; el: HTMLDivElement }
   | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean; pressed: Selection }
   | { kind: 'marquee'; view: PageView; start: Point; el: HTMLDivElement; moved: boolean };
 
@@ -48,6 +49,10 @@ export function commentAuthor(): string {
 const FIELD_SIZES: Record<FieldKind, [number, number]> = {
   text: [170, 22], multiline: [220, 64], checkbox: [14, 14], dropdown: [150, 22],
 };
+/** A link made with a click rather than a drag: about a line of text. */
+const DEFAULT_LINK_WIDTH = 180;
+const DEFAULT_LINK_HEIGHT = 18;
+
 const FIELD_NAMES: Record<FieldKind, string> = {
   text: 'Text', multiline: 'Comments', checkbox: 'Check', dropdown: 'Choice',
 };
@@ -393,7 +398,12 @@ export class Editor extends EventTarget {
     if (tool !== 'select') this.select(null);
     if (tool !== 'object' && this.objectSelection) this.setObjectSelection(null);
     if (tool === 'object') this.objectCache.clear();
+    const wasLink = this.tool === 'link';
     this.tool = tool;
+    // every link box shows while the Link tool is in hand: a link with no
+    // border is invisible otherwise, and he cannot audit what he cannot see
+    linkLook.tool = tool === 'link';
+    if (linkLook.tool || wasLink) this.viewer.redraw();
     this.viewer.container.dataset.tool = tool;
     this.viewer.setTextSelectable(tool === 'select' || tool === 'highlight');
     if (tool !== 'select') clearPageText();
@@ -403,6 +413,18 @@ export class Editor extends EventTarget {
     // chosen, not only when the pointer happens to rest on one.
     if (tool === 'select' || tool === 'object') this.warmVisiblePages();
     this.dispatchEvent(new CustomEvent('toolchange'));
+  }
+
+  /**
+   * Follows the link under the pointer, if there is one: the app decides where
+   * it goes (a page here, or out to a browser), so this only says which link.
+   */
+  private openLinkAt(view: PageView, ux: number, uy: number): boolean {
+    const link = this.topmostAt(view, ux, uy, (a) => a.type === 'link');
+    if (!link) return false;
+    this.select({ pageId: view.ref.id, id: link.id });
+    this.dispatchEvent(new CustomEvent<{ pageId: string; id: string }>('link-open', { detail: { pageId: view.ref.id, id: link.id } }));
+    return true;
   }
 
   /** Reads the pictures of every page that is on screen now. */
@@ -602,6 +624,24 @@ export class Editor extends EventTarget {
       }
     }
     this.dispatchEvent(new CustomEvent('stylechange'));
+  }
+
+  /**
+   * Changes how a selected link looks. Its border lives in one object on the
+   * link, so it is not spread over the mark the way a colour is; and the same
+   * choice becomes the border of the next link made.
+   */
+  setLinkBorder(patch: Partial<LinkBorder>): boolean {
+    const doc = this.doc;
+    const active = this.activeAnnot();
+    if (!doc || active?.annot.type !== 'link') return false;
+    Object.assign(this.styles.link, patch);
+    saveStyles(this.styles);
+    const link = active.annot;
+    doc.updateAnnot(active.pageId, { ...link, border: { ...link.border, ...patch } });
+    doc.commit();
+    this.dispatchEvent(new CustomEvent('stylechange'));
+    return true;
   }
 
   resetStyles() {
@@ -1537,11 +1577,19 @@ export class Editor extends EventTarget {
     const tool: Tool = penEraser ? 'eraser' : this.tool;
     switch (tool) {
       case 'hand':
+        // the Hand tool is how a link is followed here, the way it is in a
+        // reader: dragging still moves the page, a click on a link opens it
+        if (this.openLinkAt(view, ux, uy)) return;
         this.startPan(e);
         return;
 
       case 'select': {
         this.pick = null;
+        // Ctrl (or Cmd) turns a click into "go there", whatever is selected
+        if ((e.ctrlKey || e.metaKey) && this.openLinkAt(view, ux, uy)) {
+          e.preventDefault();
+          return;
+        }
         // Select is for selecting: a picture is moved and resized with the Edit
         // object tool (see the 'object' case below). A text box keeps the ends
         // that make it wider or narrower, because that belongs to its text.
@@ -1785,6 +1833,18 @@ export class Editor extends EventTarget {
         doc.commit();
         this.setTool('select');
         this.select({ pageId, id: stamp.id });
+        return;
+      }
+
+      case 'link': {
+        // a box, drawn the way a crop box is, and the dialog comes when it is
+        // finished: nothing is added to the document until it says where to
+        const el = document.createElement('div');
+        el.className = 'link-rect';
+        view.overlay.append(el);
+        this.drag = { kind: 'linkbox', view, start: [ux, uy], el };
+        capture();
+        e.preventDefault();
         return;
       }
 
@@ -2211,6 +2271,7 @@ export class Editor extends EventTarget {
         // every sample, so a quick rub doesn't skip over strokes
         for (const ev of e.getCoalescedEvents?.() ?? [e]) this.eraseAt(view, ...this.viewer.toUser(view, ev.clientX, ev.clientY));
         break;
+      case 'linkbox':
       case 'crop': {
         const [ax, ay] = this.viewer.toLocal(view, drag.start[0], drag.start[1]);
         const [bx, by] = this.viewer.toLocal(view, ux, uy);
@@ -2243,6 +2304,19 @@ export class Editor extends EventTarget {
     if (drag?.kind === 'move' && drag.composite) this.holdComposite(drag.view);
     if (!doc || !drag || drag.kind === 'pan') return;
     const pageId = drag.view.ref.id;
+
+    if (drag.kind === 'linkbox') {
+      drag.el.remove();
+      const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
+      let box = normBox(drag.start[0], drag.start[1], ux, uy);
+      if (box.w * this.viewer.scale < 4 || box.h * this.viewer.scale < 4) {
+        // a click with no drag makes a box the size of a line of text, the way
+        // a click with the form field tool does
+        box = { x: drag.start[0], y: drag.start[1] - DEFAULT_LINK_HEIGHT, w: DEFAULT_LINK_WIDTH, h: DEFAULT_LINK_HEIGHT };
+      }
+      this.dispatchEvent(new CustomEvent<{ pageId: string; box: Box }>('link-created', { detail: { pageId, box } }));
+      return;
+    }
 
     if (drag.kind === 'crop') {
       const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
@@ -2349,7 +2423,7 @@ export class Editor extends EventTarget {
     turnGuide.active = false;
     // the page drew itself without a picture for a drag that is now undone
     if (this.drag?.kind === 'move' && this.drag.hidden) this.viewer.setHidden(this.drag.view.ref.id, null);
-    if (this.drag?.kind === 'crop') this.drag.el.remove();
+    if (this.drag?.kind === 'crop' || this.drag?.kind === 'linkbox') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
     else if (this.drag && this.drag.kind !== 'pan') this.doc?.revert();
@@ -2454,6 +2528,12 @@ export class Editor extends EventTarget {
       // a text box's handles only make it wider or narrower
       const sideways = onHandle && this.selectedAnnot()?.type === 'text';
       container.dataset.hover = onTurn ? 'turn' : sideways ? 'side' : onHandle ? 'handle' : onAnnot ? 'annot' : '';
+      return;
+    }
+
+    if (this.tool === 'hand' || this.tool === 'link') {
+      const onLink = !!this.topmostAt(view, ux, uy, (a) => a.type === 'link');
+      container.dataset.hover = onLink ? 'link' : '';
       return;
     }
 
@@ -2596,6 +2676,7 @@ export function styleGroupFor(type: Annot['type']): keyof ToolStyles {
     case 'note': return 'note';
     case 'stamp': return 'stamp';
     case 'field': return 'field';
+    case 'link': return 'link';
     default: return 'text';
   }
 }

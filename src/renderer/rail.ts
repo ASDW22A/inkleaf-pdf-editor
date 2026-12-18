@@ -29,6 +29,7 @@ export const TIPS: Record<string, { key?: string; text: string }> = {
   eraser: { key: 'X', text: msg('Click things you’ve added to remove them.') },
   note: { key: 'N', text: msg('Pin a comment to the page. Other PDF apps show it too.') },
   stamp: { key: 'K', text: msg('Approved, Paid, Confidential and more, with the date if you like.') },
+  link: { key: 'I', text: msg('Drag a box round words, a picture or empty space to link it to a page, a web address or an email.') },
   sign: { text: msg('Draw, type or upload your signature.') },
   image: { text: msg('Place a picture on the page.') },
 };

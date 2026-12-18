@@ -448,6 +448,7 @@ export function handlesFor(a: Annot): Point[] {
     case 'image':
     case 'stamp':
     case 'field':
+    case 'link':
       return [[a.x, a.y], [a.x + a.w, a.y], [a.x, a.y + a.h], [a.x + a.w, a.y + a.h]];
     case 'ink': {
       // the corners of the writing itself, to make it bigger or smaller

@@ -1,0 +1,11 @@
+diff a/package.json b/package.json	(rejected hunks)
+@@ -44,7 +44,8 @@
+     "test:update-chip": "node scripts/build.mjs && node tests/update-chip-shots.mjs",
+     "test:differential": "node --experimental-strip-types tests/differential-size.mjs",
+     "test:links": "node tests/link-format.mjs",
+-    "test:linkui": "node scripts/build.mjs && node tests/link-ui.mjs"
++    "test:linkui": "node scripts/build.mjs && node tests/link-ui.mjs",
++    "test:linkguard": "node --experimental-strip-types tests/link-guard.mjs"
+   },
+   "devDependencies": {
+     "@aparajita/capacitor-secure-storage": "8.0.1",

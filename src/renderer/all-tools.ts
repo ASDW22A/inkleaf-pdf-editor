@@ -73,6 +73,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
       { title: msg('Repeated parts'), detail: msg('Hide or lighten what’s on every page, like a header band.'), icon: 'layers', command: 'repeated-parts' },
       { title: msg('Edit PDF'), detail: msg('Change the text that’s already there.'), icon: 'square-pen', command: 'edit-text' },
       { title: msg('PDF forms'), detail: msg('Add fields people can fill in.'), icon: 'text-cursor', command: 'form-builder' },
+      { title: msg('Links'), detail: msg('Make words or a box open a page, a web address or an email.'), icon: 'link', command: 'link' },
     ],
   },
   {

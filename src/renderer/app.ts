@@ -920,6 +920,7 @@ async function openFileNow(file: OpenedFile) {
     // other apps') can be edited or deleted, and its comments become notes
     opened.adoptExistingMarks().catch(() => {})
       .then(() => opened.adoptExistingNotes())
+      .then(() => opened.adoptExistingLinks())
       .then(() => {
         if (opened === doc) renderSide();
       }).catch(() => {});
@@ -1292,6 +1293,7 @@ async function signWithCertificate(target: EditorDoc, fixedField?: string) {
   if (!form) {
     await next.adoptExistingNotes();
     await next.adoptExistingMarks();
+    await next.adoptExistingLinks();
   }
   recheckSignatures(next);
   replaceTabDoc(target, next);

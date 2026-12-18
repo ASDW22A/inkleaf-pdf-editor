@@ -979,13 +979,51 @@ function writeOutline(out: PDFDocument, items: readonly OutlineItem[], pageRefs:
   out.catalog.set(PDFName.of('Outlines'), rootRef);
 }
 
-/** Fields, bookmarks: things that need the finished page list of an output. */
+/** Fields, bookmarks and links: things that need the finished page list of an output. */
 async function finishPages(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, writer: Writer) {
   await createFields(out, pages, doc, writer);
   flagMarks(out, writer.markedPages > 0);
-  if (doc.outline) {
-    const refs = new Map(pages.map((p, i) => [p.id, out.getPage(i).ref] as const));
-    writeOutline(out, doc.outline, refs, doc);
+  const refs = new Map(pages.map((p, i) => [p.id, out.getPage(i).ref] as const));
+  if (doc.outline) writeOutline(out, doc.outline, refs, doc);
+  writePageLinks(out, pages, doc, refs, writer);
+}
+
+/**
+ * Writes the links, per page, against this output's own page list. A link
+ * whose page is not in this output (Extract, Split) is left out: a reference
+ * to a page that was dropped would keep that page, and its text, in the file.
+ */
+function writePageLinks(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, refs: Map<string, PDFRef>, writer: Writer) {
+  // a link the file already has, untouched, is left exactly as the file has it;
+  // one that changed is written again, so it goes in as ours (no fileRef)
+  const links = pages.map((p) => doc.annots(p.id)
+    .filter(isLink)
+    .filter((a) => doc.linkNeedsWriting(p.id, a))
+    .map((a) => ({ ...a, fileRef: undefined })));
+  const gone = pages.map((p) => doc.deletedLinksOn(p.id));
+  if (!links.some((list) => list.length) && !gone.some((list) => list.length)) return;
+
+  const spots: LinkSpots = (target) => {
+    if (target.kind === 'url' || target.kind === 'email') return null;
+    const pageId = target.pageId;
+    if (!pageId) return null;
+    const ref = refs.get(pageId);
+    const page = doc.page(pageId);
+    if (!ref || !page) return null;
+    const spot = spotOnPage(doc.viewBox(page), doc.displayRotation(page), target.down ?? 0);
+    return { ref, left: spot.left, top: spot.top };
+  };
+
+  const result = writeLinks(out, pages.map((p, i) => ({
+    page: out.getPage(i),
+    links: links[i],
+    present: doc.annots(p.id).filter(isLink).map((a) => a.id),
+    adopted: doc.hasAdoptedLinks(p.id),
+    gone: gone[i].map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h })),
+  })), spots, namedDestinations(out));
+
+  if (result.dropped.length) {
+    writer.warnings.add(t('{count, plural, one {A link} other {# links}} pointed at a page that isn’t in this file, so {count, plural, one {it was} other {they were}} left out.', { count: result.dropped.length }));
   }
 }
 

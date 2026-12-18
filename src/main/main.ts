@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { logDebug, setNoticeSink, useLogDirectory, writeJson } from './debug-log';
+import { safeLink } from './safe-link';
 
 // Where the main process spends the time before the window exists: one line in
 // the debug log per step, so a slow start can be read instead of guessed at.
@@ -1187,13 +1188,19 @@ function registerIpc() {
 
   ipcMain.on('app:open-external', (_event, url: string) => {
     const link = String(url);
-    // web pages; besides those, only InkLeaf's own review page in the Store
-    // app (Store version), and a new email in the person's email app (a
-    // share, or a form's "email this form" button they agreed to): only
-    // ever a draft, which they send themselves
+    // InkLeaf's own review page in the Store app (Store version), and a new
+    // email in the person's email app (a share, or a form's "email this form"
+    // button they agreed to): only ever a draft, which they send themselves
     const review = storeVersion() && /^ms-windows-store:\/\/review\/\?ProductId=[A-Z0-9]{12}$/.test(link);
     const email = link.length < 2000 && /^mailto:[A-Za-z0-9._%+@,-]*\?subject=[^&\s"<>]*&body=[^&\s"<>]*$/i.test(link);
-    if (/^https:\/\//i.test(link) || review || email) shell.openExternal(link);
+    if (review || email) {
+      shell.openExternal(link);
+      return;
+    }
+    // anything else is a link in a PDF: a web page or a new email, nothing
+    // else, however the document phrases it (safe-link.ts)
+    const safe = safeLink(link);
+    if (safe) shell.openExternal(safe);
   });
 
   // A picture on the system clipboard, for pasting onto a page: a copied

@@ -1,10 +1,10 @@
 diff a/src/shared/api.ts b/src/shared/api.ts	(rejected hunks)
-@@ -93,7 +93,7 @@ export type MenuCommand =
-   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
+@@ -94,7 +94,7 @@ export type MenuCommand =
    | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
    | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
--  | 'find' | 'print' | 'enhance' | 'compress' | 'protect' | 'ocr' | 'compare' | 'decor' | 'remove-decor'
-+  | 'find' | 'print' | 'enhance' | 'compress' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
-   | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'uncrop-page' | 'uncrop-all' | 'form-builder'
+   | 'find' | 'print' | 'enhance' | 'compress' | 'protect' | 'ocr' | 'compare' | 'decor' | 'remove-decor'
+-  | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'uncrop-page' | 'uncrop-all' | 'form-builder'
++  | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'uncrop-page' | 'uncrop-all' | 'form-builder' | 'link'
    | 'combine-files' | 'object-filter-all' | 'object-filter-text' | 'object-filter-image' | 'object-filter-shape' | 'object-filter-shading'
    | 'toggle-ribbon' | 'mode-continuous' | 'mode-spread' | 'mode-single' | 'reading-rtl' | 'check-updates' | 'default-app' | 'secure-share' | 'receive-code' | 'receive-file' | 'show-comments' | 'show-bookmarks'
+   | 'toggle-autosave' | 'open-backups' | 'open-github' | 'open-discord' | 'open-reddit' | 'report-problem' | 'donate' | 'get-started'

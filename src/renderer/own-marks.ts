@@ -43,7 +43,9 @@ export function keptAsMark(a: Annot): boolean {
   // a picture the page itself drew is moved in the page, not drawn again, and
   // there are no picture bytes of ours to describe it with
   if (a.type === 'image' && a.native) return false;
-  return a.type !== 'note' && a.type !== 'field' && a.type !== 'redact' && a.type !== 'other';
+  // a link is a real PDF annotation (link-file.ts): drawn into the page it
+  // would be a box that goes nowhere
+  return a.type !== 'note' && a.type !== 'field' && a.type !== 'redact' && a.type !== 'other' && a.type !== 'link';
 }
 
 /** What's written for one page. */

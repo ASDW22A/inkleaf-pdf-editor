@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { FieldKind, FontFamily, TextAlign } from './types';
+import type { FieldKind, FontFamily, LinkBorder, TextAlign } from './types';
 
 // The "current pen" for each kind of tool. Changing a colour while something
 // is selected restyles that thing *and* becomes the default for the next one.
@@ -28,6 +28,8 @@ export interface ToolStyles {
   note: { color: string };
   stamp: { label: string; color: string; date: boolean };
   field: { kind: FieldKind };
+  /** The Link tool: what a new link's box looks like, and the next one's. */
+  link: LinkBorder;
   /** Whole strokes and marks, or only the part of the handwriting rubbed over (with an eraser this wide, in points). */
   eraser: { mode: 'stroke' | 'part'; size: number };
 }
@@ -44,6 +46,9 @@ export const DEFAULT_STYLES: ToolStyles = {
   note: { color: '#ffd166' },
   stamp: { label: 'APPROVED', color: '#1f8a5b', date: true },
   field: { kind: 'text' },
+  // no border by default: links look like the words they sit on, and a box
+  // that prints would be on every page he sends
+  link: { color: '#1a73e8', width: 0, style: 'solid', highlight: 'none' },
   eraser: { mode: 'stroke', size: 12 },
 };
 

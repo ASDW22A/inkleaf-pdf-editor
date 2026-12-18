@@ -57,6 +57,7 @@ export const TOOL_KEYS: { tool: Tool; key: string; label: string }[] = [
   { tool: 'eraser', key: 'X', label: msg('Eraser') },
   { tool: 'note', key: 'N', label: msg('Comment') },
   { tool: 'stamp', key: 'K', label: msg('Stamp') },
+  { tool: 'link', key: 'I', label: msg('Link') },
 ];
 
 /** The style shortcuts a new copy starts with. */

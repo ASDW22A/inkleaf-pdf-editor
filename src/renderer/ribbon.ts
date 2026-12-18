@@ -78,6 +78,7 @@ const TABS: Tab[] = [
         ],
         small: [
           { label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' },
+          { label: msg('Link'), icon: 'link', tool: 'link', key: 'I' },
           { label: msg('Edit object'), icon: 'layers', tool: 'object', key: 'G' },
         ],
       },
