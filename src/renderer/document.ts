@@ -648,9 +648,13 @@ export class EditorDoc extends EventTarget {
    * Nothing has been changed since the file was opened, saved or not: its
    * bytes are still the file's own. A signed file has to be kept like that,
    * as rewriting it would break its signatures.
+   *
+   * The live state counts, not just the last undo step: an answer still being
+   * typed into a form field is written out when the file is saved, so the
+   * bytes are no longer the file's own.
    */
   get untouched(): boolean {
-    return EditorDoc.same(this.history[this.cursor], this.openedAt) && this.sourceEdits === 0;
+    return EditorDoc.same(this.state, this.openedAt) && this.sourceEdits === 0;
   }
 
   /** Records the current state as an undo step if anything changed. */
@@ -702,6 +706,9 @@ export class EditorDoc extends EventTarget {
   }
 
   undo() {
+    // an answer still being typed is a step of its own, so one undo takes the
+    // whole answer back rather than stepping behind it
+    this.commit();
     if (!this.canUndo) return;
     this.cursor--;
     this.restore(this.history[this.cursor]);
@@ -730,8 +737,14 @@ export class EditorDoc extends EventTarget {
     this.dispatchEvent(new CustomEvent('history'));
   }
 
+  /**
+   * Whether there is work the file doesn't have. The live state counts, not
+   * just the last undo step: a value typed into a form field reaches the
+   * document on the first keystroke, and the window must not say "Saved"
+   * while that answer is only here.
+   */
   get dirty(): boolean {
-    return !EditorDoc.same(this.history[this.cursor], this.savedAt) || this.sourceEdits !== this.sourceEditsSaved;
+    return !EditorDoc.same(this.state, this.savedAt) || this.sourceEdits !== this.sourceEditsSaved;
   }
 
   /** A document made in Inkleaf (converted, say) that exists nowhere on disk yet. */
@@ -745,6 +758,9 @@ export class EditorDoc extends EventTarget {
    * and edits made meanwhile mustn't be marked as saved.
    */
   version(): { snapshot: Snapshot; sourceEdits: number } {
+    // an answer still being typed is part of what a save writes, so it becomes
+    // a step before the save reads the state
+    this.commit();
     return { snapshot: this.history[this.cursor], sourceEdits: this.sourceEdits };
   }
 

@@ -275,15 +275,16 @@ function updateSaveState() {
   }
   const state = autosave.state(doc);
   // "saving" also covers the quiet moment before a save starts, which lasts as
-  // long as the debounce: showing the label then reads as the app being busy for
-  // seconds when the write itself takes a blink. The label waits for the write.
-  if (state === 'saving' && !autosave.writing(doc)) {
+  // long as the debounce: showing "Saving…" then reads as the app being busy
+  // for seconds when the write itself takes a blink. The label waits for the
+  // write, but until it starts the answer is still only here, so the label
+  // must say "Not saved" rather than keep the "Saved" of an earlier write.
+  const quiet = state === 'saving' && !autosave.writing(doc);
+  if (quiet) {
     clearTimeout(savingTimer);
     savingTimer = window.setTimeout(updateSaveState, 100);
-    return;
-  }
-  // A write that takes a blink isn't worth a label either.
-  if (state === 'saving') {
+  } else if (state === 'saving') {
+    // A write that takes a blink isn't worth a label either.
     if (!savingSince) savingSince = performance.now();
     const waited = performance.now() - savingSince;
     if (waited < SAVING_LABEL_AFTER) {
@@ -295,8 +296,9 @@ function updateSaveState() {
     savingSince = 0;
     clearTimeout(savingTimer);
   }
-  const [iconName, label] = SAVE_LABELS[state];
-  el.dataset.state = state;
+  const shown = quiet ? 'unsaved' : state;
+  const [iconName, label] = SAVE_LABELS[shown];
+  el.dataset.state = shown;
   el.title = state === 'error' ? t('Auto-save failed: {message}', { message: autosave.error(doc) ?? '' })
     : state === 'new' ? (isMobile() ? t('Save this document once and InkLeaf PDF will keep saving it for you') : t('Save this document once (Ctrl+S) and InkLeaf PDF will keep saving it for you'))
       : doc.wasProtected && autosave.enabled ? t('Auto-save is paused for protected PDFs: saving would remove the protection')
@@ -397,9 +399,18 @@ function onDocChange(event: Event) {
     // the grips on the box being typed in follow it as the words change its size
     editor.layoutGrips();
   }
-  if (kind === 'forms' || kind === 'all') forms.sync();
-  if (kind === 'xfa' || kind === 'all') {
-    // an answer typed into an XFA form is unsaved work as it is typed
+  if (kind === 'forms' || kind === 'all') {
+    forms.sync();
+    // an answer being typed reaches the document before the field lets go,
+    // so the indicator, the tab's dot and the window's close prompt have to
+    // hear about it
+    updateSaveState();
+    reportDocumentState();
+    document.querySelector('#tabs .tab.active')?.classList.toggle('dirty', !!doc?.dirty);
+  }
+  if (kind === 'xfa') {
+    // an answer typed into an XFA form is unsaved work as it is typed; a change
+    // to everything is announced by the forms branch above, not twice
     updateSaveState();
     reportDocumentState();
     document.querySelector('#tabs .tab.active')?.classList.toggle('dirty', !!doc?.dirty);
@@ -1574,7 +1585,12 @@ async function run(command: Command) {
     case 'redo':
       if (isTypingWords()) return api.nativeEdit(command);
       if (editor.text.active) editor.text.finish();
-      return command === 'undo' ? doc!.undo() : doc!.redo();
+      if (command === 'undo') doc!.undo();
+      else doc!.redo();
+      // the box the answer was typed in is still focused: it has to show the
+      // value undo put back
+      forms.sync(undefined, true);
+      return;
     case 'copy':
     case 'cut':
     case 'paste':
@@ -2886,6 +2902,17 @@ document.addEventListener('pointerdown', (e) => {
   const target = e.target as HTMLElement;
   if (openMenus.length && !target.closest('.menu') && !target.closest('[data-menu]')) closeMenu();
 });
+
+// Clicking away from a form field finishes that answer. The page doesn't take
+// the focus itself, so without this the field kept it: the caret stayed in it
+// and the value never reached the document until something else did.
+document.addEventListener('pointerdown', (e) => {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.classList.contains('form-field')) return;
+  const target = e.target as Node | null;
+  if (!target || active === target || active.contains(target)) return;
+  active.blur();
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && openMenus.length) {
     e.stopPropagation();

@@ -1606,6 +1606,8 @@
  "1vae84m": "The Flatpak version of InkLeaf PDF can only scan from network scanners (AirScan or eSCL). For a scanner plugged in by USB, use the .deb or AppImage version.",
  "19n96s3": "The font “{font}” isn’t embedded and can’t be replaced, so the file may not pass a strict PDF/A check.",
  "03get4d": "The font “{font}” isn’t embedded in the original and has no free equivalent, so the file may not pass a strict PDF/A check.",
+ "0bk39c2": "The form is still starting, so nothing was saved. Try again in a moment.",
+ "1sdmxqm": "The form stopped the save. {message}",
  "1c15kb7": "The input log is already being written to {file}.",
  "1tnt0pu": "The key points, in seconds.",
  "1nadous": "The language for InkLeaf PDF’s menus and messages. InkLeaf PDF restarts to switch; you’ll be asked to save any changes first.",

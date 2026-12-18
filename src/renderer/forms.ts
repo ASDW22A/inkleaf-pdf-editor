@@ -47,6 +47,15 @@ export class FormLayer extends EventTarget {
   private widgets = new WeakMap<object, Promise<Widget[]>>();
   private elements = new Map<string, { widget: Widget; el: FieldElement; pageId: string }[]>();
   private built = new WeakSet<PageView>();
+  /** Text fields with typing that has not become an undo step yet, by field name. */
+  private pending = new Map<string, number>();
+
+  /**
+   * How long typing rests before the answer becomes an undo step. Short
+   * enough that the step is there as soon as the words are, long enough that
+   * a word is one step rather than one per letter.
+   */
+  private static SETTLE = 400;
 
   constructor(private viewer: Viewer, private getDoc: () => EditorDoc | null) {
     super();
@@ -55,6 +64,15 @@ export class FormLayer extends EventTarget {
   reset() {
     this.elements.clear();
     this.built = new WeakSet();
+    for (const timer of this.pending.values()) clearTimeout(timer);
+    this.pending.clear();
+  }
+
+  /** Puts any answer still being typed into the document's undo history now. */
+  flush() {
+    for (const timer of this.pending.values()) clearTimeout(timer);
+    this.pending.clear();
+    this.getDoc()?.commit();
   }
 
   /** True if any page of the main file has fillable fields. */
@@ -144,12 +162,33 @@ export class FormLayer extends EventTarget {
     return w.fieldName! in doc.forms ? doc.forms[w.fieldName!] : this.initialValue(w);
   }
 
-  private commit(name: string, value: FormValue, live = false) {
+  private commit(w: Widget, value: FormValue, live = false) {
     const doc = this.getDoc();
     if (!doc) return;
-    doc.setForm(name, value);
-    if (!live) doc.commit();
+    const name = w.fieldName!;
+    // setting the same answer again would make a change out of nothing
+    if (this.value(w) !== value) doc.setForm(name, value);
+    if (live) this.settle(name);
+    else this.flush();
     this.sync(name);
+  }
+
+  /**
+   * A text field's answer reaches the document as it is typed, not only when
+   * the field lets go: clicking the page does not blur it, so waiting for the
+   * change event meant the answer never got as far as the document, the
+   * window still said "Saved", and closing threw it away.
+   *
+   * Once typing rests, the whole answer becomes one undo step, the way a
+   * ticked box is one.
+   */
+  private settle(name: string) {
+    const timer = this.pending.get(name);
+    if (timer) clearTimeout(timer);
+    this.pending.set(name, window.setTimeout(() => {
+      this.pending.delete(name);
+      this.getDoc()?.commit();
+    }, FormLayer.SETTLE));
   }
 
   private build(w: Widget, view: PageView): FieldElement | null {
@@ -162,16 +201,19 @@ export class FormLayer extends EventTarget {
       if (w.maxLen) text.maxLength = w.maxLen;
       if (w.comb && w.maxLen) text.style.letterSpacing = '0.4em';
       text.style.textAlign = ['left', 'center', 'right'][w.textAlignment ?? 0] ?? 'left';
-      text.addEventListener('input', () => this.commit(name, text.value, true));
-      text.addEventListener('change', () => this.commit(name, text.value));
+      text.addEventListener('input', () => this.commit(w, text.value, true));
+      text.addEventListener('change', () => this.commit(w, text.value));
+      // leaving the field settles the answer at once, so undo has it even when
+      // the next thing clicked is the page
+      text.addEventListener('blur', () => this.commit(w, text.value));
       el = text;
     } else if (w.fieldType === 'Btn' && (w.checkBox || w.radioButton)) {
       const box = document.createElement('input');
       box.type = w.checkBox ? 'checkbox' : 'radio';
       box.name = `${view.ref.id}:${name}`;
       box.addEventListener('change', () => {
-        if (w.checkBox) this.commit(name, box.checked);
-        else if (box.checked) this.commit(name, w.buttonValue ?? '');
+        if (w.checkBox) this.commit(w, box.checked);
+        else if (box.checked) this.commit(w, w.buttonValue ?? '');
       });
       el = box;
     } else if (w.fieldType === 'Ch') {
@@ -179,7 +221,7 @@ export class FormLayer extends EventTarget {
       if (w.multiSelect) select.size = Math.min(4, w.options?.length ?? 2);
       if (w.combo) select.append(new Option('', ''));
       for (const o of w.options ?? []) select.append(new Option(o.displayValue, o.displayValue));
-      select.addEventListener('change', () => this.commit(name, select.value));
+      select.addEventListener('change', () => this.commit(w, select.value));
       el = select;
     } else if (w.fieldType === 'Sig') {
       const button = document.createElement('button');
@@ -205,8 +247,12 @@ export class FormLayer extends EventTarget {
     return el;
   }
 
-  /** Pushes document values into the inputs (after undo, or edits in a twin field). */
-  sync(only?: string) {
+  /**
+   * Pushes document values into the inputs (after undo, or edits in a twin
+   * field). `force` writes into the field being typed in too: undo has to
+   * show in the box it takes the answer out of.
+   */
+  sync(only?: string, force = false) {
     for (const [name, list] of this.elements) {
       if (only && name !== only) continue;
       for (const { widget, el } of list) {
@@ -214,7 +260,7 @@ export class FormLayer extends EventTarget {
         if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!value;
         else if (el instanceof HTMLInputElement && el.type === 'radio') el.checked = value === widget.buttonValue;
         else if (el instanceof HTMLButtonElement) continue;
-        else if (document.activeElement !== el && el.value !== String(value)) el.value = String(value);
+        else if ((force || document.activeElement !== el) && el.value !== String(value)) el.value = String(value);
       }
     }
   }
