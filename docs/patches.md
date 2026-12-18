@@ -465,6 +465,26 @@ did not finish inside two minutes in this sandbox and was not used as evidence;
 `tests/page-select.mjs` hangs in its second scenario (a second window) on the
 original code too, so that hang is the sandbox, not this batch.
 
+## Micro-refinement, first batch - v3.4.91 (3.4.90 was withdrawn)
+
+The same five patches as the withdrawn 3.4.90, plus the two fixes its CI found.
+3.4.90 was deleted - release and tag, both verified 404 - and the number is not
+reused. Nothing in the app was wrong: both red runs were checks that could not
+pass, and one of them could not even run.
+
+- **The digit check asked for the old rule.** `tests/smoke.mjs` wanted a bare
+  ASCII `3` in a run-time plural message, which only passes while Arabic gets
+  Western digits inside a sentence. The app now says "٣ صفحات", and the check
+  asks for the language's own digit: `٣` for Arabic, `3` for Hindi and Japanese.
+- **The drag suite could not run on a runner.** It called
+  `mkdirSync('/downloads')` unconditionally; a CI runner has no such path and the
+  step died with EACCES before a single check ran. It now falls back to a
+  temporary folder, so the pictures go to /downloads here and anywhere else
+  works too.
+
+Whole-tree CI on 191cc40 is green: every step, including the two new suites
+(Selection and drag feel, One frame for every dialog).
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -491,7 +511,8 @@ original code too, so that hang is the sandbox, not this batch.
 | 3.4.87 | An update downloads by itself | shipped |
 | 3.4.88 | The Restart that installs | shipped |
 | 3.4.89 | The proof of the silent install | shipped |
-| 3.4.90 | Micro-refinement, first batch (ribbon, drag, dialogs, Arabic) | shipped |
+| 3.4.90 | Micro-refinement, first batch (ribbon, drag, dialogs, Arabic) | **withdrawn** - CI red on a check, not the app |
+| 3.4.91 | Micro-refinement, first batch | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
