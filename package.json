@@ -1,11 +1,7 @@
 {
   "name": "inkleaf",
   "productName": "Inkleaf",
-<<<<<<< HEAD
-  "version": "3.4.84",
-=======
   "version": "3.4.85",
->>>>>>> 3ad388a (fix: a print the form refuses ends in a stated result; 3.4.85)
   "description": "A free, open-source, offline PDF editor: edit text, annotate, sign, fill and build forms, OCR, compress, compare and convert.",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/priyanshdas/inkleaf",
