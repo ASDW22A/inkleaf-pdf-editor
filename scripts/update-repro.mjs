@@ -144,7 +144,26 @@ if (press && ready) {
     button.click();
     return 'pressed';
   })()`);
-  await sleep(30000);
+  // what the press did to the processes: the app has to exit for the installer
+  // to be allowed to replace it, and the installer has to actually run
+  const alive = () => {
+    try {
+      const out = run('tasklist', ['/FI', `PID eq ${app.pid}`, '/NH', '/FO', 'CSV']);
+      return out.includes(String(app.pid));
+    } catch { return false; }
+  };
+  const installer = () => {
+    try {
+      const out = run('tasklist', ['/FI', 'IMAGENAME eq Inkleaf-Setup.exe', '/NH', '/FO', 'CSV']);
+      return /Inkleaf-Setup\.exe/i.test(out);
+    } catch { return false; }
+  };
+  let waited = 0;
+  for (const at of [5, 15, 30]) {
+    await sleep((at - waited) * 1000);
+    waited = at;
+    say(`at ${at}s: app alive=${alive()} installer running=${installer()} version now=${versionOf(installed)}`);
+  }
 } else if (!press) {
   say('not pressing anything; quitting the app instead');
   await evaluate('window.close()');
@@ -153,9 +172,19 @@ if (press && ready) {
 
 try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
 
-// what is on disk now, read from the files rather than from a window
-const after = versionOf(installed);
+// what is on disk now, read from the files rather than from a window. Give the
+// installer the time it needs after the app is gone: a version read the instant
+// the process dies says nothing about whether the install was going to happen.
+const before = versionOf(installed);
+let after = before;
+for (let i = 0; i < 12 && after === before; i += 1) {
+  await sleep(5000);
+  after = versionOf(installed);
+  if (after !== before) say(`installed version changed to ${after} after ${(i + 1) * 5}s of waiting`);
+}
 say(`after: ${installed} reports ${after}`);
+const pending = path.join(process.env.LOCALAPPDATA ?? '', 'inkleaf-updater', 'pending');
+say(`pending folder still holds: ${fs.existsSync(pending) ? fs.readdirSync(pending).join(', ') || '(empty)' : '(no folder)'}`);
 
 for (const [label, file] of [['updater.log', updaterLog], ['gesture.log', logPath]]) {
   say(`--- ${label} (${file}) ---`);
