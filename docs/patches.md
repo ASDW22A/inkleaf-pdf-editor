@@ -60,27 +60,30 @@ rather than a diff to apply; this is the record of what was actually done.
   with an older header gets one from the window, and the saved page carries
   exactly one header - the window's.
 
-## Links - in progress
+## Links - v3.4.67
 
-- **Contract (from the patch's own three suites, 108 checks):**
-  - *Format* (`tests/link-format.mjs`): five link kinds written and read back -
-    a web address as a URI action, a page destination as a GoTo, a named
-    destination using a name the document already has and never writing to the
-    name tree, an email as a mailto: with subject and body, and no border
-    meaning no appearance stream. A link to a page that was left out of the
-    save is dropped, and the file's own name tree is left untouched. Saving
-    twice does not double a link; an untouched link stays byte for byte; a
-    changed link replaces the file's own rather than adding a second. A bare
-    host becomes https, http is allowed, and javascript:, file: and data: are
-    refused, as is an empty box.
-  - *Guard* (`tests/link-guard.mjs`): what a document may open - a web page, a
-    bare host given a scheme, a new email with and without a subject, a path
-    with a space encoded rather than dropped, a very long address refused, and
-    nothing at all refused.
-  - *UI* (`tests/link-ui.mjs`): the Link tool draws a box and the Create Link
-    dialog opens on it; nothing is added until it is answered; the link lands
-    with the address, its border, print set, and our mark on it; the panel
-    says where it goes and can change the border; undo and redo work; and a
-    link the file came with is picked up and can be changed.
-- **Adaptation:** to be written.
-- **Tests prove:** to be written.
+- **Behaviour:** the Link tool draws a box and Create Link opens on it with four
+  destinations - a web address, a page in the document, a named position, an
+  email with subject and body - plus a border and a highlight. Links are real
+  PDF /Link annotations, so every reader follows them; a link the file came with
+  is picked up, can be changed or deleted, and is never doubled on save.
+  Dangerous schemes (javascript:, vbscript:, file:, data:) are refused.
+- **Adaptation:** the series arrived as seven patches and did not apply cleanly
+  in fourteen files; the union and menu entries, the types, the inspector's
+  name for the tool and the app wiring were placed by hand. Two things were
+  added beyond the patch: the refusal is enforced where the link is written,
+  not only where it is typed, so a file that arrives carrying a javascript:
+  link does not keep it; and vbscript: joined the refusal list. The stylesheet
+  block is applied whole - appending only the lines that were not already
+  present split rules in half and left the choices unable to stack.
+- **Tests prove:** `tests/link-format.mjs` (44 checks: five link kinds written
+  and read back, the name tree untouched, a link to a left-out page dropped,
+  saving twice not doubling, the refusal list), `tests/link-guard.mjs` (8: what
+  a document may open), and `tests/link-ui.mjs` (58: the tool, the dialog, the
+  link on the page and in the saved file, the panel, undo and redo, the file's
+  own link picked up, and the dialog opaque over a dimmed page from the first
+  frame).
+
+A release is tested as shipped, not as a set of changes each tested alone: the
+gate runs last, on the exact tree that gets pushed, after every change that will
+ride with it is on the branch.

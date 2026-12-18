@@ -68,12 +68,12 @@ const footerCentre = slots.nth(1).locator('input').nth(1);
 const footerRight = slots.nth(1).locator('input').nth(2);
 const overlayLines = () => win.evaluate(() => [...document.querySelectorAll('.hf-line')].map((el) => `${el.dataset.slot}:${el.textContent}`));
 
-// the preview opens at a size the slot text can be read at
+// the preview opens at fit, so the whole page - and both header slots - are in
+// view before anything is touched. The route moved from 150%; the subject, a
+// preview a person can read and trust at first sight, did not.
 const defaultZoom = await win.locator('.hf-zoom').inputValue();
 const defaultWidth = await win.evaluate(() => Math.round(document.querySelector('.hf-page').getBoundingClientRect().width));
-check('the preview starts at 150%', defaultZoom === '1.5' && defaultWidth > 700, `${defaultZoom} ${defaultWidth}`);
-await win.locator('.hf-zoom').selectOption('fit');
-await win.waitForTimeout(700);
+check('the preview opens at fit, with the page whole', defaultZoom === 'fit' && defaultWidth > 300, `${defaultZoom} ${defaultWidth}`);
 
 // the six boxes keep the page's own order: left on the left, in Arabic too
 const order = await win.evaluate(() => {
