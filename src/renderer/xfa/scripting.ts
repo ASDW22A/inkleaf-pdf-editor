@@ -697,27 +697,17 @@ export class FormScripts {
     }
     for (const [uid, value] of wanted) await this.send('commit', uid, value);
     // the fields show the answers now, including one being typed in, which
-    // the engine leaves alone: those it changed itself it has just shown.
-    // A field shows what the form says it shows, its display picture's
-    // version of the value ($1,234.50, not 1234.5): the answer itself goes
-    // into the form's data, and putting it on the page here left the field
-    // raw until the page was laid out again. The one box the value itself
-    // belongs in is the one being typed in.
+    // the engine leaves alone: those it changed itself it has just shown
     for (const key of touched) {
       const uid = fieldOf.get(key);
       if (uid === undefined || wanted.has(uid)) continue;
       const value = valueOf(key) ?? '';
-      const state = this.states.get(uid);
-      const shown = state ? shownText(state) : value;
       for (const el of this.elements(uid)) {
         for (const box of el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')) {
           if (box instanceof HTMLInputElement && (box.type === 'checkbox' || box.type === 'radio')) {
             box.checked = (box.getAttribute('xfaOn') ?? '1') === value;
-          } else if (box instanceof HTMLSelectElement) {
-            if (box.value !== value) box.value = value;
-          } else {
-            const text = box === document.activeElement && !box.readOnly ? value : shown;
-            if (box.value !== text) box.value = text;
+          } else if (box.value !== value) {
+            box.value = value;
           }
         }
       }
