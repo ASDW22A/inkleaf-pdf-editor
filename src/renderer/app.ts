@@ -207,7 +207,7 @@ onWholePageText(async (pageId) => {
 });
 let userName = '';
 const comments = new CommentsPanel($('#comments'), editor, viewer, getDoc, () => userName);
-const bookmarks = new OutlinePanel($('#bookmarks'), viewer, getDoc);
+const bookmarks = new OutlinePanel($('#bookmarks'), viewer, getDoc, { busy: withBusy, progress });
 new NotePopup(editor, viewer, getDoc);
 
 // a font finishing loading changes how text measures and looks

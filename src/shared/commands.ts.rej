@@ -1,9 +1,0 @@
-diff a/src/shared/commands.ts b/src/shared/commands.ts	(rejected hunks)
-@@ -123,6 +123,7 @@ export const MENU: MenuSection[] = [
-       { label: msg('Delete Selected Pages'), command: 'delete-pages' },
-       { label: msg('Select All Pages'), command: 'select-all-pages' },
-       'separator',
-+      { label: msg('Header & Footer…'), command: 'header-footer' },
-       { label: msg('Crop Pages'), command: 'crop' },
-       { label: msg('Remove Crop From All Pages'), command: 'uncrop-all' },
-     ],

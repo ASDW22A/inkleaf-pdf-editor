@@ -60,6 +60,26 @@ rather than a diff to apply; this is the record of what was actually done.
   with an older header gets one from the window, and the saved page carries
   exactly one header - the window's.
 
+## Bookmarks from a document's own headings - v3.4.68
+
+- **Behaviour:** a document is read for its headings - by size, weight and
+  numbering - and the sheet lists what was found with how sure it is: a
+  numbered heading is read whole, a heading in the body face is found by its
+  weight, the document's title counts once, subheadings nest a level in, the
+  last page number is not offered as a heading, and a scan or a page with no
+  text says so instead of guessing. Chosen rows become real bookmarks in the
+  document and a tree in the panel; one undo removes them; a document with no
+  headings says so and writes nothing.
+- **Adaptation:** the patch applied cleanly except its two catalogue files and
+  one stylesheet hunk. The stylesheet block went in whole (105 lines, braces
+  1445/1445), and the catalogue took 29 Arabic strings - reusing علامة مرجعية
+  for bookmark - with the plural forms written out for the two counts that need
+  them. No behaviour was changed.
+- **Tests prove:** `tests/bookmark-headings.mjs`, 13 checks: the sheet lists
+  what was found, the four reading rules above, the bookmarks written to the
+  file and shown as a tree, one undo taking them away, no page errors, and a
+  document with no headings opening no sheet and writing nothing.
+
 ## Links - v3.4.67
 
 - **Behaviour:** the Link tool draws a box and Create Link opens on it with four
