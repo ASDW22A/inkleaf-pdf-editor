@@ -603,7 +603,14 @@ function gapIsSpace(prev: TextRun, run: TextRun, rtl: boolean): boolean {
  */
 export async function pageText(page: PDFPageProxy): Promise<PageText> {
   const runs = await pageRuns(page);
-  const lines = linesOf(runs);
+  // a page set in columns - vertical Chinese is one character per run, down a
+  // column - is left in the order the file drew it: grouping by baseline would
+  // put the tops of neighbouring columns on one line, and 上古 would read as
+  // 上昔古在. Grouping is for text that runs along the line.
+  const perRun = runs.filter((r) => [...r.str.trim()].length <= 1).length;
+  const columned = runs.length > 1 && perRun > runs.length / 2
+    && runs.some((r) => CJK.test([...r.str][0] ?? ''));
+  const lines = columned ? [{ y: 0, size: 0, runs: [...runs] }] : linesOf(runs);
   let text = '';
   const starts: number[] = [];
   const ordered: TextRun[] = [];
