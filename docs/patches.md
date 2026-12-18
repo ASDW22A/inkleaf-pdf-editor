@@ -107,6 +107,14 @@ rather than a diff to apply; this is the record of what was actually done.
   `tests/arabic-replace.mjs`, `tests/arabic-paragraphs.mjs` (including the
   append case: breaks kept and block width reported), `tests/arabic-sentences.mjs`,
   `tests/arabic-window-shots.mjs`, and `tests/mark-box.mjs` (6, the box guard).
+- **Not in this build:** the copy order of a shaped Arabic line. The patch's
+  stream wrapper put a line's runs in reading order for the clipboard, but it
+  hands pdf.js a stream shape it does not expect and crashes its annotation
+  editor manager (TypeError reading 'vertical'), so it is out. Copy behaves
+  exactly as it did before this batch. The reordering belongs in the clipboard
+  handler, and that is the next change, with its own acceptance: copy a line
+  that spans a chunk boundary and find a word, on one Chrome-made Arabic file,
+  in one build.
 - **Size:** the same page with twenty lam-alef variants saves at 11,045 bytes
   here against 9,341 in 3.4.68 - the code table is one code per
   glyph-and-letters pair, so it grows with distinct pairs rather than with
