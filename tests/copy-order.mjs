@@ -36,6 +36,19 @@ check('two lines come out top to bottom', inReadingOrder(two).split('\n').length
 const touching = [box('إيجار', 60, 100), box('عقد', 96, 100)];
 check('runs that touch are joined without a space', inReadingOrder(touching) === 'عقدإيجار', JSON.stringify(inReadingOrder(touching)));
 
+// two columns: a selection across the break reads the left column, then the right
+const twoColumns = [
+  box('Left one', 20, 100), box('Left two', 20, 120),
+  box('Right one', 320, 100), box('Right two', 320, 120),
+];
+check('a selection across a column break reads column by column',
+  inReadingOrder(twoColumns) === 'Left one\nLeft two\nRight one\nRight two', JSON.stringify(inReadingOrder(twoColumns)));
+
+// and a right-to-left page reads its columns from the right
+const rtlColumns = [box('عقد', 320, 100), box('إيجار', 320, 120), box('شقة', 20, 100)];
+check('a right-to-left page reads its columns from the right',
+  inReadingOrder(rtlColumns) === 'عقد\nإيجار\nشقة', JSON.stringify(inReadingOrder(rtlColumns)));
+
 // nothing selected, nothing written
 check('an empty selection is empty', inReadingOrder([]) === '');
 

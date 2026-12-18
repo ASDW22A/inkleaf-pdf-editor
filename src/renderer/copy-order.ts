@@ -57,9 +57,36 @@ function readsRtl(text: string): boolean {
   return rtl > ltr;
 }
 
+/** The pieces split into columns: boxes that do not overlap left to right. */
+function columnsOf(pieces: readonly Piece[]): Piece[][] {
+  const columns: Piece[][] = [];
+  for (const piece of [...pieces].sort((a, b) => a.left - b.left)) {
+    const column = columns.find((c) => {
+      const right = Math.max(...c.map((p) => p.right));
+      const left = Math.min(...c.map((p) => p.left));
+      // a word space is a fraction of a line; a column gutter is several
+      const height = Math.max(...c.map((p) => p.bottom - p.top), 1);
+      return piece.left <= right + height * 3 && piece.right >= left - height * 3;
+    });
+    if (column) column.push(piece);
+    else columns.push([piece]);
+  }
+  return columns;
+}
+
 /** A selection put back into the order a person reads it. */
 export function inReadingOrder(pieces: readonly Piece[]): string {
   if (!pieces.length) return '';
+  // a page set in columns is read one column at a time: ordering by boxes alone
+  // would put the left column's first line beside the right column's first line
+  const columns = columnsOf(pieces);
+  if (columns.length > 1) {
+    const rtlPage = readsRtl(pieces.map((p) => p.text).join(''));
+    const ordered = rtlPage
+      ? [...columns].sort((a, b) => Math.max(...b.map((p) => p.right)) - Math.max(...a.map((p) => p.right)))
+      : [...columns].sort((a, b) => Math.min(...a.map((p) => p.left)) - Math.min(...b.map((p) => p.left)));
+    return ordered.map((column) => inReadingOrder(column)).join('\n');
+  }
   // lines first: pieces whose boxes overlap vertically
   const lines: Piece[][] = [];
   for (const piece of [...pieces].sort((a, b) => a.top - b.top)) {
