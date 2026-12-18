@@ -48,7 +48,9 @@
     "test:differential": "node --experimental-strip-types tests/differential-size.mjs",
     "test:font-weight": "node scripts/build.mjs && node tests/font-weight.mjs",
     "test:arabic-fold": "node --experimental-strip-types tests/arabic-fold.mjs",
-    "test:prepare-app": "node scripts/build.mjs && xvfb-run -a node tests/prepare-to-send-app.mjs"
+    "test:prepare-app": "node scripts/build.mjs && xvfb-run -a node tests/prepare-to-send-app.mjs",
+    "test:macros": "node --experimental-strip-types tests/macros.mjs",
+    "test:macros-run": "esbuild tests/macros-run.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/macros-run.mjs && node .test-build/macros-run.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
