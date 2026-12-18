@@ -3717,19 +3717,30 @@ html.mobile .wm-preview { position: static; }
 
 .hf-choice input { accent-color: var(--accent); }
 
-/* --- links (link-dialog.ts) -------------------------------------------------- */
+
+
 /* Links (fork) ------------------------------------------------------------------------------- */
+
 .link-rect {
+  position: absolute;
   border: 1.5px dashed var(--accent);
   background: rgba(43, 115, 86, 0.12);
+  pointer-events: none !important;
+}
 .viewport[data-tool="link"] .page { cursor: crosshair; }
 .viewport[data-tool="hand"][data-hover="link"] .page,
 .viewport[data-tool="hand"][data-hover="link"] { cursor: pointer; }
+
 .link-dialog { display: flex; flex-direction: column; gap: 10px; min-width: min(460px, 78vw); }
 .link-tabs { align-self: flex-start; }
 .link-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 8px;
   border-radius: 8px;
+  cursor: pointer;
+}
 .link-choice.picked { background: var(--panel-2); }
 .link-fields { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 10px 26px; }
 .link-row { display: flex; gap: 8px; align-items: center; }
@@ -3737,10 +3748,3 @@ html.mobile .wm-preview { position: static; }
 .link-problem { margin: 0; color: var(--danger); }
 .link-thickness { width: 96px; }
 .link-dialog .field-label { display: block; margin: 2px 0 4px; }
-  /* only the dim fades in. A dialog that fades in with the dim is see-through
-     for those 140 ms, so the page shows through it while it opens */
-  background: rgba(10, 22, 17, 0);
-  transition: background-color 140ms;
-.modal-backdrop.show { background: rgba(10, 22, 17, 0.45); }
-/* on the way out the whole thing may fade: nothing is behind it to see */
-.modal-backdrop.closing { opacity: 0; transition: opacity 140ms; }

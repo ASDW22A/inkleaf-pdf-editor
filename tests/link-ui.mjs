@@ -432,9 +432,19 @@ print(len(pages) - len(d['pages']))
     const backdrop = document.querySelector('.modal-backdrop');
     const dialog = document.querySelector('.link-dialog');
     const style = getComputedStyle(backdrop);
-    return { backdrop: style.opacity, dialog: getComputedStyle(dialog).opacity, fades: style.transitionProperty.includes('opacity') };
+    const colour = style.backgroundColor;
+    const clear = colour === 'rgba(0, 0, 0, 0)' || colour === 'transparent';
+    return {
+      backdrop: style.opacity, dialog: getComputedStyle(dialog).opacity,
+      fades: style.transitionProperty.includes('opacity'), colour, clear,
+    };
   });
-  check('the dialog is opaque the moment it opens', firstFrame.backdrop === '1' && firstFrame.dialog === '1' && !firstFrame.fades, JSON.stringify(firstFrame));
+  // both halves in one check, so a fix for one cannot be bought by breaking the
+  // other: the dialog is opaque from the first frame AND the page behind it is
+  // dimmed, which is what the first version of this fix got wrong
+  check('the dialog is opaque the moment it opens, over a dimmed page',
+    firstFrame.backdrop === '1' && firstFrame.dialog === '1' && !firstFrame.fades && !firstFrame.clear,
+    JSON.stringify(firstFrame));
   if (shots) await win.screenshot({ path: path.join(shots, 'link-dialog-arabic-firstframe.png') });
   // and the picture that ships is taken once the dim has finished coming in
   await win.waitForFunction(() => {
