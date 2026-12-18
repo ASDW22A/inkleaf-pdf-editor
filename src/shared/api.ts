@@ -214,8 +214,12 @@ export interface InkleafApi {
   /** Picks PDFs to merge in. Their paths stay private to the main process. */
   pickPdfs(title?: string): Promise<PickedFile[]>;
 
-  /** Overwrites a file this window opened or saved earlier. */
-  save(path: string, data: Uint8Array): Promise<void>;
+  /**
+   * Overwrites a file this window opened or saved earlier. Refuses, and says
+   * so, when another program has changed the file since this app last read or
+   * wrote it, unless `overwrite` says the person chose to replace it.
+   */
+  save(path: string, data: Uint8Array, overwrite?: boolean): Promise<void>;
   /** Shows Save As; resolves to the chosen path, or null if cancelled. */
   saveAs(data: Uint8Array, suggestedName: string): Promise<string | null>;
   /** Asks for a folder and writes several files into it. Resolves to the folder or null. */

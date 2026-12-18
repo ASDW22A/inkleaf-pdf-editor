@@ -504,6 +504,7 @@ async function readPdf(filePath: string): Promise<OpenedFile> {
     // and then into pdf.js as well
     readableFiles.add(resolved);
     rememberRecent(resolved);
+    onDisk.set(resolved, await stampOf(resolved));
     return { path: resolved, name: path.basename(resolved), stream: true };
   }
   // converted files open as new, unsaved PDFs: the original is never written
@@ -619,6 +620,27 @@ async function handleLaunch(launch: Launch, firstStart: boolean) {
 
 /** Inkleaf's own arguments start after the program (and, from source, after the app's folder). */
 const argStart = () => (app.isPackaged ? 1 : 2);
+
+/** What a save into a file another program has changed since fails with. */
+const CHANGED_ON_DISK = 'inkleaf:changed-on-disk';
+
+/**
+ * What each document looked like on disk when this app last read or wrote it.
+ * A save compares it with what is there now: if another program has written
+ * the file in between, the save stops and asks instead of replacing work that
+ * isn't ours. One stat, once per save, is the whole cost.
+ */
+const onDisk = new Map<string, string>();
+
+async function stampOf(file: string): Promise<string> {
+  try {
+    const s = await fs.stat(file);
+    return `${s.size}:${s.mtimeMs}:${s.ino}`;
+  } catch (err) {
+    // gone is a change too: something removed the file under us
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' : '';
+  }
+}
 
 /**
  * Writes a document to `target` without ever leaving half of one there. The
@@ -870,13 +892,20 @@ function registerIpc() {
     );
   });
 
-  ipcMain.handle('file:save', async (event, target: string, data: Uint8Array) => {
+  ipcMain.handle('file:save', async (event, target: string, data: Uint8Array, overwrite?: boolean) => {
     const ctx = contextFor(event.sender);
     const resolved = path.resolve(String(target));
     if (!ctx.allowedPaths.has(resolved)) {
       throw new Error(t('This window isn’t allowed to write to that location. Use Save As instead.'));
     }
+    // the file as this app last left it, against the file as it is now
+    const seen = onDisk.get(resolved);
+    if (!overwrite && seen !== undefined && seen !== '') {
+      const now = await stampOf(resolved);
+      if (now !== '' && now !== seen) throw new Error(CHANGED_ON_DISK);
+    }
     await writeFileSafely(resolved, data);
+    onDisk.set(resolved, await stampOf(resolved));
     rememberRecent(resolved);
   });
 
@@ -892,6 +921,7 @@ function registerIpc() {
     if (!target.toLowerCase().endsWith('.pdf')) target += '.pdf';
     await writeFileSafely(target, data);
     ctx.allowedPaths.add(target);
+    onDisk.set(path.resolve(target), await stampOf(target));
     rememberRecent(target);
     return target;
   });

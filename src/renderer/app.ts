@@ -223,7 +223,14 @@ const autosave = new AutoSave({
     const at = target.version();
     const { exportPdf } = await import('./exporter');
     const { bytes } = await exportPdf(target, undefined, { requireCleanUp: true });
-    await api.save(target.path!, bytes);
+    try {
+      await api.save(target.path!, bytes);
+    } catch (err) {
+      // auto-save has no one to ask: leave the file alone and let the window
+      // say the save did not go through
+      if (isChangedOnDisk(err)) throw new Error(t('Another program changed this file. Save it to choose what happens.'));
+      throw err;
+    }
     target.markSaved(target.name, target.path, at);
   },
   changed: () => updateSaveState(),
@@ -997,6 +1004,8 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 const READ_ONLY_MESSAGE = () => t('InkLeaf PDF isn’t allowed to save in that folder, so nothing was saved. Use Save As and pick another folder, such as Documents.');
 const isReadOnlyFolder = (err: unknown) => String((err as Error)?.message ?? err).includes('inkleaf:read-only-folder');
+/** Another program wrote the file since this app last had it. */
+const isChangedOnDisk = (err: unknown) => String((err as Error)?.message ?? err).includes('inkleaf:changed-on-disk');
 
 /** Saves the active document. Resolves true if it ended up on disk. */
 /**
@@ -1052,12 +1061,34 @@ async function save(saveAs = false): Promise<boolean> {
       try {
         await withBusy(t('Saving…'), () => api.save(path!, bytes));
       } catch (err) {
-        // a folder InkLeaf may only read, such as Downloads in the Flatpak:
-        // say so and offer Save As straight away instead of just failing
-        if (!isReadOnlyFolder(err)) throw err;
-        toast(READ_ONLY_MESSAGE(), 'info', 9000);
-        path = await api.saveAs(bytes, current.name);
-        if (!path) return false;
+        if (isChangedOnDisk(err)) {
+          // another program's work is on the other side of this save: it is
+          // not ours to throw away without being asked
+          const choice = await modal({
+            title: t('Another program changed this file'),
+            body: t('“{name}” was changed by another program while you had it open. Saving now would replace those changes with yours.', { name: current.name }),
+            buttons: [
+              { label: t('Save a Copy…'), value: 'copy', primary: true },
+              { label: t('Save Over It'), value: 'over' },
+              { label: t('Cancel'), value: 'cancel' },
+            ],
+          });
+          if (choice === 'cancel') return false;
+          if (choice === 'copy') {
+            path = await api.saveAs(bytes, current.name);
+            if (!path) return false;
+          } else {
+            await withBusy(t('Saving…'), () => api.save(path!, bytes, true));
+          }
+        } else if (isReadOnlyFolder(err)) {
+          // a folder InkLeaf may only read, such as Downloads in the Flatpak:
+          // say so and offer Save As straight away instead of just failing
+          toast(READ_ONLY_MESSAGE(), 'info', 9000);
+          path = await api.saveAs(bytes, current.name);
+          if (!path) return false;
+        } else {
+          throw err;
+        }
       }
     } else {
       path = await api.saveAs(bytes, current.name);

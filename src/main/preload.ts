@@ -23,7 +23,7 @@ const api: InkleafApi = {
     }
   },
   pickPdfs: (title?: string) => ipcRenderer.invoke('file:pick-pdfs', title),
-  save: (path, data) => ipcRenderer.invoke('file:save', path, data),
+  save: (path, data, overwrite) => ipcRenderer.invoke('file:save', path, data, !!overwrite),
   saveAs: (data, suggestedName) => ipcRenderer.invoke('file:save-as', data, suggestedName),
   saveMany: (files) => ipcRenderer.invoke('file:save-many', files),
   saveCopy: (data, suggestedName, kind) => ipcRenderer.invoke('file:save-copy', data, suggestedName, kind),
