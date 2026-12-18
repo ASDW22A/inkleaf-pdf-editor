@@ -863,7 +863,8 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
   ready = true;
   const choice = await modal({
     title: layer === 'background' ? t('Add Background') : t('Add Watermark'),
-    wide: true,
+    size: 'lg',
+    remember: 'watermark',
     body,
     buttons: [
       ...(existing ? [{ label: t('Remove'), value: 'remove', danger: true }] : []),

@@ -1401,10 +1401,14 @@ button.form-field {
 .modal-backdrop.closing { opacity: 0; transition: opacity 140ms; }
 
 .modal {
+  display: flex;
+  flex-direction: column;
   width: min(440px, 100%);
   max-height: calc(100vh - 48px);
-  overflow: auto;
-  padding: 22px 22px 18px;
+  /* one scroller per dialog, and it is the body: the title and the buttons
+     stay put however long the content is, so a dialog never has two bars */
+  overflow: hidden;
+  padding: 0;
   border-radius: var(--radius-lg);
   background: var(--panel);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(0, 0, 0, 0.05);
@@ -1413,10 +1417,29 @@ button.form-field {
   user-select: text;
 }
 .modal-backdrop.show .modal { transform: none; }
-.modal-wide { width: min(640px, 100%); }
-.modal-title { margin: 0 0 8px; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
+/* the frame's four widths; every dialog picks one with `size` */
+.modal-sm { width: min(440px, 100%); }
+.modal-md { width: min(640px, 100%); }
+.modal-lg { width: min(940px, 100%); }
+.modal-xl { width: min(1180px, 100%); }
+/* the same head, title and button row in every dialog */
+.modal-head { flex: none; padding: 20px 22px 6px; }
+.modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 22px 0; }
+.modal-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
 .modal-text { margin: 0; color: var(--ink-2); line-height: 1.55; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.modal-actions { flex: none; display: flex; justify-content: flex-end; gap: 8px; margin: 0; padding: 18px 22px; }
+/* the primary action is the right-hand one in Arabic too */
+[dir="rtl"] .modal-actions { flex-direction: row-reverse; }
+/* a large dialog that keeps its shape: moved by its title, sized by its corner */
+.modal-floating { position: relative; resize: both; min-width: 420px; min-height: 260px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); }
+.modal-grip { cursor: grab; touch-action: none; user-select: none; }
+.modal-grip.dragging { cursor: grabbing; }
+/* a panel that scrolls on its own inside a dialog would be a second bar
+   beside the body's, so inside one it grows and the body scrolls instead */
+.modal-body :is(.decor-dialog, .hub, .legal-doc, .lang-grid, .keys-list, .print-options, .print-preview, .crop-controls, .wm-controls, .hf-controls, .qat-customize-list, .repeated-list, .backup-list, .ai-summary, .tt-font-list, .cmp-col, .cmp-list, .bm-build-list, .macro-steps, .macro-rows) {
+  max-height: none;
+  overflow: visible;
+}
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .field-label { font-weight: 600; color: var(--ink); }
@@ -1841,7 +1864,6 @@ kbd {
 .sig-lines { margin: 0 0 6px; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 .sig-card .btn { margin-top: 4px; }
 .sig-sign { display: grid; gap: 12px; min-width: 0; }
-.modal:has(.sig-sign) { width: min(560px, 100%); }
 /* minmax(0, 1fr): the boxes shrink to the dialog, rather than pushing past
    its edge and making it scroll sideways */
 .sig-row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); align-items: center; gap: 6px 10px; }
@@ -2312,7 +2334,6 @@ kbd {
 .format-card span span { color: var(--ink-2); font-size: 12.5px; line-height: 1.4; }
 
 /* --- scan to PDF --------------------------------------------------------------------- */
-.modal:has(.scan), .modal:has(.hub) { width: min(920px, 100%); }
 .scan { display: flex; flex-direction: column; gap: 10px; }
 .scan-bar { display: flex; align-items: center; gap: 8px; }
 .scan-count { color: var(--ink-3); font-size: 12.5px; }
@@ -2418,7 +2439,6 @@ kbd {
 .lang-option > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .lang-option strong { font-size: 13.5px; }
 .lang-option span span { color: var(--ink-3); font-size: 12px; }
-.modal:has(.lang-grid) { width: min(760px, 100%); }
 
 /* --- right-to-left languages ------------------------------------------------------------------ */
 /* The pages themselves are positioned in PDF coordinates, so the page view
@@ -2900,7 +2920,6 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   .print-dialog { grid-template-columns: 1fr; }
   .print-preview { max-height: 46vh; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 }
-.modal:has(.print-dialog) { width: min(980px, 100%); }
 /* Print layout (print-layout.ts): pages per sheet, booklets, scale, margins, paper */
 .print-dialog { grid-template-columns: minmax(0, 1fr) 270px; }
 .print-previews { min-width: 0; }
@@ -3502,7 +3521,8 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 /* Foxit's crop window: the page with the box on it on one side, the numbers on
    the other. In Arabic the grid turns itself round, so the numbers sit on the
    right and the page on the left; the page picture never mirrors. */
-.modal:has(.crop-window) { width: min(940px, 100%); max-height: calc(100vh - 16px); }
+/* the crop window keeps the whole height: its preview is the page itself */
+.modal:has(.crop-window) { max-height: calc(100vh - 16px); }
 /* the columns scroll, the note below them never shrinks: the window must not
    cut off the sentence that says what a crop does */
 .crop-window { grid-template-rows: auto auto; }
@@ -3574,7 +3594,6 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    slider under it. The two columns are written controls-first, so an Arabic window puts the
    controls on the right and the preview on the left without a second layout. */
 
-.modal:has(.wm-dialog) { width: min(1040px, 100%); }
 .wm-dialog { display: flex; flex-direction: column; gap: 10px; }
 .wm-templates { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .wm-template-field { margin-top: 0; }
@@ -3656,7 +3675,6 @@ html.mobile .wm-preview { position: static; }
 
 
 
-.modal:has(.hf-window) { width: min(1180px, 100%); }
 
 .hf-window { display: flex; flex-direction: column; gap: 12px; }
 
@@ -3710,7 +3728,9 @@ html.mobile .wm-preview { position: static; }
 
 .hf-preview-head .field-hint { font-weight: 400; }
 
-.hf-stage { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px; max-height: 60vh; overflow: auto; }
+/* the preview grows with the page it shows, so it is not a second scroller
+   beside the dialog's body */
+.hf-stage { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px; max-height: none; overflow: auto; }
 
 /* the sheet is exactly the page's size, so the overlay's points land on the page */
 
@@ -3916,7 +3936,6 @@ html.mobile .wm-preview { position: static; }
   background: var(--ink-3, var(--ink-2));
 }
 /* the sheet needs the width: a row is a title, a page and two arrows */
-.modal:has(.bm-build) { width: min(760px, 100%); }
 .bm-build-title { min-width: 140px; }
 
 /* Prepare to send (fork): a row of label and count in the dialog */

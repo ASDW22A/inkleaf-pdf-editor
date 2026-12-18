@@ -281,7 +281,7 @@ export async function chooseSignature(kind: SignKind = 'signature'): Promise<str
   let result: string | null = null;
   const choice = await modal({
     title: kind === 'initials' ? t('Add your initials') : t('Add your signature'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'sig-dialog' },
       savedRow,
       tabs,

@@ -273,7 +273,7 @@ export function linkDialog(options: LinkDialogOptions): Promise<LinkChoice | nul
   return modal({
     title: options.title,
     body: panel,
-    wide: true,
+    size: 'md',
     buttons: [
       { label: t('Cancel'), value: 'cancel' },
       { label: t('OK'), value: 'ok', primary: true },

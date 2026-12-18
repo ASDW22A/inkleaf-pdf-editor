@@ -2235,7 +2235,7 @@ async function convertFromPdf(target: EditorDoc, initial: ExportFormat = 'docx')
   }));
   const go = await modal({
     title: t('Convert PDF to…'),
-    wide: true,
+    size: 'md',
     body: h('div', {}, h('p', { class: 'modal-text' }, t('Makes a new file from this document, including your edits. The PDF itself isn’t changed.')), list),
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Convert…'), value: 'ok', primary: true }],
   });
@@ -2423,7 +2423,7 @@ async function chooseLanguage() {
     }));
   const go = await modal({
     title: t('Language'),
-    wide: true,
+    size: 'md',
     body: h('div', {}, h('p', { class: 'modal-text' }, t('The language for InkLeaf PDF’s menus and messages. InkLeaf PDF restarts to switch; you’ll be asked to save any changes first.')), list),
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Restart in this language'), value: 'ok', primary: true }],
   });
@@ -2450,7 +2450,7 @@ async function legalHtml(kind: 'terms' | 'privacy') {
 
 async function showLegal(kind: 'terms' | 'privacy') {
   const { body, title } = await legalHtml(kind);
-  await modal({ title, wide: true, body, buttons: [{ label: t('Close'), value: 'ok', primary: true }] });
+  await modal({ title, size: 'md', body, buttons: [{ label: t('Close'), value: 'ok', primary: true }] });
 }
 
 /** First start of a build without an installer page: agree to the terms or quit. */

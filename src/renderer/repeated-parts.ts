@@ -308,7 +308,7 @@ export async function repeatedPartsDialog(doc: EditorDoc, busy: <T>(message: str
 
   const answer = await modal({
     title: t('Repeated parts'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'repeated-dialog' },
       preview,
       h('div', {},

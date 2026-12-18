@@ -159,7 +159,7 @@ export async function allTools(hasDoc: boolean): Promise<HubTool | null> {
   });
 
   const body = h('div', { class: 'hub' }, search, ...groups.map((g) => g.section), empty);
-  const shown = modal({ title: t('All tools'), wide: true, body, buttons: [{ label: t('Close'), value: 'cancel' }] });
+  const shown = modal({ title: t('All tools'), size: 'lg', remember: 'all-tools', body, buttons: [{ label: t('Close'), value: 'cancel' }] });
   // a card click closes the dialog the same way Escape would
   close = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   requestAnimationFrame(() => search.focus());

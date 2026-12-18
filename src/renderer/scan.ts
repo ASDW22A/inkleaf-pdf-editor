@@ -745,7 +745,8 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   if (options.insert && hasScanner) openScanner();
   const choice = await modal({
     title: options.insert ? t('Insert scanned pages') : t('Scan to PDF'),
-    wide: true,
+    size: 'lg',
+    remember: 'scan',
     body,
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: options.insert ? t('Insert pages') : t('Make PDF'), value: 'ok', primary: true }],
     validate: async (value) => {

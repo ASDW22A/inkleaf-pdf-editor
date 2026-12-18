@@ -182,7 +182,7 @@ export function shortcutsDialog(): Promise<string> {
 
   return modal({
     title: t('Keyboard shortcuts'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'keys' }, h('div', { class: 'keys-top' }, search, resetButton), list),
     buttons: [{ label: t('Done'), value: 'ok', primary: true }],
   }).finally(() => stopListening?.());

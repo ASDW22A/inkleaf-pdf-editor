@@ -77,7 +77,7 @@ export async function secureShareDialog(doc: EditorDoc, host: ToolHost) {
   ], 'pickup');
   const go = await modal({
     title: t('Share securely'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'share' },
       h('h3', { class: 'share-heading' }, t('Who can open it')), who.el,
       h('h3', { class: 'share-heading' }, t('How they’ll get it')), how.el,
@@ -97,7 +97,7 @@ async function shareWithCode(doc: EditorDoc, host: ToolHost) {
   const code = newShareCode();
   const go = await modal({
     title: t('Lock with a code'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'share' },
       codePanel(code, doc.name),
       h('p', { class: 'field-hint' }, icon('shield-check'),
@@ -113,7 +113,7 @@ async function shareWithCode(doc: EditorDoc, host: ToolHost) {
   if (!path) return;
   await modal({
     title: t('Locked PDF saved'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'share' },
       h('p', { class: 'modal-text' }, t('Now send the PDF, and send this code separately.')),
       codePanel(code, doc.name)),
@@ -159,7 +159,7 @@ async function shareWithDevice(doc: EditorDoc, host: ToolHost, pickup: boolean) 
 
   const go = await modal({
     title: t('Lock to one person’s device'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'share' },
       h('ol', { class: 'share-steps' },
         h('li', {}, t('Ask them to open InkLeaf PDF and choose Tools › My Receive Code.')),
@@ -230,7 +230,7 @@ async function sendWithPickup(name: string, file: Uint8Array) {
   });
   const choice = await modal({
     title: t('Pickup code'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'share' },
       h('div', { class: 'share-code' },
         qrPicture(link, t('QR code for {code}', { code: pickup.code })),
@@ -399,7 +399,7 @@ export async function receiveCodeDialog() {
   });
   await modal({
     title: t('My receive code'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'share' },
       h('p', { class: 'modal-text' }, t('Give this to someone who wants to send you a PDF only you can open. They scan the QR code or paste the code in Share Securely.')),
       h('div', { class: 'share-code' },

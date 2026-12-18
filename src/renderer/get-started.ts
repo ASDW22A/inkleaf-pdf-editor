@@ -123,7 +123,7 @@ export async function getStarted(api: InkleafApi, store: boolean) {
   const choice = await modal({
     title: t('Get started with InkLeaf PDF'),
     body,
-    wide: true,
+    size: 'md',
     dismissValue: 'skip',
     buttons: [
       { label: t('Skip'), value: 'skip' },

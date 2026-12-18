@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { currentLocale, isRtl, t } from '../shared/i18n';
+import { isMobile } from '../shared/platform';
 import { icons } from './generated/icons';
 
 type Child = Node | string | null | undefined | false;
@@ -137,13 +138,23 @@ export interface ModalButton {
   danger?: boolean;
 }
 
+/** Frame widths, in the order a dialog grows: 440, 640, 940, 1180 pixels. */
+export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
+
 export interface ModalOptions {
   title: string;
   body?: Node | string;
   buttons?: ModalButton[];
   /** Value returned when the user presses Escape or clicks outside. */
   dismissValue?: string;
-  wide?: boolean;
+  /** How wide the frame is. Default 'sm'. */
+  size?: ModalSize;
+  /**
+   * A stable name for a large dialog. With one, the dialog can be moved by its
+   * title bar and resized from its corner, and it opens again the size and
+   * place it was left in.
+   */
+  remember?: string;
   /** Runs before closing with a non-dismiss value; return false to stay open. */
   validate?: (value: string) => boolean | Promise<boolean>;
   /** Called once the dialog is showing, with a way to close it from code. */
@@ -158,16 +169,84 @@ export function isModalOpen() {
   return openModals > 0;
 }
 
+/** A dialog's remembered shape: its size, and how far it sits from the middle. */
+interface Geometry {
+  w: number;
+  h: number;
+  dx: number;
+  dy: number;
+}
+
+const GEOMETRY_PREFIX = 'inkleaf.dialog.';
+const MIN_W = 420;
+const MIN_H = 260;
+
+function readGeometry(key: string): Geometry | null {
+  try {
+    const raw = localStorage.getItem(GEOMETRY_PREFIX + key);
+    if (!raw) return null;
+    const g = JSON.parse(raw) as Geometry;
+    return [g.w, g.h, g.dx, g.dy].every((n) => Number.isFinite(n)) ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeGeometry(key: string, g: Geometry) {
+  try {
+    localStorage.setItem(GEOMETRY_PREFIX + key, JSON.stringify(g));
+  } catch {
+    // a full or locked store only means the dialog opens at its usual size
+  }
+}
+
+/** Keeps a remembered dialog on the screen it is opening on now. */
+function fitGeometry(g: Geometry): Geometry {
+  const w = Math.min(Math.max(g.w, MIN_W), Math.max(MIN_W, innerWidth - 32));
+  const h = Math.min(Math.max(g.h, MIN_H), Math.max(MIN_H, innerHeight - 32));
+  // the frame is centred first, so the room to move is what's left either side
+  const roomX = Math.max(0, (innerWidth - w) / 2 - 8);
+  const roomY = Math.max(0, (innerHeight - h) / 2 - 8);
+  return {
+    w,
+    h,
+    dx: Math.min(Math.max(g.dx, -roomX), roomX),
+    dy: Math.min(Math.max(g.dy, -roomY), roomY),
+  };
+}
+
+/** The field the dialog starts in: the first one you can type into, else the first one at all. */
+function firstField(dialog: HTMLElement): HTMLElement | null {
+  const fields = [...dialog.querySelectorAll<HTMLElement>('.modal-body input, .modal-body select, .modal-body textarea')]
+    .filter((el) => {
+      if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
+      if (el instanceof HTMLInputElement && ['hidden', 'file'].includes(el.type)) return false;
+      return el.getClientRects().length > 0;
+    });
+  const typing = fields.find((el) =>
+    el instanceof HTMLTextAreaElement ||
+    (el instanceof HTMLInputElement && /^(text|search|number|password|email|tel|url|date|time)$/.test(el.type)));
+  return typing ?? fields[0] ?? null;
+}
+
 export function modal(options: ModalOptions): Promise<string> {
   return new Promise((resolve) => {
     const dismiss = options.dismissValue ?? 'cancel';
-    const buttons = options.buttons ?? [{ label: t('OK'), value: 'ok', primary: true }];
+    const size: ModalSize = options.size ?? 'sm';
+    const buttons = (options.buttons ?? [{ label: t('OK'), value: 'ok', primary: true }]).map((b) => ({ ...b }));
+    // one primary action per dialog, even when the only thing it does is close
+    if (buttons.length === 1 && !buttons[0].primary) buttons[0].primary = true;
     const previousFocus = document.activeElement as HTMLElement | null;
 
+    // a phone shows a full-width sheet: there is nothing there to move or resize
+    const floating = !!options.remember && !isMobile();
     const self = {};
     const close = async (value: string) => {
       if (value !== dismiss && options.validate && !(await options.validate(value))) return;
-      modalStack.splice(modalStack.indexOf(self), 1);
+      const at = modalStack.indexOf(self);
+      if (at < 0) return;
+      modalStack.splice(at, 1);
+      resize?.disconnect();
       backdrop.classList.add('closing');
       backdrop.classList.remove('show');
       // let clicks through while it fades out
@@ -179,13 +258,42 @@ export function modal(options: ModalOptions): Promise<string> {
       resolve(value);
     };
 
+    /** Everything in the dialog Tab can reach, in the order it reaches it. */
+    const focusables = () => [...dialog.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    )].filter((el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0);
+
+    /** Enter belongs to a button you have tabbed to, and to a box that takes new lines. */
+    const enterIsTheirs = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.closest('textarea, [contenteditable="true"]')) return true;
+      return !!target.closest('.modal-actions button, .modal-actions a');
+    };
+
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== self) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         close(dismiss);
-      } else if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+      } else if (e.key === 'Tab') {
+        // Tab stays in the dialog: the page behind it is not there to be typed in
+        const list = focusables();
+        if (!list.length) return;
+        const first = list[0];
+        const last = list[list.length - 1];
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || !dialog.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      } else if (e.key === 'Enter' && !e.isComposing && !enterIsTheirs(e.target)) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
@@ -204,15 +312,81 @@ export function modal(options: ModalOptions): Promise<string> {
       ),
     );
 
-    const dialog = h('div', { class: `modal${options.wide ? ' modal-wide' : ''}`, role: 'dialog', 'aria-modal': 'true' },
-      h('h2', { class: 'modal-title' }, options.title),
+    const head = h('header', { class: 'modal-head' }, h('h2', { class: 'modal-title', id: titleId() }, options.title));
+    const body = h('div', { class: 'modal-body' },
       typeof options.body === 'string' ? h('p', { class: 'modal-text' }, options.body) : options.body ?? null,
-      footer,
     );
+    const dialog = h('div', {
+      class: `modal modal-${size}${floating ? ' modal-floating' : ''}`,
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': head.querySelector('h2')!.id,
+    }, head, body, footer);
     const backdrop = h('div', { class: 'modal-backdrop' }, dialog);
     backdrop.addEventListener('mousedown', (e) => {
       if (e.target === backdrop) close(dismiss);
     });
+
+    // A large dialog keeps the size and place it was left in, and can be moved
+    // by its title bar and resized from its corner meanwhile.
+    let geometry: Geometry | null = null;
+    let resize: ResizeObserver | null = null;
+    let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    if (floating) {
+      const saved = readGeometry(options.remember!);
+      if (saved) {
+        geometry = fitGeometry(saved);
+        paint();
+      }
+      head.classList.add('modal-grip');
+      head.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input, select')) return;
+        geometry ??= measure();
+        const from = { x: e.clientX, y: e.clientY, dx: geometry.dx, dy: geometry.dy };
+        head.setPointerCapture(e.pointerId);
+        head.classList.add('dragging');
+        const move = (ev: PointerEvent) => {
+          geometry = fitGeometry({ ...geometry!, dx: from.dx + ev.clientX - from.x, dy: from.dy + ev.clientY - from.y });
+          paint();
+        };
+        const up = () => {
+          head.removeEventListener('pointermove', move);
+          head.removeEventListener('pointerup', up);
+          head.removeEventListener('pointercancel', up);
+          head.classList.remove('dragging');
+          if (floating && geometry) writeGeometry(options.remember!, geometry);
+        };
+        head.addEventListener('pointermove', move);
+        head.addEventListener('pointerup', up);
+        head.addEventListener('pointercancel', up);
+      });
+      // the corner grip writes its own size; this is how it is caught and kept
+      resize = new ResizeObserver(() => {
+        const w = dialog.offsetWidth;
+        const h = dialog.offsetHeight;
+        if (!geometry || (w === geometry.w && h === geometry.h)) return;
+        geometry = fitGeometry({ ...geometry, w, h });
+        paint();
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          if (floating && geometry) writeGeometry(options.remember!, geometry);
+        }, 250);
+      });
+      resize.observe(dialog);
+    }
+
+    /** The frame as it stands now: its first size, before anyone has moved it. */
+    function measure(): Geometry {
+      return fitGeometry({ w: dialog.offsetWidth, h: dialog.offsetHeight, dx: 0, dy: 0 });
+    }
+
+    function paint() {
+      if (!geometry) return;
+      dialog.style.width = `${geometry.w}px`;
+      dialog.style.height = `${geometry.h}px`;
+      dialog.style.left = `${geometry.dx}px`;
+      dialog.style.top = `${geometry.dy}px`;
+    }
 
     document.getElementById('modal-root')!.append(backdrop);
     openModals++;
@@ -221,11 +395,19 @@ export function modal(options: ModalOptions): Promise<string> {
     options.onOpen?.((value) => void close(value));
     requestAnimationFrame(() => {
       backdrop.classList.add('show');
-      const focusable = dialog.querySelector<HTMLElement>('input, select, textarea') ??
-        footer.querySelector<HTMLElement>('.btn-primary');
-      focusable?.focus();
+      if (floating && !geometry) {
+        geometry = measure();
+        paint();
+      }
+      (firstField(dialog) ?? footer.querySelector<HTMLElement>('.btn-primary') ?? footer.querySelector<HTMLElement>('button'))?.focus();
     });
   });
+}
+
+let titleSeq = 0;
+function titleId() {
+  titleSeq += 1;
+  return `modal-title-${titleSeq}`;
 }
 
 export async function confirmDialog(title: string, body: string, confirmLabel = 'OK', danger = false) {

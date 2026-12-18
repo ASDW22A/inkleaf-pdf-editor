@@ -196,7 +196,7 @@ export async function reviewHeadings(options: ReviewOptions): Promise<HeadingCan
   const answer = await modal({
     title: t('Bookmarks from headings'),
     body,
-    wide: true,
+    size: 'md',
     buttons: [
       { label: t('Cancel'), value: 'cancel' },
       { label: t('Add bookmarks'), value: 'add', primary: true },

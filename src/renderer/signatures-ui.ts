@@ -241,7 +241,7 @@ export async function showSignatureDetails(doc: EditorDoc, roots: () => Promise<
   render(state.checks);
   await modal({
     title: t('Signatures'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'sig-details' }, list,
       h('p', { class: 'field-hint' }, t('InkLeaf doesn’t go online to check whether a certificate has been revoked.'))),
     buttons: [{ label: t('Close'), value: 'ok', primary: true }],

@@ -286,7 +286,7 @@ export async function prepareToSendDialog(doc: EditorDoc, host: ToolHost, option
   const answer = await modal({
     title: t('Prepare to send'),
     body,
-    wide: true,
+    size: 'md',
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Prepare the copy'), value: 'ok', primary: true }],
   });
   if (answer !== 'ok') return;

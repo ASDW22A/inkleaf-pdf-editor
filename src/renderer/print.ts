@@ -473,7 +473,8 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
 
   const answer = await modal({
     title: t('Print preview'),
-    wide: true,
+    size: 'lg',
+    remember: 'print',
     body: h('div', { class: 'print-dialog' }, h('div', { class: 'print-previews' }, pages, laidOut), pagesForm),
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Print…'), value: 'print', primary: true }],
     validate: async (value) => {

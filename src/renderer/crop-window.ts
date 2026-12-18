@@ -914,7 +914,8 @@ export async function openCropWindow(doc: EditorDoc, options: CropWindowOptions 
   const choice = await modal({
     title: t('Set Page Dimensions'),
     body,
-    wide: true,
+    size: 'lg',
+    remember: 'crop',
     buttons: [
       { label: t('Cancel'), value: 'cancel' },
       { label: t('Apply'), value: 'ok', primary: true },

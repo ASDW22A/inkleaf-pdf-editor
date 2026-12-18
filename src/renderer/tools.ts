@@ -160,7 +160,7 @@ export async function protectDialog(doc: EditorDoc, host: ToolHost) {
 
   const go = await modal({
     title: t('Password protect'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'protect' },
       h('label', { class: 'check strong' }, needPassword, t(' Require a password to open')),
       openSection,
@@ -260,7 +260,7 @@ export async function decorDialog(doc: EditorDoc) {
 
   const choice = await modal({
     title: t('Page numbers, headers & footers'),
-    wide: true,
+    size: 'md',
     body: h('div', { class: 'decor-dialog' },
       d.hf ? h('p', { class: 'field-hint' }, t('The header and footer are set in the Header and Footer window. Everything here leaves them alone.')) : null,
       pnToggle.row, pnSection,

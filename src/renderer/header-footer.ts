@@ -626,7 +626,8 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
   const choice = await modal({
     title: t('Add Header and Footer'),
     body,
-    wide: true,
+    size: 'xl',
+    remember: 'header-footer',
     buttons: [
       { label: t('Remove'), value: 'remove', danger: true },
       { label: t('Cancel'), value: 'cancel' },

@@ -99,5 +99,5 @@ export async function desktopSettingsDialog(): Promise<void> {
     });
   }
 
-  await modal({ title: t('Settings'), wide: true, body, buttons: [{ label: t('Done'), value: 'ok', primary: true }] });
+  await modal({ title: t('Settings'), size: 'md', body, buttons: [{ label: t('Done'), value: 'ok', primary: true }] });
 }

@@ -231,7 +231,7 @@ export async function aiSettings(): Promise<boolean> {
 
   const choice = await modal({
     title: t('AI tools'),
-    wide: true,
+    size: 'md',
     body: h('div', {},
       h('p', { class: 'modal-text' }, isMobile()
         ? (local.supported
@@ -345,7 +345,7 @@ export async function summarize(doc: EditorDoc, host: AiHost) {
   body.innerHTML = html; // escaped above: only Markdown's own tags are left
   const choice = await modal({
     title: t('Summary'),
-    wide: true,
+    size: 'md',
     body,
     buttons: [
       { label: t('Add as a comment'), value: 'note' },
