@@ -112,3 +112,6 @@ jobs:
 
       - name: The macro builder, pressed
         run: npm run test:macros-builder
+
+      - name: Compress shows the size first
+        run: npm run test:compress-estimate

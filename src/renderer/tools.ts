@@ -3,7 +3,7 @@
 // and converting between PDFs, pictures and Word.
 
 import { msg, t } from '../shared/i18n';
-import { core, CompressLevel } from './core';
+import { core, CompressLevel, type CompressReport } from './core';
 import { NO_DECOR, type EditorDoc } from './document';
 import { baseName } from './page-tools';
 import { loadPdf } from './pdf';
@@ -50,16 +50,57 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
     { value: 'balanced', title: t('Balanced'), detail: t('Resizes large photos. Good for email; looks the same on screen.') },
     { value: 'strong', title: t('Smallest file'), detail: t('Lower-quality photos. Text stays perfectly sharp.') },
   ], 'balanced');
+
+  // the size is what the person came for, so it is worked out before the window
+  // asks anything: the compression runs, and what it would give is shown as an
+  // estimate. Nothing is written and the document is not touched - the copy is
+  // only made when the person accepts.
+  const estimates = new Map<CompressLevel, { pdf: Uint8Array; report: CompressReport }>();
+  const source = async () => {
+    const bytes = await exported(doc);
+    return bytes;
+  };
+  const estimateFor = async (which: CompressLevel) => {
+    const cached = estimates.get(which);
+    if (cached) return cached;
+    const out = await host.withBusy(t('Working out the size…'), async () => core.compress(await source(), which));
+    estimates.set(which, out);
+    return out;
+  };
+
+  const estimateLine = h('p', { class: 'field-hint estimate' }, t('Working out the size…'));
+  const showEstimate = async () => {
+    try {
+      const { report } = await estimateFor(level.value);
+      const saved = report.before - report.after;
+      estimateLine.textContent = saved < 1024
+        ? t('This PDF is already about as small as it can get without losing quality.')
+        : t('About {size}, {percent}% smaller.', { size: formatBytes(report.after), percent: Math.round((saved / report.before) * 100) });
+    } catch {
+      estimateLine.textContent = t('The size could not be worked out.');
+    }
+  };
+
+  const body = h('div', {},
+    h('p', { class: 'modal-text' }, t('Makes a smaller copy. Your document stays as it is.')),
+    level.el,
+    estimateLine);
+  // a different level is a different size, so the line follows the choice
+  level.el.addEventListener('change', () => { void showEstimate(); });
+  void showEstimate();
+
   const go = await modal({
     title: t('Compress PDF'),
-    body: h('div', {}, h('p', { class: 'modal-text' }, t('Makes a smaller copy. Your document stays as it is.')), level.el),
+    body,
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Compress'), value: 'ok', primary: true }],
   });
   if (go !== 'ok') return;
   // a macro keeps the level and compresses at run time; nothing is written here
   if (options.capture) return level.value;
 
-  const { pdf, report } = await host.withBusy(t('Compressing…'), async () => core.compress(await exported(doc), level.value));
+  const done = await estimateFor(level.value);
+  const pdf = done.pdf;
+  const report = done.report;
   const saved = report.before - report.after;
   if (saved < 1024) {
     await modal({ title: t('Already compact'), body: t('This PDF is already about as small as it can get without losing quality.') });

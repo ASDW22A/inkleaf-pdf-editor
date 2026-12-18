@@ -199,6 +199,26 @@ rather than a diff to apply; this is the record of what was actually done.
 - **Tests prove:** `tests/update-policy.mjs` (3 checks: finding an update never
   starts a download, an ordinary quit installs nothing, and the Restart path
   still calls the installer).
+## Compress says the size before it makes the copy - v3.4.82
+
+- **Behaviour:** the compress window works the compression out as it opens and
+  says what the copy would be - "About 3.2 MB, 40% smaller" - before the person
+  commits to anything. Choosing another level works that level out and updates
+  the line. **Compress** then makes the copy and offers it; **Cancel** writes
+  nothing. A file that is already as small as it can get says so instead of
+  offering a pointless save.
+- **Nothing is touched either way:** the document stays as it is, the original
+  file is never written, and the copy is only made after the person accepts.
+- **Adaptation:** the estimate is the real compression, kept per level and
+  reused when the person accepts, so the number shown is the number produced -
+  "about" is only a word about the size, not a guess. The level a macro captures
+  still returns without compressing.
+- **Tests prove:** `tests/compress-estimate.mjs` (5 checks in the app: the window
+  says the size before anything is saved, another level updates it, cancelling
+  leaves the file byte-identical by sha256, no page errors).
+- **Known gap:** the estimate costs the same work as the compression, so a very
+  large file now does that work twice when the person switches levels and back;
+  the result is kept per level, so it is at most once per level.
 
 ## The shipped line at a glance
 
@@ -219,6 +239,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.77 | The macro builder's Save and Run | shipped |
 | 3.4.78 | The app icon | shipped |
 | 3.4.79 | A paragraph is edited on its own edge | shipped |
+| 3.4.82 | Compress says the size first | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
