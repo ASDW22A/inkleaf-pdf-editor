@@ -259,8 +259,12 @@ export interface InkleafApi {
   saveAs(data: Uint8Array, suggestedName: string): Promise<string | null>;
   /** Asks for a folder and writes several files into it. Resolves to the folder or null. */
   saveMany(files: { name: string; data: Uint8Array }[]): Promise<string | null>;
-  /** Save As for a derived file (compressed, protected, Word) that isn't the open document. */
-  saveCopy(data: Uint8Array, suggestedName: string, kind: CopyKind): Promise<string | null>;
+  /**
+   * Save As for a derived file (compressed, protected, Word) that isn't the
+   * open document. `beside` is a file to start the dialog next to, for a copy
+   * that belongs where the original is.
+   */
+  saveCopy(data: Uint8Array, suggestedName: string, kind: CopyKind, beside?: string): Promise<string | null>;
   /** Picks pictures to turn into a PDF. */
   pickImages(): Promise<PickedFile[]>;
   /** Picks documents, spreadsheets, slides, text or pictures to turn into PDFs. */

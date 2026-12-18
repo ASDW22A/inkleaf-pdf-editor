@@ -412,7 +412,8 @@ async function protectedTest() {
   file = path.join(out, 'owner-unlocked.pdf');
   await save(win, file);
   const enc = execFileSync('qpdf', ['--show-encryption', file]).toString();
-  check('edit-restricted file opens without a prompt and saves unlocked', enc.includes('not encrypted'));
+  // saving one asks first (tests/protected-save.mjs); these are the bytes it exports
+  check('edit-restricted file opens without a prompt, and exports unlocked', enc.includes('not encrypted'));
   await quit(app, win);
 }
 

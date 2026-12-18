@@ -1158,7 +1158,7 @@ function registerIpc() {
     return folder;
   });
 
-  ipcMain.handle('file:save-copy', async (event, data: Uint8Array, suggestedName: string, kind: string) => {
+  ipcMain.handle('file:save-copy', async (event, data: Uint8Array, suggestedName: string, kind: string, beside?: string) => {
     const ctx = contextFor(event.sender);
     const kinds: Record<string, [string, string, string]> = {
       pdf: [t('PDF document'), 'pdf', t('Save a copy')], docx: [t('Word document'), 'docx', t('Save Word document')],
@@ -1167,6 +1167,8 @@ function registerIpc() {
       xml: [t('Form data (XML)'), 'xml', t('Save form data')],
     };
     const [label, ext, title] = kinds[kind] ?? kinds.pdf;
+    // a copy that belongs where the original is starts the dialog there
+    const here = beside ? path.join(path.dirname(beside), safeFileName(suggestedName)) : safeFileName(suggestedName);
     // a test that drives the copy end to end cannot answer a native save
     // dialog; unpackaged builds may name a folder to write into instead
     const auto = !app.isPackaged ? process.env.INKLEAF_SAVE_COPY_TO : undefined;
@@ -1177,7 +1179,7 @@ function registerIpc() {
     }
     const result = await dialog.showSaveDialog(ctx.win, {
       title,
-      defaultPath: safeFileName(suggestedName),
+      defaultPath: here,
       filters: [{ name: label, extensions: [ext] }],
     });
     if (result.canceled || !result.filePath) return null;
@@ -1189,6 +1191,10 @@ function registerIpc() {
       throw new Error(t('That’s the file you’re editing. Choose a different name for the copy.'));
     }
     await writeFileSafely(target, data);
+    // the copy is this window's file now: a document that went on with it
+    // saves over it the way it saves over anything it opened or wrote itself
+    ctx.allowedPaths.add(target);
+    ctx.onDisk.set(path.resolve(target), await stampOf(target));
     if (ext === 'pdf') rememberRecent(target);
     return target;
   });

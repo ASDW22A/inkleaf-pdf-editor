@@ -823,7 +823,7 @@ export class Inspector {
       [t('Size'), main ? formatBytes(main.bytes.length) : '—'],
       [t('Location'), doc.path ?? t('Not saved yet')],
     ];
-    if (doc.wasProtected) facts.push([t('Protection'), t('Was protected; saves unlocked')]);
+    if (doc.wasProtected) facts.push([t('Protection'), t('Was protected; saving asks first')]);
     if (doc.dirty) facts.push([t('Changes'), t('Not saved')]);
 
     return [

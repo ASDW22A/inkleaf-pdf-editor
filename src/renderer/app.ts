@@ -1054,9 +1054,10 @@ async function openFileNow(file: OpenedFile) {
     if (!file.data) file = { ...file, data: await readOpenedFile(file) };
     bootPhase('read');
     const opened = await withBusy(t('Opening…'), async () => {
-      return withUnlocked(file.data!, file.name, async (bytes, wasProtected) => {
+      return withUnlocked(file.data!, file.name, async (bytes, wasProtected, protection) => {
         const next = await EditorDoc.open(bytes, file.name, file.path);
         next.wasProtected = wasProtected;
+        next.protection = protection;
         return next;
       });
     });
@@ -1079,7 +1080,7 @@ async function openFileNow(file: OpenedFile) {
         if (opened === doc) renderSide();
       }).catch(() => {});
     if (opened.wasProtected) {
-      toast(t('This PDF was protected. InkLeaf PDF will save it without the protection.'), 'info', 8000);
+      toast(t('This PDF is protected: it doesn’t allow changes. Saving it will ask whether to keep the protection.'), 'info', 8000);
     }
     // an XFA form gets its own note over the pages (XfaBar)
     if (!xfaOf(opened) && await forms.hasFields()) {
@@ -1291,6 +1292,11 @@ async function save(saveAs = false): Promise<boolean> {
   try {
     const kept = await keepSignatures(current);
     if (kept === false) return false;
+    // a protected file's protection lives in its own bytes alone, and a save
+    // builds the file afresh: asked before the first save that would take it
+    // away, and the answer decides where the bytes go (see askAboutProtection)
+    const protection = current.protection ? await askAboutProtection(current, saveAs) : 'strip';
+    if (protection === 'cancel') return false;
     // written out again, a signed PDF no longer holds its signatures, and the
     // boxes on its pages would still say who signed it. An XFA form is the
     // exception: its answers are added after the original bytes, which keeps
@@ -1304,6 +1310,9 @@ async function save(saveAs = false): Promise<boolean> {
     // that window still leaves the document dirty. A packaged build has no
     // such channel, so this is a no-op there.
     await api.devSaveHold?.();
+    if (protection === 'keep') return await saveKeepingProtection(current, bytes, warnings, saveAs, at);
+    // the file is written out unprotected, so it isn't protected any more
+    if (current.protection) current.wasProtected = false;
     let path = current.path;
     if (!saveAs && path) {
       try {
@@ -1355,6 +1364,79 @@ async function save(saveAs = false): Promise<boolean> {
     showError(t('Couldn’t save'), err);
     return false;
   }
+}
+
+/** What a save does about a protected PDF's protection, once the person has said. */
+const protectionAnswers = new WeakMap<EditorDoc, 'keep' | 'strip'>();
+/** The copy a kept protection was written to, so the next save goes there too. */
+const protectedCopies = new WeakMap<EditorDoc, string>();
+
+/**
+ * A protected PDF's protection lives in its own bytes: saved with changes it
+ * is written out again unprotected, and the file on disk is then no longer
+ * locked. Asked before the first save that would do that, the way a signed
+ * PDF is asked about its signatures, and the answer holds for the rest of the
+ * session so a second save does what was chosen instead of asking again.
+ */
+async function askAboutProtection(target: EditorDoc, saveAs: boolean): Promise<'keep' | 'strip' | 'cancel'> {
+  const known = protectionAnswers.get(target);
+  if (known) return known;
+  const choice = await modal({
+    title: t('Save without the protection?'),
+    size: 'md',
+    body: t('“{name}” was protected: it doesn’t allow changes. Saved with your changes, it’s written out again without that protection, so the saved file is no longer restricted. Keep the protection to save a locked copy instead, and leave this file as it is.', { name: target.name }),
+    buttons: [
+      { label: saveAs ? t('Keep the Protection') : t('Keep Protection, Save a Copy'), value: 'keep', primary: true },
+      { label: t('Save Without Protection'), value: 'strip', danger: true },
+      { label: t('Cancel'), value: 'cancel' },
+    ],
+  });
+  if (choice === 'cancel') return 'cancel';
+  const answer = choice === 'keep' ? 'keep' : 'strip';
+  protectionAnswers.set(target, answer);
+  return answer;
+}
+
+/** The name a protected PDF's copy is offered under. */
+const copyName = (name: string) => `${name.replace(/\.pdf$/i, '')} (copy, still protected).pdf`;
+
+/**
+ * Writes the bytes with the file's own protection put back on. The first save
+ * of a protected file goes into a copy next to it, so the file that was
+ * opened is left as it is, and the tab goes on with that copy.
+ */
+async function saveKeepingProtection(
+  target: EditorDoc,
+  bytes: Uint8Array,
+  warnings: string[],
+  saveAs: boolean,
+  at: ReturnType<EditorDoc['version']>,
+): Promise<boolean> {
+  const lock = target.protection!;
+  // the original's owner password isn't needed to open the file, so it isn't
+  // known here: a fresh one keeps the restrictions on rather than leaving them
+  // there for anyone to lift (core derives it from its own random seed)
+  const locked = await withBusy(t('Protecting the copy…'), () => core.protect(bytes, { ...lock, ownerPassword: '' }));
+  const known = protectedCopies.get(target);
+  const overwrite = !saveAs && !!known && known === target.path;
+  let copy: string;
+  if (overwrite) {
+    copy = known!;
+    await withBusy(t('Saving…'), () => api.save(copy, locked, true));
+  } else {
+    const saved = await api.saveCopy(locked, saveAs ? target.name : copyName(target.name), 'pdf', target.path ?? undefined);
+    if (!saved) return false;
+    copy = saved;
+    protectedCopies.set(target, copy);
+  }
+  target.markSaved(fileName(copy), copy, at);
+  autosave.forget(target);
+  rememberThumbnail(target);
+  toast(overwrite
+    ? t('Saved “{name}”, still protected.', { name: fileName(copy) })
+    : t('Saved a copy as “{name}”. The original is untouched and still locked.', { name: fileName(copy) }), 'success', 6000);
+  await showWarnings(warnings);
+  return true;
 }
 
 /**

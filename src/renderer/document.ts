@@ -37,6 +37,19 @@ export interface ChangeDetail {
 
 const MAX_HISTORY = 200;
 
+/**
+ * How a protected PDF was locked. The protection only ever lived in the
+ * file's own bytes, and everything saved here is built afresh, so a save that
+ * means to keep it has to put it back.
+ */
+export interface Protection {
+  /** What the file needs to open: '' for one that carried only an owner password. */
+  userPassword: string;
+  allowPrint: boolean;
+  allowCopy: boolean;
+  allowEdit: boolean;
+}
+
 export const NO_DECOR: Decor = { watermark: null, background: null, numbers: null, header: null, footer: null };
 
 function shallowEqual(a: object, b: object): boolean {
@@ -65,6 +78,8 @@ export class EditorDoc extends EventTarget {
   xfaSaveBase: Uint8Array | null = null;
   /** Set when the original file was password-protected or locked. */
   wasProtected = false;
+  /** How the original was locked, when the file itself was encrypted: what a copy keeps. */
+  protection: Protection | null = null;
 
   private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null };
   /** Changes outside the undo history (OCR adds a text layer to a source). */

@@ -2,7 +2,7 @@
 import { t } from '../shared/i18n';
 import { core } from './core';
 import { mightBeEncrypted } from './pdf';
-import type { EditorDoc } from './document';
+import type { EditorDoc, Protection } from './document';
 import type { ExportOptions, ExportResult } from './exporter';
 
 // The PDF writer is loaded the first time it's needed, not at start-up.
@@ -68,10 +68,67 @@ export async function blankPdf(width: number, height: number, pages = 1): Promis
 }
 
 /**
+ * The restrictions a protected PDF was saved with, read out of its own bytes:
+ * the /P bits of its encryption dictionary. That dictionary is gone once the
+ * file is decrypted, and the core reads the raw bytes the same way to tell a
+ * protected file apart (looks_encrypted), so this does too. When it can't be
+ * found the copy keeps what Protect offers by default - printing and copying
+ * allowed, changes not - which is the usual "you may look, not change" file.
+ */
+function permissionsOf(bytes: Uint8Array): Omit<Protection, 'userPassword'> {
+  const fallback = { allowPrint: true, allowCopy: true, allowEdit: false };
+  const p = permissionBits(bytes);
+  if (p === null) return fallback;
+  // PDF 32000-1, table 22: bit 3 printing, bit 4 changing the contents,
+  // bit 5 copying text and pictures
+  return { allowPrint: (p & 4) !== 0, allowCopy: (p & 16) !== 0, allowEdit: (p & 8) !== 0 };
+}
+
+/** The /P integer of a PDF's encryption dictionary, or null when it can't be read. */
+function permissionBits(bytes: Uint8Array): number | null {
+  // the trailer, or an xref stream's own dictionary, is the last thing in the
+  // file, so the reference to the encryption dictionary is looked for there
+  const at = findBytes(bytes, '/Encrypt', Math.max(0, bytes.length - 65536));
+  if (at < 0) return null;
+  const head = ascii(bytes, at + 8, 120);
+  // an encryption dictionary written in place, rather than as its own object
+  if (/^\s*<</.test(head)) {
+    const inline = /\/P\s+(-?\d+)/.exec(head);
+    return inline ? Number(inline[1]) : null;
+  }
+  const ref = /^\s*(\d+)\s+(\d+)\s+R/.exec(head);
+  if (!ref) return null;
+  const obj = findBytes(bytes, `${ref[1]} ${ref[2]} obj`, 0);
+  if (obj < 0) return null;
+  const dict = /\/P\s+(-?\d+)/.exec(ascii(bytes, obj, 8192));
+  return dict ? Number(dict[1]) : null;
+}
+
+/** Where `needle` (plain ASCII) first appears in `bytes`, or -1. */
+function findBytes(bytes: Uint8Array, needle: string, from: number): number {
+  const first = needle.charCodeAt(0);
+  for (let i = Math.max(0, from); i <= bytes.length - needle.length; i++) {
+    if (bytes[i] !== first) continue;
+    let j = 1;
+    while (j < needle.length && bytes[i + j] === needle.charCodeAt(j)) j++;
+    if (j === needle.length) return i;
+  }
+  return -1;
+}
+
+/** `length` bytes from `at`, read as plain ASCII. */
+function ascii(bytes: Uint8Array, at: number, length: number): string {
+  let text = '';
+  for (let i = at; i < Math.min(bytes.length, at + length); i++) text += String.fromCharCode(bytes[i]);
+  return text;
+}
+
+/**
  * Makes a PDF safe to edit: unlocks owner-protected files silently and asks
  * for the password when one is needed. Resolves to null if the user gives up.
+ * `protection` says how the file was locked, for a save that keeps it.
  */
-export async function unlock(bytes: Uint8Array, name: string, force = false): Promise<{ bytes: Uint8Array; wasProtected: boolean } | null> {
+export async function unlock(bytes: Uint8Array, name: string, force = false): Promise<{ bytes: Uint8Array; wasProtected: boolean; protection: Protection | null } | null> {
   // locked to one person's device (Share securely): what's inside, if it's this one
   let deviceLocked = false;
   if (isDeviceLocked(bytes)) {
@@ -79,17 +136,17 @@ export async function unlock(bytes: Uint8Array, name: string, force = false): Pr
     deviceLocked = true;
   }
   // most PDFs aren't encrypted: skip the full parse for those
-  if (!force && !mightBeEncrypted(bytes)) return { bytes, wasProtected: deviceLocked };
+  if (!force && !mightBeEncrypted(bytes)) return { bytes, wasProtected: deviceLocked, protection: null };
   let info;
   try {
     info = await core.inspect(bytes);
   } catch (err) {
     throw new Error(t('“{name}” doesn’t look like a PDF InkLeaf PDF can read. {message}', { name, message: (err as Error).message }));
   }
-  if (!info.encrypted) return { bytes, wasProtected: deviceLocked };
+  if (!info.encrypted) return { bytes, wasProtected: deviceLocked, protection: null };
 
   if (info.opensWithoutPassword) {
-    return { bytes: await core.decrypt(bytes, ''), wasProtected: true };
+    return { bytes: await core.decrypt(bytes, ''), wasProtected: true, protection: { userPassword: '', ...permissionsOf(bytes) } };
   }
 
   let wrong = false;
@@ -100,7 +157,7 @@ export async function unlock(bytes: Uint8Array, name: string, force = false): Pr
     const code = asShareCode(password);
     for (const attempt of code && code !== password ? [password, code] : [password]) {
       try {
-        return { bytes: await core.decrypt(bytes, attempt), wasProtected: true };
+        return { bytes: await core.decrypt(bytes, attempt), wasProtected: true, protection: { userPassword: attempt, ...permissionsOf(bytes) } };
       } catch {
         // try the next spelling, then ask again
       }
@@ -148,16 +205,16 @@ async function passwordPrompt(name: string, wrong: boolean): Promise<string | nu
 export async function withUnlocked<T>(
   bytes: Uint8Array,
   name: string,
-  use: (bytes: Uint8Array, wasProtected: boolean) => Promise<T>,
+  use: (bytes: Uint8Array, wasProtected: boolean, protection: Protection | null) => Promise<T>,
 ): Promise<T | null> {
   const first = await unlock(bytes, name);
   if (!first) return null;
   try {
-    return await use(first.bytes, first.wasProtected);
+    return await use(first.bytes, first.wasProtected, first.protection);
   } catch (err) {
     if ((err as Error)?.name !== 'PasswordException' || first.wasProtected) throw err;
     const second = await unlock(bytes, name, true);
-    return second ? use(second.bytes, second.wasProtected) : null;
+    return second ? use(second.bytes, second.wasProtected, second.protection) : null;
   }
 }
 
