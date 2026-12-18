@@ -156,6 +156,10 @@ export class FindBar {
 
   /** The document changed under us (tab switch, OCR): start over. */
   reset() {
+    // a new document: what was replaced in the last one is not this one's
+    // business. Without this the bar remembers lines from a file that is gone,
+    // and tells a person a line has already been replaced here when it has not.
+    this.replaced.clear();
     this.texts = new WeakMap();
     if (this.isOpen && this.input.value) this.search();
     else {
