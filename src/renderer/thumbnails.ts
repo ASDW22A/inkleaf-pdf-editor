@@ -30,10 +30,22 @@ interface Thumb {
 /**
  * The page strip on the left. Click to jump, Ctrl/Cmd or Shift-click to pick
  * several, drag to reorder.
+ *
+ * Picking pages works the way File Explorer and Foxit's Pages panel do: a plain
+ * click picks one page and forgets the rest, Ctrl/Cmd-click adds a page to the
+ * selection or takes it out again, and Shift-click picks every page from the
+ * one clicked last to this one. The page clicked last is the anchor; it stays
+ * put while Shift-clicking, so the range grows and shrinks from it.
  */
 export class Thumbnails extends EventTarget {
   readonly selected = new Set<string>();
+  /** The page Shift-clicking counts from. */
   private anchor: string | null = null;
+  /**
+   * Where that page sat, kept in case it's deleted: the next Shift-click then
+   * counts from the page that took its place instead of starting over.
+   */
+  private anchorIndex: number | null = null;
   private thumbs = new Map<string, Thumb>();
   private observer: IntersectionObserver;
   private visible = new Set<string>();
@@ -74,6 +86,7 @@ export class Thumbnails extends EventTarget {
       this.list.replaceChildren();
       this.selected.clear();
       this.anchor = null;
+      this.anchorIndex = null;
       return;
     }
     const ids = new Set(doc.pages.map((p) => p.id));
@@ -83,9 +96,16 @@ export class Thumbnails extends EventTarget {
         t.el.remove();
         this.thumbs.delete(id);
         this.selected.delete(id);
+        // the anchor itself may be gone: Shift still counts from where it was
         if (this.anchor === id) this.anchor = null;
       }
     }
+    // pages moved or inserted under the anchor: follow it
+    if (this.anchor) {
+      const at = doc.pageIndex(this.anchor);
+      if (at >= 0) this.anchorIndex = at;
+    }
+    if (this.anchorIndex !== null) this.anchorIndex = Math.min(this.anchorIndex, doc.pages.length - 1);
     doc.pages.forEach((ref, i) => {
       let t = this.thumbs.get(ref.id);
       if (!t) {
@@ -119,7 +139,7 @@ export class Thumbnails extends EventTarget {
       action('rotate-cw', t('Rotate right'), () => this.doc?.rotatePages(this.targets(id), 90)),
       action('trash-2', t('Delete page'), () => this.dispatchEvent(new CustomEvent('delete', { detail: this.targets(id) }))),
     );
-    const el = h('div', { class: 'thumb', draggable: 'true', 'data-page-id': id, tabindex: '0', role: 'option' },
+    const el = h('div', { class: 'thumb', draggable: 'true', 'data-page-id': id, tabindex: '0', role: 'option', 'aria-selected': 'false' },
       h('div', { class: 'thumb-frame' }, canvas, actions),
       label,
     );
@@ -129,7 +149,9 @@ export class Thumbnails extends EventTarget {
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         this.dispatchEvent(new CustomEvent('delete', { detail: this.targets(id) }));
+        return;
       }
+      this.onKey(id, e);
     });
     el.addEventListener('dragstart', (e) => {
       this.dragging = this.targets(id);
@@ -155,42 +177,129 @@ export class Thumbnails extends EventTarget {
   }
 
   private onClick(id: string, e: MouseEvent) {
-    const doc = this.doc!;
-    if (e.shiftKey && this.anchor) {
-      const a = doc.pageIndex(this.anchor), b = doc.pageIndex(id);
-      const [from, to] = a < b ? [a, b] : [b, a];
-      if (!(e.metaKey || e.ctrlKey)) this.selected.clear();
-      for (let i = from; i <= to; i++) this.selected.add(doc.pages[i].id);
-    } else if (e.metaKey || e.ctrlKey) {
+    this.pick(id, e.shiftKey, e.metaKey || e.ctrlKey);
+  }
+
+  /**
+   * Arrow keys walk the strip, as they do in Foxit: on their own they pick the
+   * page they move to, with Shift they grow the range from the anchor, and with
+   * Ctrl/Cmd they move without changing what's picked.
+   */
+  private onKey(id: string, e: KeyboardEvent) {
+    const doc = this.doc;
+    if (!doc) return;
+    const at = doc.pageIndex(id);
+    if (at < 0) return;
+    let to = -1;
+    if (e.key === 'ArrowDown') to = Math.min(at + 1, doc.pages.length - 1);
+    else if (e.key === 'ArrowUp') to = Math.max(at - 1, 0);
+    else if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = doc.pages.length - 1;
+    else if (e.key === 'PageDown') to = Math.min(at + 10, doc.pages.length - 1);
+    else if (e.key === 'PageUp') to = Math.max(at - 10, 0);
+    if (to < 0 || to === at) return;
+    e.preventDefault();
+    const next = doc.pages[to].id;
+    this.thumbs.get(next)?.el.focus();
+    if (e.shiftKey) this.pick(next, true, false);
+    else if (e.metaKey || e.ctrlKey) this.viewer.scrollToPage(next);
+    else this.pick(next, false, false);
+  }
+
+  /**
+   * One click's worth of selection: plain, Ctrl/Cmd (this page in or out), or
+   * Shift (everything from the anchor to this page). Shift with nothing picked
+   * yet has no anchor to count from, so it picks just this page, the way File
+   * Explorer and Foxit do.
+   */
+  private pick(id: string, extend: boolean, toggle: boolean) {
+    const doc = this.doc;
+    if (!doc) return;
+    const at = doc.pageIndex(id);
+    if (at < 0) return;
+    const from = extend ? this.anchorAt() : null;
+    if (from !== null) {
+      const [first, last] = from <= at ? [from, at] : [at, from];
+      // Shift replaces the last range; with Ctrl held it adds this one to it
+      if (!toggle) this.selected.clear();
+      for (let i = first; i <= last; i++) this.selected.add(doc.pages[i].id);
+      // the anchor stays where it was, so Shift again grows or shrinks the range
+    } else if (toggle) {
       if (this.selected.has(id)) this.selected.delete(id);
       else this.selected.add(id);
-      this.anchor = id;
+      this.setAnchor(id);
     } else {
       this.selected.clear();
       this.selected.add(id);
-      this.anchor = id;
+      this.setAnchor(id);
     }
     this.markSelection();
     this.viewer.scrollToPage(id);
   }
 
+  /** The page Shift counts from, or null before anything has been clicked. */
+  private anchorAt(): number | null {
+    const doc = this.doc;
+    if (!doc || !doc.pages.length || this.anchorIndex === null) return null;
+    if (this.anchor) {
+      const at = doc.pageIndex(this.anchor);
+      if (at >= 0) return at;
+    }
+    return Math.min(Math.max(this.anchorIndex, 0), doc.pages.length - 1);
+  }
+
+  private setAnchor(id: string) {
+    this.anchor = id;
+    this.anchorIndex = this.doc ? this.doc.pageIndex(id) : null;
+  }
+
+  /** Picks a page for a right-click, leaving a selection it's already part of alone. */
+  contextPage(id: string) {
+    if (this.selected.has(id)) return;
+    this.pick(id, false, false);
+  }
+
   selectAll() {
-    this.doc?.pages.forEach((p) => this.selected.add(p.id));
+    const doc = this.doc;
+    if (!doc) return;
+    doc.pages.forEach((p) => this.selected.add(p.id));
+    if (doc.pages.length) this.setAnchor(doc.pages[doc.pages.length - 1].id);
     this.markSelection();
+  }
+
+  /** Empties the selection; the anchor stays, so Shift still has somewhere to count from. */
+  clearSelection() {
+    if (!this.selected.size) return;
+    this.selected.clear();
+    this.markSelection();
+  }
+
+  /** The pages picked, in document order. Empty when none are. */
+  selectedPages(): string[] {
+    const doc = this.doc;
+    return doc ? doc.pages.filter((p) => this.selected.has(p.id)).map((p) => p.id) : [];
+  }
+
+  /** The pages picked, as zero-based indices in document order. */
+  selectedIndices(): number[] {
+    const doc = this.doc;
+    return doc ? doc.pages.map((p, i) => (this.selected.has(p.id) ? i : -1)).filter((i) => i >= 0) : [];
   }
 
   /** Selected pages in document order, or the current page if none are. */
   chosenPages(): string[] {
-    const doc = this.doc;
-    if (!doc) return [];
-    const picked = doc.pages.filter((p) => this.selected.has(p.id)).map((p) => p.id);
+    const picked = this.selectedPages();
     if (picked.length) return picked;
     return this.viewer.currentPageId ? [this.viewer.currentPageId] : [];
   }
 
   private markSelection() {
-    for (const [id, t] of this.thumbs) t.el.classList.toggle('selected', this.selected.has(id));
-    this.dispatchEvent(new CustomEvent('selectionchange'));
+    for (const [id, t] of this.thumbs) {
+      const on = this.selected.has(id);
+      t.el.classList.toggle('selected', on);
+      t.el.setAttribute('aria-selected', String(on));
+    }
+    this.dispatchEvent(new CustomEvent('selectionchange', { detail: { count: this.selected.size } }));
   }
 
   private markCurrent() {

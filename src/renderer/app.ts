@@ -157,6 +157,7 @@ editor.addEventListener('textedit-noreflow', (event) => {
   toast(why, 'info', 8000);
 });
 const thumbs = new Thumbnails($('#thumbs'), viewer, getDoc);
+thumbs.addEventListener('selectionchange', () => updatePageSelection());
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));
 const textToolbar = new TextToolbar(editor, viewer, getDoc);
 const findBar = new FindBar(viewer, getDoc);
@@ -430,6 +431,19 @@ function onDocChange(event: Event) {
   if (editor.selection && !editor.selectedAnnot()) editor.select(null);
 }
 
+/**
+ * The Pages panel says how many pages are picked: "3 pages selected" beside the
+ * page count, and nothing at all while just one is (that's only the page you
+ * are on).
+ */
+function updatePageSelection() {
+  const el = $('#pages-selection');
+  const count = thumbs.selectedPages().length;
+  const many = count > 1;
+  el.hidden = !many;
+  el.textContent = many ? t('{count, plural, one {# page selected} other {# pages selected}}', { count }) : '';
+}
+
 function updateChrome() {
   $('#app').classList.toggle('no-doc', !doc);
   // the offer moves between the chip and the strip as the command bar comes and goes
@@ -438,6 +452,7 @@ function updateChrome() {
   document.querySelectorAll<HTMLButtonElement>('[data-command="redo"]').forEach((b) => (b.disabled = !doc?.canRedo));
   $('#zoom-label').textContent = `${Math.round(viewer.scale * 100)}%`;
   $('#sidebar-count').textContent = doc ? String(doc.pages.length) : '';
+  updatePageSelection();
   updateSaveState();
   updatePager();
   renderTabs();
@@ -604,7 +619,7 @@ function activate(tab: Tab | null) {
   $('#app').classList.toggle('no-doc', !doc);
   renderUpdateStrip();
   forms.reset();
-  thumbs.selected.clear();
+  thumbs.clearSelection();
   viewer.setRtl(tab?.rtl ?? false);
   viewer.setDoc(doc);
   thumbs.sync();
@@ -1430,7 +1445,7 @@ async function deletePages(ids: string[]) {
   if (ids.length > 1 && !(await confirmDialog(t('{count, plural, one {Delete # page?} other {Delete # pages?}}', { count: ids.length }), isMobile() ? t('You can undo this.') : t('You can undo this with Ctrl+Z.'), t('Delete'), true))) return;
   const first = doc.pageIndex(ids[0]) + 1;
   doc.deletePages(ids);
-  thumbs.selected.clear();
+  thumbs.clearSelection();
   toast(ids.length === 1 ? (isMobile() ? t('Deleted page {page}. Tap Undo to bring it back.', { page: first }) : t('Deleted page {page}. Press Ctrl+Z to undo.', { page: first })) : t('{count, plural, one {Deleted # page.} other {Deleted # pages.}}', { count: ids.length }));
 }
 
@@ -1444,6 +1459,31 @@ thumbs.addEventListener('insert-files', async (e) => {
 thumbs.addEventListener('move', async (e) => {
   const { ids, index } = (e as CustomEvent<{ ids: string[]; index: number }>).detail;
   doc?.movePages(ids, index);
+});
+
+// Right-clicking a page opens the same menu Foxit puts on a thumbnail, with the
+// page actions this app has. A page outside the selection is picked first, so
+// the menu always acts on what it is pointing at.
+$('#thumbs').addEventListener('contextmenu', (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('.thumb');
+  if (!el || !doc) return;
+  e.preventDefault();
+  thumbs.contextPage(el.dataset.pageId!);
+  const count = thumbs.selectedPages().length;
+  const several = count > 1;
+  showMenu(null, [
+    { label: t('Insert blank page'), icon: 'file-plus-2', command: 'insert-blank', action: () => run('insert-blank') },
+    { label: t('Merge another PDF…'), icon: 'file-plus', command: 'insert-pdf', action: () => run('insert-pdf') },
+    'separator',
+    { label: several ? t('Rotate {count} selected pages left', { count }) : t('Rotate page left'), icon: 'rotate-ccw', command: 'rotate-left', action: () => run('rotate-left') },
+    { label: several ? t('Rotate {count} selected pages right', { count }) : t('Rotate page right'), icon: 'rotate-cw', command: 'rotate-right', action: () => run('rotate-right') },
+    { label: t('Extract pages…'), icon: 'file-output', command: 'extract', action: () => run('extract') },
+    { label: several ? t('Delete {count} selected pages', { count }) : t('Delete page'), icon: 'trash-2', command: 'delete-pages', action: () => run('delete-pages') },
+    'separator',
+    { label: several ? t('Print selected pages ({count})…', { count }) : t('Print…'), icon: 'printer', command: 'print', action: () => run('print') },
+    'separator',
+    { label: t('Select all pages'), icon: 'layout-grid', command: 'select-all-pages', action: () => run('select-all-pages') },
+  ], { x: e.clientX, y: e.clientY });
 });
 
 function afterCurrentIndex() {
@@ -1715,6 +1755,8 @@ async function run(command: Command) {
         await withBusy(t('Preparing to print…'), () => printDocument(target,
           (done, total) => progress(t('Preparing page {page} of {total} for printing…', { page: Math.min(done + 1, total), total })),
           current,
+          // the pages picked in the thumbnails print as "Selected pages"
+          thumbs.selectedIndices(),
           // the preview is a dialog of its own, so the busy cover steps aside for it
           () => busy(false)));
       } catch (err) {
@@ -2269,18 +2311,22 @@ function waitFor(test: () => boolean, ms: number): Promise<void> {
 
 editor.addEventListener('crop', async (event) => {
   const { pageId, box, el } = (event as CustomEvent<{ pageId: string; box: Box; el: HTMLElement }>).detail;
+  // pages picked in the thumbnails can take the same crop, when this page is one of them
+  const picked = thumbs.selectedPages();
+  const several = picked.length > 1 && picked.includes(pageId);
   const choice = await modal({
     title: t('Crop pages'),
     body: t('Keep just the area you marked. Nothing is deleted: you can remove the crop again from the Organize menu.'),
     buttons: [
       { label: t('Cancel'), value: 'cancel' },
+      ...(several ? [{ label: t('The {count} pages picked', { count: picked.length }), value: 'picked' }] : []),
       { label: t('All pages'), value: 'all' },
       { label: t('This page'), value: 'one', primary: true },
     ],
   });
   el.remove();
   if (!doc || choice === 'cancel') return;
-  doc.setCrop(choice === 'all' ? doc.pages.map((p) => p.id) : [pageId], box);
+  doc.setCrop(choice === 'all' ? doc.pages.map((p) => p.id) : choice === 'picked' ? picked : [pageId], box);
   editor.setTool('select');
   requestAnimationFrame(() => viewer.scrollToPage(pageId, false));
 });

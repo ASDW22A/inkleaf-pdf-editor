@@ -3469,20 +3469,50 @@ async function readOnlyFolderTest() {
     undo();
   }
 }
-// --- thumbnail selection after deleting pages ---------------------------------------
+// --- picking pages in the strip ------------------------------------------------------
 
 async function thumbAnchorTest() {
-  console.log('\nThumbnail selection after a delete (sample.pdf)');
+  console.log('\nPicking pages in the thumbnails (sample.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
   await waitForPages(win);
-  // shift-click after the anchor page was deleted must not throw
+  const picked = () => win.evaluate(() => [...document.querySelectorAll('.thumb.selected')].map((t) => Number(t.querySelector('.thumb-label').textContent)));
+  const counted = () => win.evaluate(() => {
+    const el = document.getElementById('pages-selection');
+    return { hidden: el.hidden, text: el.textContent ?? '' };
+  });
+
+  // Shift with nothing picked yet has no anchor to count from: it picks that page
+  await win.click('.thumb:nth-child(2)', { modifiers: ['Shift'] });
+  await win.waitForTimeout(150);
+  check('shift-click with nothing picked picks just that page', JSON.stringify(await picked()) === '[2]', JSON.stringify(await picked()));
+
+  await win.click('.thumb:nth-child(1)');
+  await win.click('.thumb:nth-child(3)', { modifiers: ['Control'] });
+  await win.waitForTimeout(150);
+  check('ctrl-click adds a page and leaves the one already picked', JSON.stringify(await picked()) === '[1,3]', JSON.stringify(await picked()));
+  check('the panel says how many pages are picked', (await counted()).text === '2 pages selected', JSON.stringify(await counted()));
+
+  // the range counts from the page clicked last (3), not from the first one
+  await win.click('.thumb:nth-child(2)', { modifiers: ['Shift'] });
+  await win.waitForTimeout(150);
+  check('shift-click takes the range from the page clicked last', JSON.stringify(await picked()) === '[2,3]', JSON.stringify(await picked()));
+  await win.click('.thumb:nth-child(1)');
+  await win.waitForTimeout(150);
+  check('a plain click forgets the rest', JSON.stringify(await picked()) === '[1]', JSON.stringify(await picked()));
+  check('one page picked says nothing in the panel', (await counted()).hidden);
+
+  await win.keyboard.press('Control+a');
+  await win.waitForTimeout(150);
+  check('Ctrl+A picks every page', (await picked()).length === 3, JSON.stringify(await picked()));
+
+  // shift-click after the anchor page was deleted must not throw, and still takes a range
   await win.click('.thumb:nth-child(2)');
   await win.hover('.thumb:nth-child(2) .thumb-frame');
   await win.click('.thumb:nth-child(2) [title="Delete page"]');
   await win.waitForTimeout(300);
   await win.click('.thumb:nth-child(1)', { modifiers: ['Shift'] });
   await win.waitForTimeout(200);
-  check('shift-click after deleting the anchor page works', errors.length === 0 && (await win.locator('.thumb.selected').count()) >= 1, errors.join('; '));
+  check('shift-click after deleting the anchor page works', errors.length === 0 && (await win.locator('.thumb.selected').count()) === 2, errors.join('; '));
   await quit(app, win);
 }
 // Extract and Split hand a file to the user, so a failed clean-up of deleted pages must stop them

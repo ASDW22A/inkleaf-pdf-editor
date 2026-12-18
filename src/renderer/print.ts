@@ -9,7 +9,7 @@
 
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
-import { parseRanges } from './page-tools';
+import { describePages, parseRanges } from './page-tools';
 import { loadPdf } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
@@ -26,9 +26,11 @@ const PREVIEW_DPI = 48;
 
 /**
  * Prints `doc`. `current` is the page on screen (zero-based), offered as
- * "Current page" in the preview.
+ * "Current page" in the preview; `selected` are the pages picked in the
+ * thumbnails, offered as "Selected pages" and chosen for you when there are
+ * more than one, the way Foxit prints the pages you picked.
  */
-export async function printDocument(doc: EditorDoc, progress: (done: number, total: number) => void, current = 0, beforePreview?: () => void): Promise<void> {
+export async function printDocument(doc: EditorDoc, progress: (done: number, total: number) => void, current = 0, selected: number[] = [], beforePreview?: () => void): Promise<void> {
   // an XFA form's own scripts get to run before and after it's printed (a
   // last check, a warning that it isn't finished yet)
   const { xfaOf } = await import('./xfa');
@@ -39,13 +41,13 @@ export async function printDocument(doc: EditorDoc, progress: (done: number, tot
     await scripts.before('prePrint');
   }
   try {
-    await printPages(doc, progress, current, beforePreview);
+    await printPages(doc, progress, current, selected, beforePreview);
   } finally {
     if (scripts && !scripts.failed) await scripts.before('postPrint');
   }
 }
 
-async function printPages(doc: EditorDoc, progress: (done: number, total: number) => void, current: number, beforePreview?: () => void): Promise<void> {
+async function printPages(doc: EditorDoc, progress: (done: number, total: number) => void, current: number, selected: number[], beforePreview?: () => void): Promise<void> {
   const { exportPdf } = await import('./exporter');
   // an XFA form is printed from a regular PDF copy, as its pages are HTML (xfa.ts)
   const { xfaOf, xfaToRegularPdf } = await import('./xfa');
@@ -85,7 +87,7 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     progress(pdf.numPages, pdf.numPages);
     beforePreview?.();
     const fingerprint = pdf.fingerprints?.[0] ?? null;
-    const picked = await choosePages(urls, sizes, Math.min(current, urls.length - 1), rememberedSettings(doc.path, fingerprint));
+    const picked = await choosePages(urls, sizes, Math.min(current, urls.length - 1), rememberedSettings(doc.path, fingerprint), selected);
     if (!picked) return;
     rememberSettings(doc.path, fingerprint, picked.settings);
 
@@ -154,9 +156,12 @@ const made: string[] = [];
  * (zero-based, in order), the page pictures to print them from and the
  * settings, or null if cancelled.
  */
-async function choosePages(urls: string[], sizes: { w: number; h: number }[], current: number, remembered: PrintSettings): Promise<{ pages: number[]; urls: string[]; settings: PrintSettings } | null> {
+async function choosePages(urls: string[], sizes: { w: number; h: number }[], current: number, remembered: PrintSettings, selected: number[] = []): Promise<{ pages: number[]; urls: string[]; settings: PrintSettings } | null> {
   const total = urls.length;
-  let chosen = urls.map((_, i) => i);
+  // the picked pages that still exist, in order: what "Selected pages" prints
+  const picked = selected.filter((i) => i >= 0 && i < total).sort((a, b) => a - b);
+  const hasPicked = picked.length > 1;
+  let chosen = hasPicked ? [...picked] : urls.map((_, i) => i);
   const settings: PrintSettings = { ...remembered, custom: { ...remembered.custom } };
   // the page pictures for each way of saving toner, made when first chosen
   const versions = new Map<TonerMode, string[]>([['off', urls]]);
@@ -173,9 +178,10 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
 
   const choice = (value: string, label: string, checked = false) =>
     h('label', { class: 'print-choice' }, h('input', { type: 'radio', name: 'print-pages', value, checked }), h('span', {}, label));
-  const all = choice('all', t('All pages ({n})', { n: total }), true);
+  const all = choice('all', t('All pages ({n})', { n: total }), !hasPicked);
   const one = choice('current', t('Current page ({n})', { n: current + 1 }));
   const some = choice('some', t('Pages:'));
+  const these = choice('selected', t('Selected pages ({pages})', { pages: describePages(picked) }), hasPicked);
   const range = h('input', { class: 'field-input print-range', type: 'text', placeholder: t('e.g. 1-3, 5'), spellcheck: 'false', 'aria-label': t('Pages to print') }) as HTMLInputElement;
   some.append(range);
   const summary = h('p', { class: 'field-hint print-summary' });
@@ -329,6 +335,7 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     const mode = (pagesForm.querySelector<HTMLInputElement>('input[name="print-pages"]:checked'))?.value;
     error.textContent = '';
     if (mode === 'current') chosen = [current];
+    else if (mode === 'selected') chosen = [...picked];
     else if (mode === 'some') {
       const parsed = range.value.trim() ? parseRanges(range.value, total) : t('Enter at least one page.');
       if (typeof parsed === 'string') {
@@ -418,7 +425,7 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     redraw();
   });
 
-  const pagesForm = h('div', { class: 'print-options' }, all, one, total > 1 ? some : '', summary, error, layoutBox, tonerBox);
+  const pagesForm = h('div', { class: 'print-options' }, all, one, hasPicked ? these : '', total > 1 ? some : '', summary, error, layoutBox, tonerBox);
   if (total < 2) one.remove();
   pagesForm.querySelectorAll('input[name="print-pages"]').forEach((r) => r.addEventListener('change', update));
   range.addEventListener('input', () => {
