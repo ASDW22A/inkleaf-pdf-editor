@@ -240,11 +240,36 @@ async function dialogBody(report: PrepareReport, keepFormFillable: boolean, name
  * The command itself: check the file, say what will be lost, then write the
  * copy. Nothing is written and nothing on screen changes if the person cancels.
  */
-export async function prepareToSendDialog(doc: EditorDoc, host: ToolHost): Promise<void> {
+
+/** The one choice this window makes, asked on its own when a macro captures it. */
+async function modalCapture(): Promise<boolean | void> {
+  const { modal } = await import('./ui');
+  const { h } = await import('./ui');
+  const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  box.checked = KEEP_FORMS_FILLABLE;
+  const body = h('div', {},
+    h('p', { class: 'modal-text' }, t('Prepare to send')),
+    h('p', { class: 'modal-text' }, t('The copy drops the file’s identifier, its author, program and dates, scripts, actions, attached files and hidden or risky comments, and draws annotations and form fields into the page.')),
+    h('label', { class: 'check' }, box, t(' Keep the form fillable')));
+  const go = await modal({
+    title: t('Prepare to send'),
+    body,
+    buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Use these settings'), value: 'ok', primary: true }],
+  });
+  if (go !== 'ok') return;
+  return box.checked;
+}
+
+export async function prepareToSendDialog(doc: EditorDoc, host: ToolHost, options: { capture?: boolean } = {}): Promise<boolean | void> {
   const [{ modal, toast }, { core }, { exportPdf }] = await Promise.all([
     import('./ui'), import('./core'), import('./exporter'),
   ]);
 
+  // a macro keeps the form choice and prepares at run time; nothing is written here
+  if (options.capture) {
+    const answer = await modalCapture();
+    return answer;
+  }
   const source = await host.withBusy(t('Reading the document…'), async () => (await exportPdf(doc, undefined, { requireCleanUp: true })).bytes);
   const make = (keepFormFillable: boolean) => prepare(source, { keepFormFillable, finalize: (bytes) => core.finalize(bytes) });
 

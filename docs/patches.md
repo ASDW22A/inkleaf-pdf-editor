@@ -91,6 +91,48 @@ rather than a diff to apply; this is the record of what was actually done.
   edited in place while keeping both would serve stale text; and a deep folder
   path truncates with an ellipsis rather than wrapping.
 
+## Run a macro over a folder - v3.4.76
+
+- **Behaviour:** Tools › Run a macro… (and All Tools, and the shared menu) builds
+  a named set of steps and runs it over a folder of PDFs. The builder takes a
+  folder, a name and two lists of steps: **Change the document** (page numbers,
+  header and footer, watermark, background, crop margins, rotate) and **Finish
+  the file** (compress, prepare to send, convert to Word, HTML or Markdown).
+  Each step opens the window the single-file command already opens, run against
+  a blank page, and keeps what that window set - so build time and run time share
+  one set of defaults. A conversion is always last and only one is allowed; Split,
+  Merge and Print are not steps, because they break one file in, one file out.
+- **What a run does:** one output per input, into a new folder beside the source
+  named after both ("Invoices (Compress and number)"), never inside it. One file
+  failing is a row in the report, never the end of the run. A file that needs a
+  password is skipped and named; one that opens with restrictions runs and its
+  row says "protection removed". A taken name counts up ("a (2).pdf") and the
+  report names both sides. The report is on screen and written as report.txt in
+  the output folder.
+- **Structural, not promised:** the run only reads the inputs and only writes
+  into the output folder, one file at a time, and only after every step has
+  succeeded; the output write refuses a target equal to any input; every write
+  goes through the app's safe write (temp beside the target, then rename).
+- **Adaptation:** the picture watermark's step carries the picture's data URL,
+  because WatermarkPicture.asset only means something inside the file it was
+  picked in. The builder reopens after each step is captured, because the app has
+  one modal at a time. compress and prepare gained a small capture mode that
+  returns their settings instead of applying them.
+- **Tests prove:** `tests/macros.mjs` (30 checks: what may be added, the order
+  the run applies steps in, moving within a group, the output folder name, the
+  (2) rule, the report's three outcomes and its wording, the macro as a file);
+  `tests/macros-run.mjs` (22 checks: seven files where the damaged one fails by
+  name and the locked one is skipped by name, five outputs, no output for either,
+  report.txt naming both, a stop ending the run, a conversion naming .docx, two
+  files with one name not overwriting each other, a restricted file's row saying
+  the protection went); `tests/macros-app.mjs` (16 checks in the real app on the
+  same seven files: five outputs beside the source, every input byte-identical by
+  sha256, no temp file left, report.txt naming the damaged file).
+- **Known gaps:** a macro cannot hold a range of "the current page" or "the
+  selected pages" (refused when it is built); OCR, password protect, enhance and
+  repair are not steps in v1; the report is written even when the person stops
+  early, so it lists only the files that were reached.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -106,6 +148,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.73 | Prepare to send | shipped |
 | 3.4.74 | Resizing a placed picture with Select | shipped |
 | 3.4.75 | Search a folder of PDFs | shipped |
+| 3.4.76 | Run a macro over a folder | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

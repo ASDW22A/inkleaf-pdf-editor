@@ -44,7 +44,7 @@ export function choices<T extends string>(name: string, options: { value: T; tit
 
 // --- compress -------------------------------------------------------------------
 
-export async function compressDialog(doc: EditorDoc, host: ToolHost) {
+export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { capture?: boolean } = {}): Promise<CompressLevel | void> {
   const level = choices<CompressLevel>('level', [
     { value: 'light', title: t('Light'), detail: t('Removes waste, keeps pictures as they are. Best quality.') },
     { value: 'balanced', title: t('Balanced'), detail: t('Resizes large photos. Good for email; looks the same on screen.') },
@@ -56,6 +56,8 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost) {
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Compress'), value: 'ok', primary: true }],
   });
   if (go !== 'ok') return;
+  // a macro keeps the level and compresses at run time; nothing is written here
+  if (options.capture) return level.value;
 
   const { pdf, report } = await host.withBusy(t('Compressing…'), async () => core.compress(await exported(doc), level.value));
   const saved = report.before - report.after;

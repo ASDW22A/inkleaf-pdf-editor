@@ -37,6 +37,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
     tools: [
       { title: msg('Compress PDF'), detail: msg('Make the file smaller.'), icon: 'file-archive', command: 'compress' },
       { title: msg('Prepare to Send'), detail: msg('A copy with the comments flattened and the sender’s details taken out.'), icon: 'send', command: 'prepare-to-send' },
+      { title: msg('Run a Macro'), detail: msg('A set of steps run over a whole folder of PDFs, with a report of what happened to each file.'), icon: 'list-ordered', command: 'macros' },
       { title: msg('Repair PDF'), detail: msg('Rescue a damaged file.'), icon: 'wrench', command: 'repair', standalone: true },
       { title: msg('OCR PDF'), detail: msg('Make scanned text searchable.'), icon: 'scan-text', command: 'ocr' },
       { title: msg('Enhance PDF'), detail: msg('Sharper, clearer scans and faded pages.'), icon: 'contrast', command: 'enhance' },

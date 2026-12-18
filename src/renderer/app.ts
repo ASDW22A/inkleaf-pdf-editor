@@ -425,6 +425,105 @@ async function offerRecovery() {
   }
 }
 
+/**
+ * Run a macro: build it, then run it over a folder, showing what it is doing
+ * and what happened to each file. Nothing is written until every step of a file
+ * has succeeded, and the inputs are only ever read.
+ */
+async function runMacroCommand(): Promise<void> {
+  const { macroBuilderDialog } = await import('./macros-dialog');
+  const { runMacro, defaultOutputDir } = await import('./macros-run');
+  const { EditorDoc } = await import('./document');
+  const { blankPdf } = await import('./page-tools');
+  const { modal, h } = await import('./ui');
+
+  const scratch = async () => EditorDoc.open(await blankPdf(595, 842), 'blank.pdf', null);
+  const built = await macroBuilderDialog(scratch, toolHost);
+  if (!built) return;
+
+  if (!built.run) {
+    const json = (await import('./macros')).serialiseMacro(built.macro);
+    await api.writeMacro(`${built.macro.id}.json`, json);
+    await modal({ title: t('Macro saved'), body: t('“{name}” is ready to run from Tools › Run a macro…', { name: built.macro.name }) });
+    return;
+  }
+
+  const listed = await api.scanFolder(built.folder);
+  let stop = false;
+  let done = 0;
+  const rows = h('div', { class: 'macro-rows' });
+  const line = h('p', { class: 'modal-text' }, t('Starting…'));
+  const close = await new Promise<() => void>((resolve) => {
+    modal({
+      title: built.macro.name,
+      body: h('div', {}, line, rows),
+      buttons: [{ label: t('Stop'), value: 'stop', primary: true }],
+      dismissValue: 'stop',
+      onOpen: (closeModal) => resolve(() => closeModal('stop')),
+    }).then(() => resolve(() => undefined));
+  });
+  void close;
+
+  const result = await runMacro(built.macro, listed.folder, listed.files, {
+    read: async (path) => new Uint8Array(await (await fetch(`app://inkleaf/@open?path=${encodeURIComponent(path)}`)).arrayBuffer()),
+    open: (bytes, name) => EditorDoc.open(bytes, name, null),
+    export: async (d) => (await exportPdf(d)).bytes,
+    finish: async (kind, bytes, step) => {
+      const { core } = await import('./core');
+      if (kind === 'compress') {
+        const out = await core.compress(bytes, String(step.settings.level ?? 'balanced') as never);
+        return { bytes: out.pdf, note: out.report.before > out.report.after ? undefined : 'already compact' };
+      }
+      const { prepare } = await import('./prepare-to-send');
+      const out = await prepare(bytes, { keepFormFillable: step.settings.keepFormFillable !== false } as never);
+      return { bytes: out.bytes, note: 'protection removed' };
+    },
+    convert: async (kind, bytes, d) => {
+      const { loadPdf } = await import('./pdf');
+      const loaded = await loadPdf(bytes);
+      const progress = (_page: number, _total: number) => undefined;
+      if (kind === 'word') {
+        const { pdfToWord } = await import('./word');
+        return { bytes: await pdfToWord(loaded, progress), name: d.name.replace(/\.pdf$/i, '.docx') };
+      }
+      const formats = await import('./export-formats');
+      const out = kind === 'html' ? await formats.pdfToHtml(loaded, d.name, progress) : await formats.pdfToMarkdown(loaded, progress);
+      return { bytes: new TextEncoder().encode(out), name: d.name.replace(/\.pdf$/i, kind === 'html' ? '.html' : '.md') };
+    },
+    apply: async (d, step) => {
+      const { applyDocumentStep } = await import('./macros-apply');
+      await applyDocumentStep(d, step);
+    },
+    inspect: async (bytes) => (await import('./core')).core.inspect(bytes),
+    write: (dir, name, bytes, inputs) => api.writeMacroOutput(dir, name, bytes, inputs),
+    outputDir: defaultOutputDir,
+  }, {
+    stopped: () => stop,
+    progress: ({ file, index, total }) => { line.textContent = t('{file} — {done} of {total}', { file, done: index + 1, total }); },
+    row: (r) => {
+      done++;
+      rows.append(h('p', { class: `macro-row ${r.outcome}` }, `${r.input} — ${r.note ?? (r.outcome === 'done' ? t('Done') : r.outcome)}`));
+    },
+  });
+
+  const { report } = result;
+  await modal({
+    title: t('Finished'),
+    body: h('div', {},
+      h('p', { class: 'modal-text' }, t('{done} done, {skipped} skipped, {failed} failed.', { done: report.done, skipped: report.skipped, failed: report.failed })),
+      h('p', { class: 'field-hint' }, result.folder)),
+    buttons: [
+      { label: t('Close'), value: 'close' },
+      { label: t('Open the folder'), value: 'folder', primary: true },
+    ],
+    validate: (value) => {
+      if (value === 'folder') api.showInFolder(result.folder);
+      return true;
+    },
+  });
+  void done;
+}
+
 const toolHost: ToolHost = {
   withBusy,
   progress,
@@ -1886,6 +1985,7 @@ async function run(command: Command) {
     case 'enhance': return toggleEnhance();
     case 'compress': return tool(t('Couldn’t compress this PDF'), () => compressDialog(doc!, toolHost));
     case 'prepare-to-send': return tool(t('Couldn’t prepare the copy'), async () => (await import('./prepare-to-send')).prepareToSendDialog(doc!, toolHost));
+    case 'macros': return runMacroCommand();
     case 'protect': return tool(t('Couldn’t protect this PDF'), () => protectDialog(doc!, toolHost));
     case 'secure-share': return tool(t('Couldn’t lock this PDF'), () => secureShareDialog(doc!, toolHost));
     case 'receive-code': return receiveCodeDialog();
@@ -3215,6 +3315,7 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
     { label: t('Recognise text (OCR)…'), icon: 'scan-text', command: 'ocr', action: () => run('ocr') },
     { label: t('Compress…'), icon: 'file-archive', command: 'compress', action: () => run('compress') },
     { label: t('Prepare to send…'), icon: 'send', command: 'prepare-to-send', action: () => run('prepare-to-send') },
+    { label: t('Run a macro…'), icon: 'list-ordered', command: 'macros', action: () => run('macros') },
     { label: t('Password protect…'), icon: 'shield-check', command: 'protect', action: () => run('protect') },
     { label: t('Share securely…'), icon: 'qr-code', command: 'secure-share', action: () => run('secure-share') },
     { label: t('Add watermark…'), icon: 'droplets', command: 'watermark', action: () => run('watermark') },
