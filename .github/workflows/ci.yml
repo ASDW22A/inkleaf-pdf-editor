@@ -142,3 +142,8 @@ jobs:
       # a narrow window folds what does not fit instead of cutting it
       - name: A narrow window keeps its buttons
         run: npm run test:layout-narrow
+
+      # an Arabic password that mixes scripts protects a copy qpdf opens, and a
+      # file qpdf protected with it opens in the app (SASLprep's bidi rule)
+      - name: An Arabic password, protected and opened
+        run: npm run test:protect-arabic

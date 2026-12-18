@@ -1,0 +1,25 @@
+--- a/src/encryption/algorithms.rs
++++ b/src/encryption/algorithms.rs
+@@ -443,7 +443,21 @@
+     /// This implements the first step of Algorithm 2.A as described in ISO 32000-2:2020 (PDF 2.0).
+     pub(crate) fn sanitize_password_r6(&self, password: &str) -> Result<Vec<u8>, DecryptionError> {
+         // Normalize the password with SASLprep (RFC 4013) and return its UTF-8 bytes.
+-        Ok(stringprep::saslprep(password)?.as_bytes().to_vec())
++        //
++        // INKLEAF PATCH (see core/vendor/README.md): SASLprep carries RFC 3454's
++        // bidirectional rule, which refuses any string that mixes right-to-left and
++        // left-to-right letters or that does not both start and end with an RTL letter.
++        // An ordinary Arabic password such as "كلمة-السر-٢٠٢٦" is refused for that
++        // reason, and the refusal came out as a decryption error: protection could not
++        // be written, and a file protected elsewhere with such a password could not be
++        // opened. The readers a protected copy has to open in (qpdf, poppler, pdf.js)
++        // run no stringprep at all and hash the bytes they were handed, so when SASLprep
++        // refuses a password we hash the password's own UTF-8 bytes instead of failing.
++        // When SASLprep accepts it, its output is used exactly as before.
++        Ok(match stringprep::saslprep(password) {
++            Ok(sanitized) => sanitized.as_bytes().to_vec(),
++            Err(_) => password.as_bytes().to_vec(),
++        })
+     }
+ 
+     /// Compute a file encryption key in order to encrypt/decrypt a document (revision 6 and

@@ -39,3 +39,13 @@ Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
   character at a time in visual left-to-right order, the reverse of how the
   line reads, which is what `tests/copy-arabic-chrome.mjs` needs and asserts.
   Regenerate with `node tests/fixtures-src/chrome-arabic/make.mjs`.
+
+- `arabic-password-qpdf.pdf`: `sample.pdf` protected by qpdf 10.6.3 with AES-256
+  (revision 6), user password "كلمة-السر-٢٠٢٦" and owner password
+  "owner-كلمة" - a password SASLprep refuses, because it ends with an
+  Arabic-Indic digit rather than an Arabic letter. It is what
+  `core/tests/arabic_password.rs` opens, and what proves the app can open an
+  Arabic-password file written by another program:
+
+      qpdf --encrypt "كلمة-السر-٢٠٢٦" "owner-كلمة" 256 -- \
+        tests/fixtures/sample.pdf tests/fixtures/arabic-password-qpdf.pdf

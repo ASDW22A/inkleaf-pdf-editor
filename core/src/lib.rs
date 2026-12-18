@@ -272,12 +272,27 @@ pub fn protect(bytes: &[u8], request: &ProtectRequest, seed: &[u8; 32]) -> CoreR
         permissions,
     };
     let state = EncryptionState::try_from(version).map_err(|e| format!("Couldn't set up encryption: {e}"))?;
+    let pages = doc.get_pages().len();
     doc.encrypt(&state).map_err(|e| format!("Couldn't encrypt the PDF: {e}"))?;
 
     // classic cross-reference table: object streams would hide objects from
     // the per-object encryption some readers expect
     let mut out = Vec::new();
     doc.save_to(&mut out).map_err(|e| format!("Couldn't write the PDF: {e}"))?;
+
+    // Read the copy back with the password it was given before handing it over.
+    // A file that cannot be opened again is worse than no file, and a password
+    // the encryption path handled differently from the open path would only
+    // show up here, not when the user tries the copy.
+    let reopen = if request.user_password.is_empty() { None } else { Some(request.user_password.as_str()) };
+    let copy = load(&out, reopen)
+        .map_err(|e| format!("The protected copy would not open again with its own password: {e}"))?;
+    if copy.get_pages().len() != pages {
+        return Err(format!(
+            "The protected copy came back with {} pages instead of {pages}.",
+            copy.get_pages().len()
+        ));
+    }
     Ok(out)
 }
 
