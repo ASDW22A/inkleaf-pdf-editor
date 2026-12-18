@@ -53,6 +53,8 @@ await win.waitForTimeout(400);
 const dirtyBefore = await win.evaluate(() => window.__inkleaf.getDoc().dirty);
 check('the document is dirty before the save', dirtyBefore === true);
 
+// arm the hold: it is off by default, so a save never waits for a test
+await win.evaluate(() => window.inkleaf.devSaveHoldArm?.());
 // start the save; it stops in the hold, after its snapshot
 void win.evaluate(() => window.__inkleaf.run('save')).catch(() => {});
 await win.waitForTimeout(1200);

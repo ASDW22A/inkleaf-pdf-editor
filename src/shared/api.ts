@@ -232,6 +232,7 @@ export interface InkleafApi {
   /** Asks for a folder and lists the PDFs in it, subfolders included. */
   pickFolder(): Promise<FolderPick | null>;
   /** A hold between a save's snapshot and its write. Present only in an unpackaged build. */
+  devSaveHoldArm?(): Promise<boolean>;
   devSaveHold?(): Promise<boolean>;
   devSaveRelease?(): Promise<boolean>;
   /** The macros kept in the app's data folder, by file and by name. */

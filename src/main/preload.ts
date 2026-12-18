@@ -27,6 +27,7 @@ const api: InkleafApi = {
   // a hold between a save's snapshot and its write, for tests only: absent from
   // a packaged build, because the main process registers no such channel there
   ...(process.env.INKLEAF_PACKAGED ? {} : {
+    devSaveHoldArm: () => ipcRenderer.invoke('dev:save-hold-arm'),
     devSaveHold: () => ipcRenderer.invoke('dev:save-hold'),
     devSaveRelease: () => ipcRenderer.invoke('dev:save-release'),
   }),

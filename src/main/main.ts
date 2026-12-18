@@ -940,7 +940,13 @@ function registerIpc() {
   process.env.INKLEAF_PACKAGED = app.isPackaged ? '1' : '';
   if (!app.isPackaged) {
     let release: (() => void) | null = null;
+    let armed = false;
+    // the hold is off until a test arms it: a save must never wait for a test
+    // that is not there
+    ipcMain.handle('dev:save-hold-arm', async () => { armed = true; return true; });
     ipcMain.handle('dev:save-hold', async () => {
+      if (!armed) return false;
+      armed = false;
       await new Promise<void>((resolve) => {
         release = resolve;
         // a hold nobody releases must never hang a save
