@@ -4,6 +4,7 @@ import { documentFont, Family } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { BASELINE, measureText } from './fonts';
 import { newId, rotateVec, unionBox } from './geometry';
+import { pageFontFacts } from './pdf-fonts';
 import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
 import type { PDFPageProxy } from './pdf';
 import type { PageView, Viewer } from './viewer';
@@ -63,42 +64,50 @@ export function textRuns(view: PageView): Promise<TextRun[]> {
 export function pageRuns(page: PDFPageProxy): Promise<TextRun[]> {
   let pending = cache.get(page);
   if (!pending) {
-    pending = page.getTextContent().then((content) => {
-      const runs: TextRun[] = [];
-      for (const item of content.items) {
-        if (!('str' in item) || !item.str.trim()) continue;
-        const [a, b, c, d, e, f] = item.transform as number[];
-        const size = Math.hypot(c, d) || Math.hypot(a, b);
-        if (!size || !item.width) continue;
-        const style = content.styles[item.fontName] ?? { fontFamily: '' };
-        if ((style as { vertical?: boolean }).vertical) continue;
-
-        // the real font name (e.g. "ABCDEF+Arial-BoldMT") tells us weight and slant
-        let name = '';
-        try {
-          const font = page.commonObjs.get(item.fontName) as { name?: string } | undefined;
-          name = font?.name ?? '';
-        } catch {
-          // fonts load lazily; if it isn't here yet we'll go by family alone
-        }
-        runs.push({
-          str: item.str,
-          x: e,
-          y: f,
-          width: item.width,
-          size,
-          angle: (Math.atan2(b, a) * 180) / Math.PI,
-          font: guessFamily(style.fontFamily, name),
-          bold: /bold|black|heavy|semibold|demi/i.test(name),
-          italic: /italic|oblique/i.test(name),
-          fontName: name,
-        });
-      }
-      return runs;
-    });
+    pending = readRuns(page);
     cache.set(page, pending);
   }
   return pending;
+}
+
+/**
+ * A page's runs, read the same way whether the page has ever been drawn: the
+ * fonts are waited for (pdf-fonts.ts), so a page nobody has drawn still knows
+ * its weights, its slants and the names Edit text needs to find the file's own
+ * font. A page that lost a font that way is not kept, so the next read can
+ * correct it rather than the rest of the session repeating it.
+ */
+async function readRuns(page: PDFPageProxy): Promise<TextRun[]> {
+  const content = await page.getTextContent();
+  const facts = await pageFontFacts(page, content.items.flatMap((item) => ('str' in item && item.str.trim() ? [item.fontName] : [])));
+  const runs: TextRun[] = [];
+  let lost = false;
+  for (const item of content.items) {
+    if (!('str' in item) || !item.str.trim()) continue;
+    const [a, b, c, d, e, f] = item.transform as number[];
+    const size = Math.hypot(c, d) || Math.hypot(a, b);
+    if (!size || !item.width) continue;
+    const style = content.styles[item.fontName] ?? { fontFamily: '' };
+    if ((style as { vertical?: boolean }).vertical) continue;
+
+    const font = facts.get(item.fontName);
+    if (font?.missing) lost = true;
+    const name = font?.name ?? '';
+    runs.push({
+      str: item.str,
+      x: e,
+      y: f,
+      width: item.width,
+      size,
+      angle: (Math.atan2(b, a) * 180) / Math.PI,
+      font: guessFamily(style.fontFamily, name),
+      bold: font?.bold ?? false,
+      italic: font?.italic ?? false,
+      fontName: name,
+    });
+  }
+  if (lost) cache.delete(page);
+  return runs;
 }
 
 export function runAt(runs: TextRun[], x: number, y: number, tol = 1): TextRun | null {

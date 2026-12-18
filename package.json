@@ -43,7 +43,8 @@
     "android:release": "node scripts/android.mjs --release",
     "test:update-estimate": "node --experimental-strip-types tests/update-estimate.mjs",
     "test:update-chip": "node scripts/build.mjs && node tests/update-chip-shots.mjs",
-    "test:differential": "node --experimental-strip-types tests/differential-size.mjs"
+    "test:differential": "node --experimental-strip-types tests/differential-size.mjs",
+    "test:font-weight": "node scripts/build.mjs && node tests/font-weight.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

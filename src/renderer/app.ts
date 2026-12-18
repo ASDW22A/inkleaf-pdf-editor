@@ -37,6 +37,7 @@ import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
+import type { PDFPageProxy } from './pdf';
 import { chooseSignature } from './signature';
 import { Thumbnails } from './thumbnails';
 import type { ImageAnnot, TextAnnot, Tool } from './types';
@@ -3724,7 +3725,13 @@ async function start() {
     exportBatch: async (d: EditorDoc, groups: string[][]) => (await import('./exporter')).exportBatch(d, groups),
     core: async () => (await import('./core')).core,
     xfaScripts: () => scriptsOf(xfaOf(doc)),
+    /** The text runs of any page, read the way Find, Compare and Edit text read them. */
+    pageRuns: async (page: PDFPageProxy) => (await import('./text-finder')).pageRuns(page),
+    /** Opens a PDF the way the app does, without showing it: a proxy whose pages were never drawn. */
+    openPdf: async (bytes: Uint8Array) => (await import('./pdf')).loadPdf(bytes),
     debug: {
+      /** The text pieces of a page, the way the Word, HTML, Markdown and Excel exports read them. */
+      pieces: async (page: PDFPageProxy) => (await import('./pdf-structure')).pieces(page),
       boxLines: (a: TextAnnot) => boxLines(a),
       /** How wide each drawn line really is, measured with the font it is drawn in. */
       lineWidths: (a: TextAnnot) => boxLines(a).map((line) => lineWidth(a, line, a.size)),

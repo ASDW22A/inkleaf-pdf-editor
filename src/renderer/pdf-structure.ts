@@ -10,6 +10,7 @@
 // export has its own way of finding columns).
 
 import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
+import { pageFontFacts } from './pdf-fonts';
 
 export interface Piece {
   str: string;
@@ -55,10 +56,10 @@ export interface PageStructure {
 
 /** Text pieces of a page, upright text only, in page coordinates. */
 export async function pieces(page: PDFPageProxy): Promise<Piece[]> {
-  // drawing the page once makes pdf.js load its fonts, which is how we learn
-  // their real names (and so bold and italic)
-  await page.getOperatorList();
   const content = await page.getTextContent();
+  // the fonts say which pieces are bold or italic, and which family stands in
+  // for them; pdf-fonts.ts waits for any this page has never had drawn
+  const facts = await pageFontFacts(page, content.items.flatMap((item) => ('str' in item && item.str.trim() ? [item.fontName] : [])));
   const out: Piece[] = [];
   for (const item of content.items) {
     // pdf.js bridges gaps with space-only items as wide as the gap; the gap
@@ -66,21 +67,17 @@ export async function pieces(page: PDFPageProxy): Promise<Piece[]> {
     if (!('str' in item) || !item.str.trim()) continue;
     const [a, b, , d, e, f] = item.transform as number[];
     if (Math.abs(b) > 0.01 * Math.abs(a)) continue; // turned text: skip
-    let name = '';
-    try {
-      name = (page.commonObjs.get(item.fontName) as { name?: string })?.name ?? '';
-    } catch {
-      // font not loaded; fall back to plain text
-    }
     const style = content.styles[item.fontName];
+    const font = facts.get(item.fontName);
+    const name = font?.name ?? '';
     out.push({
       str: item.str,
       x: e,
       y: f,
       size: Math.abs(d) || Math.abs(a),
       width: item.width,
-      bold: /bold|black|heavy|semibold|demi/i.test(name),
-      italic: /italic|oblique/i.test(name),
+      bold: font?.bold ?? false,
+      italic: font?.italic ?? false,
       font: /mono|courier|consol/i.test(`${name} ${style?.fontFamily ?? ''}`) ? 'Courier New'
         : /serif|times|georgia|garamond|cambria/i.test(name) && !/sans/i.test(name) ? 'Times New Roman' : 'Calibri',
     });
