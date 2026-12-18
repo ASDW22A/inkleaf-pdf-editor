@@ -41,11 +41,6 @@ interface Thumb {
  * selection or takes it out again, and Shift-click picks every page from the
  * one clicked last to this one. The page clicked last is the anchor; it stays
  * put while Shift-clicking, so the range grows and shrinks from it.
- *
- * One page picked on its own is a cursor, not a selection: it says which page
- * you are on, so it follows the current page when that moves, and one page has
- * one highlight. Two or more picked pages, and a Shift range even of one page,
- * are a selection the page commands work through, and they stay where they are.
  */
 export class Thumbnails extends EventTarget {
   readonly selected = new Set<string>();
@@ -56,13 +51,6 @@ export class Thumbnails extends EventTarget {
    * counts from the page that took its place instead of starting over.
    */
   private anchorIndex: number | null = null;
-  /**
-   * Whether the one page picked is a cursor rather than a selection. A plain
-   * click, or a Ctrl/Cmd-click that leaves one page, only says where you are,
-   * so it moves with the current page; a Shift range, even of one page, and any
-   * pick of two or more pages is a selection, and stays put.
-   */
-  private cursor = false;
   private thumbs = new Map<string, Thumb>();
   private observer: IntersectionObserver;
   private visible = new Set<string>();
@@ -99,14 +87,7 @@ export class Thumbnails extends EventTarget {
     list.parentElement?.addEventListener('scroll', () => {
       if (this.dragging.length) this.followPointer();
     }, { passive: true });
-    viewer.addEventListener('pagechange', () => {
-      // a page named on purpose takes the cursor with it; a page a scroll
-      // stopped on is only marked, and the cursor looks again when it settles
-      if (viewer.pageNamed) this.followCurrent();
-      else this.markCurrent();
-    });
-    // a scroll that ends leaves you on a page: the cursor goes where it stopped
-    viewer.container.addEventListener('scrollend', () => this.followCurrent(), { passive: true });
+    viewer.addEventListener('pagechange', () => this.markCurrent());
   }
 
   private get doc() {
@@ -123,7 +104,6 @@ export class Thumbnails extends EventTarget {
       this.selected.clear();
       this.anchor = null;
       this.anchorIndex = null;
-      this.cursor = false;
       return;
     }
     const ids = new Set(doc.pages.map((p) => p.id));
@@ -156,7 +136,7 @@ export class Thumbnails extends EventTarget {
       if (this.list.children[i] !== t.el) this.list.insertBefore(t.el, this.list.children[i] ?? null);
     });
     this.markSelection();
-    this.followCurrent();
+    this.markCurrent();
     this.schedule();
   }
 
@@ -281,19 +261,14 @@ export class Thumbnails extends EventTarget {
       if (!toggle) this.selected.clear();
       for (let i = first; i <= last; i++) this.selected.add(doc.pages[i].id);
       // the anchor stays where it was, so Shift again grows or shrinks the range
-      // a range is a pick even when it is one page long
-      this.cursor = false;
     } else if (toggle) {
       if (this.selected.has(id)) this.selected.delete(id);
       else this.selected.add(id);
       this.setAnchor(id);
-      // one page left after a Ctrl-click is the page you are on, not a pick
-      this.cursor = this.selected.size === 1;
     } else {
       this.selected.clear();
       this.selected.add(id);
       this.setAnchor(id);
-      this.cursor = true;
     }
     this.markSelection();
     this.viewer.scrollToPage(id);
@@ -326,7 +301,6 @@ export class Thumbnails extends EventTarget {
     if (!doc) return;
     doc.pages.forEach((p) => this.selected.add(p.id));
     if (doc.pages.length) this.setAnchor(doc.pages[doc.pages.length - 1].id);
-    this.cursor = false;
     this.markSelection();
   }
 
@@ -334,7 +308,6 @@ export class Thumbnails extends EventTarget {
   clearSelection() {
     if (!this.selected.size) return;
     this.selected.clear();
-    this.cursor = false;
     this.markSelection();
   }
 
@@ -364,25 +337,6 @@ export class Thumbnails extends EventTarget {
       t.el.setAttribute('aria-selected', String(on));
     }
     this.dispatchEvent(new CustomEvent('selectionchange', { detail: { count: this.selected.size } }));
-  }
-
-  /**
-   * Marks the page you are on, and takes the cursor with it: a lone pick is
-   * where you are, not a selection, so the pager, the page box, a press on a
-   * page and a jump all leave one page highlighted rather than two. A real
-   * selection stays where it is, and stays what the page commands act on.
-   */
-  private followCurrent() {
-    this.markCurrent();
-    const doc = this.doc;
-    const id = this.viewer.currentPageId;
-    if (!this.cursor || !doc || !id || doc.pageIndex(id) < 0) return;
-    if (this.selected.size === 1 && this.selected.has(id)) return;
-    this.selected.clear();
-    this.selected.add(id);
-    // the anchor is left alone: Shift counts from the page clicked last, and a
-    // page you only scrolled or jumped to is not a click
-    this.markSelection();
   }
 
   private markCurrent() {

@@ -380,21 +380,6 @@ export class Viewer extends EventTarget {
   private offsetsValid = false;
   /** A page a scroll of our own is on its way to (see scrollToPage). */
   private arriving: { id: string; top: number } | null = null;
-  /** Where the last scroll event found the view, for telling a jump from a nudge. */
-  private lastTop = 0;
-  /** Whether the page being announced is one named on purpose (see pageNamed). */
-  private naming = false;
-
-  /**
-   * Whether the page change being announced is a page named on purpose - the
-   * pager, the page box, a press on a page, a jump - rather than the page a
-   * scroll happened to stop on. Anything that follows the place moves only
-   * when the page was named, so a scroll does not drag it through the pages it
-   * passes.
-   */
-  get pageNamed(): boolean {
-    return this.naming;
-  }
   /** The annotation being drawn or dragged right now, painted on its own layer. */
   private liveTarget: { pageId: string; annotId: string } | null = null;
   /** Whether the page's own words are laid out for selecting (the Select tool). */
@@ -427,12 +412,7 @@ export class Viewer extends EventTarget {
       if (to && Math.abs(container.scrollTop - to.top) < 2) {
         this.arriving = null;
         this.setCurrentPage(to.id);
-      } else if (to && Math.abs(container.scrollTop - to.top) > Math.abs(this.lastTop - to.top)) {
-        // the scroll is heading away from the page that was asked for, so it is
-        // no longer on its way: whatever is moving the view now owns the place
-        this.arriving = null;
       }
-      this.lastTop = container.scrollTop;
       this.updateCurrentPage();
       this.scheduleRender(SETTLE_MS);
     }, { passive: true });
@@ -746,7 +726,6 @@ export class Viewer extends EventTarget {
     const c = this.container;
     const goal = Math.max(0, Math.min(top, c.scrollHeight - c.clientHeight));
     this.arriving = Math.abs(c.scrollTop - goal) > 2 ? { id, top: goal } : null;
-    this.lastTop = c.scrollTop;
     this.container.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
     this.setCurrentPage(id);
   }
@@ -760,12 +739,7 @@ export class Viewer extends EventTarget {
     if (!id || id === this.currentPageId) return;
     if (this.doc && this.doc.pageIndex(id) < 0) return;
     this.currentPageId = id;
-    this.naming = true;
-    try {
-      this.dispatchEvent(new CustomEvent('pagechange'));
-    } finally {
-      this.naming = false;
-    }
+    this.dispatchEvent(new CustomEvent('pagechange'));
   }
 
   /**
@@ -808,10 +782,6 @@ export class Viewer extends EventTarget {
     const doc = this.doc;
     if (!doc || !doc.pages.length) return;
     if (this.mode === 'single') return; // the page shown is the current one
-    // A page asked for is on its way: the page under the scroll is a page being
-    // passed, not the one you asked for, so the mark and the page box stay on
-    // the page named until the scroll lands.
-    if (this.arriving) return;
     if (!this.offsetsValid || this.offsets.length !== doc.pages.length) {
       this.offsets = doc.pages.map((ref) => this.views.get(ref.id)!.el.offsetTop);
       this.offsetsValid = true;
