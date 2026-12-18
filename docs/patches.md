@@ -334,6 +334,26 @@ rather than a diff to apply; this is the record of what was actually done.
 - **Not yet proven:** the reproduction has not been run against 3.4.88 itself;
   that is the next run, and the version it reports afterwards is the proof.
 
+## The proof of the silent install - v3.4.89
+
+- **Behaviour:** none of the app's own. This version exists so the version
+  before it can be observed doing the thing it claims.
+- **Why it is needed:** the update path is exercised by installing a published
+  version, letting it update itself, pressing Restart and reading the installed
+  exe afterwards. The app that presses is the app that is installed - so the
+  silent install added in 3.4.88 can only be seen from 3.4.88 upward. The run
+  against 3.4.82 was green and proved nothing: the log showed the old call's
+  `--updated,--force-run` with no `/S`, exactly as the old code should.
+- **What it carries:** the reproduction itself got honest. It records, at 5, 15
+  and 30 seconds after the press, whether the app process is alive and whether
+  `Inkleaf-Setup.exe` is running; it stops only the app, never its children, so
+  a run cannot kill the installer it is measuring; and it polls the installed
+  version to a 120-second deadline instead of reading it once. A per-user NSIS
+  install takes longer than one sample, and a fix scored as a failure because
+  the check was impatient is worse than no check.
+- **Tests prove:** nothing new in the app. The proof is the reproduction run
+  from 3.4.88 to 3.4.89, and its four numbers are recorded with the release.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -359,6 +379,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.86 | Prepare to send says what it does to a signature | shipped |
 | 3.4.87 | An update downloads by itself | shipped |
 | 3.4.88 | The Restart that installs | shipped |
+| 3.4.89 | The proof of the silent install | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

@@ -170,14 +170,25 @@ if (press && ready) {
   await sleep(5000);
 }
 
-try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
+// Only the app, and only if it is still there: killing its whole tree would
+// take the installer with it, because the installer is a child of the app. A
+// run that kills the thing it is measuring cannot say what happened.
+try {
+  const out = run('tasklist', ['/FI', `PID eq ${app.pid}`, '/NH', '/FO', 'CSV']);
+  if (out.includes(String(app.pid))) {
+    say('the app was still running; stopping only the app, not its children');
+    execFileSync('taskkill', ['/PID', String(app.pid), '/F'], { stdio: 'ignore' });
+  } else {
+    say('the app had already exited by itself');
+  }
+} catch {}
 
 // what is on disk now, read from the files rather than from a window. Give the
 // installer the time it needs after the app is gone: a version read the instant
 // the process dies says nothing about whether the install was going to happen.
 const before = versionOf(installed);
 let after = before;
-for (let i = 0; i < 12 && after === before; i += 1) {
+for (let i = 0; i < 24 && after === before; i += 1) {
   await sleep(5000);
   after = versionOf(installed);
   if (after !== before) say(`installed version changed to ${after} after ${(i + 1) * 5}s of waiting`);
