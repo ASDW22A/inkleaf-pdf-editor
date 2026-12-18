@@ -136,6 +136,15 @@ export interface ModalButton {
   value: string;
   primary?: boolean;
   danger?: boolean;
+  /** Starts greyed out; a dialog turns it on later through the handle it gets in onOpen. */
+  disabled?: boolean;
+}
+
+/** What a dialog gets once it's showing: ways to close it, and to change a button while it's open. */
+export interface ModalHandle {
+  close(value: string): void;
+  /** Greys a button out, or makes it live again, by the button's value. */
+  setDisabled(value: string, disabled: boolean): void;
 }
 
 /** Frame widths, in the order a dialog grows: 440, 640, 940, 1180 pixels. */
@@ -157,8 +166,8 @@ export interface ModalOptions {
   remember?: string;
   /** Runs before closing with a non-dismiss value; return false to stay open. */
   validate?: (value: string) => boolean | Promise<boolean>;
-  /** Called once the dialog is showing, with a way to close it from code. */
-  onOpen?: (close: (value: string) => void) => void;
+  /** Called once the dialog is showing, with a way to close it from code, and to change its buttons. */
+  onOpen?: (close: (value: string) => void, handle: ModalHandle) => void;
 }
 
 let openModals = 0;
@@ -303,13 +312,18 @@ export function modal(options: ModalOptions): Promise<string> {
       }
     };
 
+    // one button per value, so a dialog can grey one out while it's open
+    const buttonEls = new Map<string, HTMLButtonElement>();
     const footer = h('footer', { class: 'modal-actions' },
-      ...buttons.map((b) =>
-        h('button', {
+      ...buttons.map((b) => {
+        const el = h('button', {
           class: `btn${b.primary ? ' btn-primary' : ''}${b.danger ? ' btn-danger' : ''}`,
+          disabled: b.disabled === true,
           onclick: () => close(b.value),
-        }, b.label),
-      ),
+        }, b.label);
+        buttonEls.set(b.value, el);
+        return el;
+      }),
     );
 
     const head = h('header', { class: 'modal-head' }, h('h2', { class: 'modal-title', id: titleId() }, options.title));
@@ -392,7 +406,13 @@ export function modal(options: ModalOptions): Promise<string> {
     openModals++;
     modalStack.push(self);
     document.addEventListener('keydown', onKey, true);
-    options.onOpen?.((value) => void close(value));
+    options.onOpen?.((value) => void close(value), {
+      close: (value) => void close(value),
+      setDisabled: (value, disabled) => {
+        const el = buttonEls.get(value);
+        if (el) el.disabled = disabled;
+      },
+    });
     requestAnimationFrame(() => {
       backdrop.classList.add('show');
       if (floating && !geometry) {

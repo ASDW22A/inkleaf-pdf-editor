@@ -361,6 +361,8 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   const findBtn = h('button', { class: 'btn small btn-ghost', title: t('Look for scanners again') }, icon('refresh-cw'));
   const settingsBtn = h('button', { class: 'btn small btn-ghost scanner-settings-btn', title: t('Scanner settings'), 'aria-expanded': 'false' }, icon('sliders-horizontal'), t('Settings')) as HTMLButtonElement;
   const scannerNote = h('span', { class: 'field-hint scanner-note' });
+  // with no scanner, the two ways in that do work are named under the list
+  const scannerFallback = h('span', { class: 'field-hint scanner-fallback', hidden: true }, t('Use camera or Add photos… instead.'));
 
   // the settings: where the paper is, resolution, paper size, brightness and contrast
   const sourcePick = h('select', { class: 'field-input scanner-source' },
@@ -389,7 +391,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     field(t('Contrast'), contrast, contrastOut, resetLight),
     h('span', { class: 'field-hint scanner-settings-hint' }, t('Brightness and contrast also change the page you’re looking at, if it came from the scanner.')),
   );
-  const scannerBar = h('div', { class: 'scanner-bar', hidden: true }, scannerPick, scannerColor, settingsBtn, findBtn, scanBtn, settingsPanel, scannerNote);
+  const scannerBar = h('div', { class: 'scanner-bar', hidden: true }, scannerPick, scannerColor, settingsBtn, findBtn, scanBtn, settingsPanel, scannerNote, scannerFallback);
 
   const stored = loadStored();
   const settingsFor = (id: string): ScannerSettings => ({ ...DEFAULTS, ...(stored.scanners[id] ?? {}) });
@@ -487,29 +489,76 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     cameraBtn.hidden = false;
   };
 
+  const scannerPrompt = () => h('div', { class: 'scan-empty' }, icon('printer'), h('p', {}, t('Put the page face down on the scanner’s glass, close the lid, then press Scan page.')));
+  const nonePrompt = () => h('div', { class: 'scan-empty' }, icon('camera'), h('p', {}, t('No scanner was found. Use camera or Add photos… to bring the pages in.')));
+  /** The stage is showing the scanner's own instructions, so a search that finds nothing can replace them. */
+  let stageAwaitsScanner = false;
+
+  /**
+   * Nothing was found. Say so plainly, and point at the two ways in that do
+   * work; a search that finds no device leaves the scan button greyed out.
+   */
+  const noScanner = (message: string) => {
+    scannerPick.replaceChildren(new Option(t('No scanner found'), ''));
+    scannerPick.disabled = false;
+    scanBtn.disabled = true;
+    scannerNote.textContent = message;
+    scannerFallback.hidden = false;
+    cameraBtn.classList.add('suggested');
+    photosBtn.classList.add('suggested');
+    if (stageAwaitsScanner && !pages.length && !stream) {
+      stage.replaceChildren(nonePrompt());
+      stageAwaitsScanner = false;
+    }
+  };
+
+  // The list may only say "Looking for scanners…" for this long. The search
+  // itself is bounded in the main process; this is the backstop that keeps the
+  // dialog from waiting on it forever, whatever happens on the other side.
+  // Later than the main process's own budget (8 s), so this only fires when the
+  // search never answers: a real answer at 7 s arrives before it, not after.
+  const LOOK_MS = 10000;
+  let search = 0;
   const findScanners = async () => {
+    const mine = ++search;
     scannerPick.replaceChildren(new Option(t('Looking for scanners…'), ''));
     scannerPick.disabled = scanBtn.disabled = true;
     scannerNote.textContent = '';
+    scannerFallback.hidden = true;
+    cameraBtn.classList.remove('suggested');
+    photosBtn.classList.remove('suggested');
+    const patience = window.setTimeout(() => { if (mine === search) noScanner(''); }, LOOK_MS);
     const found = await api.listScanners!().catch(() => ({ ok: false as const, message: t('InkLeaf PDF couldn’t look for scanners.') }));
-    scannerPick.disabled = false;
+    clearTimeout(patience);
+    // a newer search already answered the list; this answer is stale
+    if (mine !== search) return;
     if (!found.ok || !found.scanners.length) {
-      scannerPick.replaceChildren(new Option(t('No scanner found'), ''));
-      scannerNote.textContent = found.ok
+      noScanner(found.ok
         ? t('Check the scanner is switched on and connected. Some printers need their maker’s full software for scanning, not just the printer driver.')
-        : (found.message ?? '');
+        : (found.message ?? ''));
       return;
     }
     scannerPick.replaceChildren(...found.scanners.map((s) => new Option(s.name, s.id)));
+    scannerPick.disabled = false;
     if (stored.last && found.scanners.some((s) => s.id === stored.last)) scannerPick.value = stored.last;
     show(settingsFor(scannerPick.value));
     scanBtn.disabled = false;
+    scannerFallback.hidden = true;
+    cameraBtn.classList.remove('suggested');
+    photosBtn.classList.remove('suggested');
+    if (!pages.length && !stream) {
+      stage.replaceChildren(scannerPrompt());
+      stageAwaitsScanner = true;
+    }
   };
   const openScanner = () => {
     if (stream) stopCamera();
     scannerBar.hidden = false;
     scannerBtn.hidden = true;
-    if (!pages.length) stage.replaceChildren(h('div', { class: 'scan-empty' }, icon('printer'), h('p', {}, t('Put the page face down on the scanner’s glass, close the lid, then press Scan page.'))));
+    if (!pages.length) {
+      stage.replaceChildren(scannerPrompt());
+      stageAwaitsScanner = true;
+    }
     void findScanners();
   };
   scannerBtn.addEventListener('click', openScanner);
@@ -551,6 +600,10 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     }
   });
 
+  // "Insert pages" only means something once there's a page to insert; the
+  // dialog turns it on and off as the strip changes.
+  let setInsert = (_disabled: boolean) => {};
+
   const refreshStrip = () => {
     strip.replaceChildren(...pages.map((p, i) => {
       const el = h('button', { class: `scan-thumb${p === current ? ' active' : ''}`, title: t('Page {n}', { n: i + 1 }) }, h('img', { src: p.thumb, alt: '' }), h('span', {}, String(i + 1)));
@@ -558,6 +611,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
       return el;
     }));
     count.textContent = pages.length ? t('{count, plural, one {# page} other {# pages}}', { count: pages.length }) : t('No pages yet');
+    setInsert(!pages.length);
   };
 
   const updateThumb = async (p: ScanPage) => {
@@ -655,6 +709,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
       requestAnimationFrame(draw);
     } else {
       pageTools.hidden = true;
+      stageAwaitsScanner = false;
       if (!stream) stage.replaceChildren(h('div', { class: 'scan-empty' }, icon('scan-line'), h('p', {}, pages.length ? t('Pick a page below to adjust it, or add more.') : t('Point your camera at a page, or add photos you’ve already taken.'))));
     }
     refreshStrip();
@@ -679,6 +734,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     pageTools.hidden = true;
     scannerBar.hidden = true;
     scannerBtn.hidden = !hasScanner;
+    stageAwaitsScanner = false;
     video.srcObject = stream;
     stage.replaceChildren(video);
     cameraBtn.hidden = true;
@@ -748,7 +804,11 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     size: 'lg',
     remember: 'scan',
     body,
-    buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: options.insert ? t('Insert pages') : t('Make PDF'), value: 'ok', primary: true }],
+    buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: options.insert ? t('Insert pages') : t('Make PDF'), value: 'ok', primary: true, disabled: !pages.length }],
+    onOpen: (_close, handle) => {
+      setInsert = (disabled) => handle.setDisabled('ok', disabled);
+      setInsert(!pages.length);
+    },
     validate: async (value) => {
       if (value === 'ok' && !pages.length) {
         toast(t('Add at least one page first.'), 'info');

@@ -61,7 +61,8 @@
     "test:print-refused": "node scripts/build.mjs && xvfb-run -a node tests/print-refused.mjs",
     "test:dialogs": "node scripts/build.mjs && xvfb-run -a node tests/dialog-frame.mjs",
     "test:prepare-signed": "node scripts/build.mjs && xvfb-run -a node tests/prepare-signed.mjs",
-    "test:drag-feel": "node scripts/build.mjs && xvfb-run -a node tests/drag-feel.mjs"
+    "test:drag-feel": "node scripts/build.mjs && xvfb-run -a node tests/drag-feel.mjs",
+    "test:scan-routes": "node scripts/build.mjs && xvfb-run -a node tests/scan-dialog-routes.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

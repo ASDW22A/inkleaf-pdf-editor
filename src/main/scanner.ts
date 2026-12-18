@@ -191,7 +191,7 @@ export function wiaCode(text: string): string | null {
 }
 
 async function wiaList(): Promise<Scanner[]> {
-  const { stdout } = await powershell(WIA_LIST, 30_000);
+  const { stdout } = await powershell(WIA_LIST, 10_000);
   const text = stdout.toString('utf8').trim();
   if (!text) return [];
   const parsed = JSON.parse(text) as Scanner | Scanner[];
@@ -239,7 +239,7 @@ async function twainList(bits: 32 | 64): Promise<Scanner[]> {
   const call = bits === 32
     ? 'try { [Inkleaf.Twain]::List($true) } catch { [Inkleaf.Twain]::List($false) }'
     : '[Inkleaf.Twain]::List($false)';
-  const { stdout } = await powershell(twainScript(call), 45_000, bits);
+  const { stdout } = await powershell(twainScript(call), 12_000, bits);
   return parseTwainList(stdout.toString('utf8'), bits);
 }
 
@@ -283,7 +283,7 @@ class SaneMissing extends Error {}
 
 async function saneList(): Promise<Scanner[]> {
   try {
-    const { stdout } = await run('scanimage', ['-L'], { timeout: 60_000 });
+    const { stdout } = await run('scanimage', ['-L'], { timeout: 10_000 });
     return parseScanimageList(stdout.toString('utf8'))
       // network scanners SANE finds through its AirScan add-on are listed by Inkleaf's own eSCL
       .filter((s) => !/^(airscan|escl):/i.test(s.id))
@@ -365,11 +365,28 @@ export function scanningSupported(): boolean {
 const LABEL: Record<string, string> = { wia: 'WIA', twain: 'TWAIN', escl: 'eSCL', sane: '' };
 
 /**
- * Every scanner that can be reached now, through any of the ways above. Can
- * take a few seconds while devices wake up. One way failing doesn't hide the
- * others; if nothing is found and a way failed, that's what's reported.
+ * How long a search for scanners may take in all. A driver that is going to
+ * answer does so inside this; one that hangs is left out rather than leaving the
+ * dialog saying "Looking for scanners…" with no end to it.
  */
-export async function listScanners(t: Relay): Promise<Scanner[]> {
+// Eight seconds, not six: the ways below are cut at 10, 10 and 12 seconds, so a
+// scanner that answers at seven is inside the budget and fills the list. The
+// dialog's own backstop sits later still, so it can only fire if the search
+// never answers at all - the two clocks cannot race each other to an empty list.
+export const LIST_BUDGET_MS = 8000;
+
+/**
+ * Every scanner that can be reached now, through any of the ways above. One way
+ * failing doesn't hide the others; if nothing is found and a way failed, that's
+ * what's reported.
+ *
+ * The search is bounded: a way that hasn't answered by `budgetMs` is left out
+ * and the dialog is told what was found so far. Scanning drivers are the last
+ * thing to answer on a computer where they are half-installed, and a list that
+ * says "Looking for scanners…" for a minute is no use to anyone; a scanner that
+ * is really there answers well inside this.
+ */
+export async function listScanners(t: Relay, budgetMs = LIST_BUDGET_MS): Promise<Scanner[]> {
   const ways: [string, Promise<Scanner[]>][] = [];
   if (process.platform === 'win32') {
     ways.push(['wia', wiaList()], ['twain', twainList(32)], ['twain', twainList(64)]);
@@ -377,13 +394,21 @@ export async function listScanners(t: Relay): Promise<Scanner[]> {
   if (process.platform === 'linux') ways.push(['sane', saneList()]);
   ways.push(['escl', esclList()]);
 
-  const results = await Promise.allSettled(ways.map(([, p]) => p));
+  // one shared clock: every way gets the same time, and the slow ones are simply
+  // not waited for. Their own promises settle later and are ignored.
+  const late = new Promise<{ late: true }>((resolve) => setTimeout(() => resolve({ late: true }), budgetMs));
+  const results = await Promise.all(ways.map(([way, p]) => Promise.race([
+    p.then((found) => ({ way, found }), (error: unknown) => ({ way, error })),
+    late,
+  ])));
+
   const found: Scanner[] = [];
   let problem: unknown = null;
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled') found.push(...r.value);
-    else if (!problem || ways[i][0] === 'wia' || r.reason instanceof SaneMissing) problem = r.reason;
-  });
+  for (const r of results) {
+    if ('late' in r) continue;
+    if ('found' in r) found.push(...r.found);
+    else if (!problem || r.way === 'wia' || r.error instanceof SaneMissing) problem = r.error;
+  }
 
   // the same scanner reached two ways gets its way named, so the two can be told apart
   const counts = new Map<string, number>();
@@ -392,6 +417,7 @@ export async function listScanners(t: Relay): Promise<Scanner[]> {
     const label = LABEL[s.id.split(':')[0]];
     return (counts.get(s.name.toLowerCase()) ?? 0) > 1 && label ? { ...s, name: `${s.name} (${label})` } : s;
   });
+  // nothing found and nothing to explain: the dialog says no scanner was found
   if (named.length || !problem) return named;
 
   if (problem instanceof SaneMissing) {

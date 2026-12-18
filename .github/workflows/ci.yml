@@ -134,3 +134,7 @@ jobs:
       # primary, Tab kept inside, Enter meaning the primary, in both languages
       - name: One frame for every dialog
         run: npm run test:dialogs
+
+      # the scanner's two doors say different things, in both languages
+      - name: The scanner's two doors
+        run: npm run test:scan-routes

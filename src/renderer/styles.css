@@ -464,12 +464,23 @@ button:disabled { cursor: default; }
   color: var(--ink);
   font-weight: 580;
 }
-.btn:hover { background: var(--panel-2); }
+.btn:hover:not(:disabled) { background: var(--panel-2); }
+.btn:disabled {
+  /* a greyed button reads as greyed on both palettes: the flat panel colour and
+     muted ink, not the accent at a lower opacity, which looks live on dark */
+  cursor: default;
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--ink-3);
+}
+.btn-ghost:disabled { background: transparent; border-color: transparent; }
 .btn .icon { width: 17px; height: 17px; }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
-.btn-ghost:hover { color: var(--ink); }
+.btn-ghost:hover:not(:disabled) { color: var(--ink); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
+.btn-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+/* the way in that does work, when the one asked for doesn't */
+.btn.suggested { border-color: var(--accent); color: var(--accent); }
 .btn-danger { color: var(--danger); }
 .btn-danger.btn-primary { background: var(--danger); border-color: var(--danger); color: var(--danger-ink); }
 
@@ -2991,7 +3002,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .scanner-custom input { width: 64px; height: 30px; font-size: 12.5px; }
 .scanner-custom select { width: auto; flex: none; }
 .scanner-settings-hint { grid-column: 1 / -1; }
-.scanner-note { flex-basis: 100%; }
+.scanner-note, .scanner-fallback { flex-basis: 100%; }
 .scanner-note:empty { display: none; }
 .scan-empty .spinner.large { width: 34px; height: 34px; border-width: 3px; color: var(--accent); }
 
