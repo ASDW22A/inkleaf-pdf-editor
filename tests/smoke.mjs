@@ -1407,9 +1407,13 @@ async function uiLanguageTest() {
     const lang = await win.evaluate(() => [document.documentElement.lang, document.documentElement.dir]);
     check(`${code}: html lang and direction are set`, lang[0] === code && lang[1] === (code === 'ar' ? 'rtl' : 'ltr'), lang.join(' '));
 
-    // a message built at run time, with a plural inside it
+    // a message built at run time, with a plural inside it. The count inside a
+    // sentence is written in the sentence's own digits: Arabic-Indic in Arabic,
+    // Western elsewhere. Asserting a bare '3' would pass only while Arabic was
+    // getting Western digits, which is the thing the digit rule changed.
     const status = await win.evaluate(() => window.__inkleaf.t('{count, plural, one {# page} other {# pages}}', { count: 3 }));
-    check(`${code}: run-time messages come out translated (“${status}”)`, status.includes('3') && !status.includes('pages'));
+    const three = code === 'ar' ? '٣' : '3';
+    check(`${code}: run-time messages come out translated (“${status}”)`, status.includes(three) && !status.includes('pages'), status);
 
     // menus open on the right side for right-to-left languages, and stay on screen
     await win.click('[data-menu="tools"]');
