@@ -339,6 +339,22 @@ export interface ViewerHooks {
 
 export type ReadingMode = 'continuous' | 'spread' | 'single';
 
+/**
+ * A spot on a page, remembered by where it is in the window, so that the same
+ * spot can be put back after the page changes shape (see Viewer.viewAnchor).
+ */
+interface ViewAnchor {
+  pageId: string;
+  /** The page's rotation when the spot was taken. */
+  rotation: number;
+  /** How far across and how far down the page the spot is, 0 to 1. */
+  u: number;
+  v: number;
+  /** Where the spot was, in the window's own coordinates. */
+  x: number;
+  y: number;
+}
+
 export class Viewer extends EventTarget {
   doc: EditorDoc | null = null;
   scale = 1;
@@ -355,6 +371,8 @@ export class Viewer extends EventTarget {
   /** Page tops in document order, for finding the current page quickly. */
   private offsets: number[] = [];
   private offsetsValid = false;
+  /** A page a scroll of our own is on its way to (see scrollToPage). */
+  private arriving: { id: string; top: number } | null = null;
   /** The annotation being drawn or dragged right now, painted on its own layer. */
   private liveTarget: { pageId: string; annotId: string } | null = null;
   /** Whether the page's own words are laid out for selecting (the Select tool). */
@@ -381,9 +399,28 @@ export class Viewer extends EventTarget {
 
     container.addEventListener('scroll', () => {
       this.lastScroll = performance.now();
+      // A scroll we started arrives at the page that was asked for. Until it
+      // does, the pages it passes would otherwise take the place on the way.
+      const to = this.arriving;
+      if (to && Math.abs(container.scrollTop - to.top) < 2) {
+        this.arriving = null;
+        this.setCurrentPage(to.id);
+      }
       this.updateCurrentPage();
       this.scheduleRender(SETTLE_MS);
     }, { passive: true });
+    // Scrolling by hand means the page asked for is no longer wanted.
+    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; }, { passive: true });
+
+    // A press on a page says which page you are on. In two-page view both are
+    // on screen, so the press is what tells the one you mean from the other.
+    pagesEl.addEventListener('pointerdown', (e) => {
+      const view = this.viewAt(e.target);
+      if (!view) return;
+      this.arriving = null;
+      this.setCurrentPage(view.ref.id);
+    }, true);
+
     new ResizeObserver(() => {
       this.offsetsValid = false;
       this.scheduleRender(0);
@@ -447,6 +484,12 @@ export class Viewer extends EventTarget {
     }
 
     let previous: HTMLElement | null = null;
+    // Where the middle of the window is on the page under it, and how big the
+    // pages were, before anything changes: a page turned on its side is a
+    // different shape, which moves everything around it and leaves the window
+    // looking at blank paper with the words off to the side.
+    const anchor = this.viewAnchor();
+    const shapes = this.pageShapes();
     for (const ref of doc.pages) {
       let view = this.views.get(ref.id);
       if (!view) {
@@ -464,6 +507,7 @@ export class Viewer extends EventTarget {
       previous = view.el;
     }
     this.layout();
+    if (anchor && this.shapesChanged(shapes)) this.restoreAnchor(anchor);
     this.updateCurrentPage();
     if (this.mode === 'single') this.showOnly(fallback ?? this.currentPageId ?? doc.pages[0]?.id ?? null);
   }
@@ -531,6 +575,71 @@ export class Viewer extends EventTarget {
     this.pagesEl.style.setProperty('--page-gap', `${PAGE_GAP}px`);
     this.offsetsValid = false;
     this.scheduleRender(0);
+  }
+
+  /** How big each page is on screen now, by id: what turning a page changes. */
+  private pageShapes(): Map<string, string> {
+    const shapes = new Map<string, string>();
+    for (const [id, view] of this.views) {
+      const { offsetWidth: w, offsetHeight: h } = view.el;
+      if (w && h) shapes.set(id, `${w}x${h}`);
+    }
+    return shapes;
+  }
+
+  /** Whether a page that was there before and is there now has changed shape. */
+  private shapesChanged(before: Map<string, string>): boolean {
+    for (const [id, shape] of this.pageShapes()) {
+      const was = before.get(id);
+      if (was !== undefined && was !== shape) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The page under the middle of the window, and where on it that middle falls.
+   * Turning a page makes it a different shape, so everything around it moves:
+   * the words that were in the middle of the window are somewhere else after.
+   */
+  private viewAnchor(): ViewAnchor | null {
+    const doc = this.doc;
+    if (!doc) return null;
+    const c = this.container;
+    const x = c.scrollLeft + c.clientWidth / 2;
+    const y = c.scrollTop + c.clientHeight / 2;
+    for (const ref of doc.pages) {
+      const view = this.views.get(ref.id);
+      const el = view?.el;
+      if (!view || !el || el.hidden || !el.offsetWidth || !el.offsetHeight) continue;
+      if (x < el.offsetLeft || x > el.offsetLeft + el.offsetWidth) continue;
+      if (y < el.offsetTop || y > el.offsetTop + el.offsetHeight) continue;
+      // the view's own ref still holds the rotation it is drawn at
+      return {
+        pageId: ref.id,
+        rotation: view.ref.rotation,
+        u: (x - el.offsetLeft) / el.offsetWidth,
+        v: (y - el.offsetTop) / el.offsetHeight,
+        x,
+        y,
+      };
+    }
+    return null;
+  }
+
+  /** Scrolls so the spot a viewAnchor() took is under the middle of the window again. */
+  private restoreAnchor(a: ViewAnchor) {
+    const view = this.views.get(a.pageId);
+    const el = view?.el;
+    if (!view || !el || !el.offsetWidth || !el.offsetHeight) return;
+    // the page turned since the spot was taken, so the spot is elsewhere on it
+    let { u, v } = a;
+    const turn = (((view.ref.rotation - a.rotation) % 360) + 360) % 360;
+    if (turn === 90) [u, v] = [1 - a.v, a.u];
+    else if (turn === 180) [u, v] = [1 - a.u, 1 - a.v];
+    else if (turn === 270) [u, v] = [a.v, 1 - a.u];
+    const c = this.container;
+    c.scrollLeft += el.offsetLeft + u * el.offsetWidth - a.x;
+    c.scrollTop += el.offsetTop + v * el.offsetHeight - a.y;
   }
 
   // --- zoom ------------------------------------------------------------------
@@ -602,7 +711,28 @@ export class Viewer extends EventTarget {
       return;
     }
     const top = into > 0 ? view.el.offsetTop + into : view.el.offsetTop - PAGE_GAP / 2;
+    // The page asked for is the page you are on. Two pages side by side share
+    // one scroll position, so the scroll alone cannot say which of the pair
+    // was picked; and a scroll that has to travel passes other pages on the
+    // way, which would otherwise claim the place. So it is set now, and set
+    // again when the scroll lands.
+    const c = this.container;
+    const goal = Math.max(0, Math.min(top, c.scrollHeight - c.clientHeight));
+    this.arriving = Math.abs(c.scrollTop - goal) > 2 ? { id, top: goal } : null;
     this.container.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+    this.setCurrentPage(id);
+  }
+
+  /**
+   * Makes a page the current one: the one a press on the page, the page box or
+   * a thumbnail asked for. A page's own idea of where you are (see
+   * updateCurrentPage) keeps it while it is still on screen.
+   */
+  setCurrentPage(id: string | null) {
+    if (!id || id === this.currentPageId) return;
+    if (this.doc && this.doc.pageIndex(id) < 0) return;
+    this.currentPageId = id;
+    this.dispatchEvent(new CustomEvent('pagechange'));
   }
 
   /**
@@ -627,6 +757,14 @@ export class Viewer extends EventTarget {
       }
     }
     if (at < 0) return 0;
+    // Two pages side by side start at the same height, so the loop stops on the
+    // pair's right-hand page. The place is the pair's first page, the one you
+    // are on, so that a file reopened in two-page view comes back to the same
+    // page the pager names.
+    if (this.mode === 'spread') {
+      const rowTop = this.views.get(doc.pages[at].id)!.el.offsetTop;
+      while (at > 0 && Math.abs(this.views.get(doc.pages[at - 1].id)!.el.offsetTop - rowTop) < 1) at--;
+    }
     const el = this.views.get(doc.pages[at].id)!.el;
     const down = el.offsetHeight > 0 ? (top - el.offsetTop) / el.offsetHeight : 0;
     // a little way into the gap above a page still counts as its top
@@ -649,7 +787,16 @@ export class Viewer extends EventTarget {
       if (this.offsets[mid] <= probe) lo = mid;
       else hi = mid - 1;
     }
-    const current = doc.pages[lo].id;
+    // Two pages side by side start at the same height, so the search lands on
+    // the second of the pair: the right-hand page, which is not the page you
+    // are on. Walk out to the whole row and take the first page of it, the one
+    // the pair is read from. A page picked on purpose (pressed on the page, or
+    // chosen in the thumbnails) keeps the place while its row is on screen.
+    let first = lo, last = lo;
+    while (first > 0 && Math.abs(this.offsets[first - 1] - this.offsets[lo]) < 1) first--;
+    while (last < this.offsets.length - 1 && Math.abs(this.offsets[last + 1] - this.offsets[lo]) < 1) last++;
+    const picked = doc.pages.slice(first, last + 1).some((ref) => ref.id === this.currentPageId);
+    const current = picked ? this.currentPageId! : doc.pages[first].id;
     if (current !== this.currentPageId) {
       this.currentPageId = current;
       this.dispatchEvent(new CustomEvent('pagechange'));
