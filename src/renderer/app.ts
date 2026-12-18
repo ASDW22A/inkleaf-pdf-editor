@@ -41,7 +41,9 @@ import {
 import type { PDFPageProxy } from './pdf';
 import { chooseSignature } from './signature';
 import { Thumbnails } from './thumbnails';
-import type { ImageAnnot, TextAnnot, Tool } from './types';
+import { linkDialog as createLinkDialog } from './link-dialog';
+import { mailtoUri, namedDestinationsIn } from './link-targets';
+import type { ImageAnnot, LinkAnnot, TextAnnot, Tool } from './types';
 import { pageRange } from './page-range';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
@@ -1913,6 +1915,7 @@ async function run(command: Command) {
     case 'form-builder': return editor.setTool('field');
     // Foxit's other way in: drag a box on the page, and the window opens on it
     case 'crop-drag': return editor.setTool('crop');
+    case 'link': return editor.setTool('link');
     case 'crop': {
       const pageId = viewer.currentPageId ?? undefined;
       return tool(t('Couldn’t open the crop window'), async () => {
@@ -2411,6 +2414,49 @@ editor.addEventListener('crop', async (event) => {
   editor.setTool('select');
   const { openCropWindow } = await import('./crop-window');
   await openCropWindow(doc, { pageId, box, picked });
+});
+
+
+// --- links: made, and followed -----------------------------------------------------------------
+
+editor.addEventListener('link-created', async (event) => {
+  const { pageId, box } = (event as CustomEvent<{ pageId: string; box: Box }>).detail;
+  if (!doc) return;
+  const choice = await createLinkDialog({
+    title: t('Add Link'),
+    target: null,
+    border: { color: '#1a73e8', width: 1, style: 'solid', highlight: 'invert' },
+    pages: doc.pages.map((p, i) => ({ id: p.id, label: String(i + 1) })),
+    named: await namedDestinationsIn(doc.sources.get(doc.mainSource)!.pdf),
+    where: { pageId, down: 0 },
+    onPageId: pageId,
+  });
+  if (!choice) return;
+  const link: LinkAnnot = { id: newId('link'), type: 'link', ...box, target: choice.target, border: choice.border, fileRef: undefined };
+  doc.addAnnot(pageId, link);
+  editor.select({ pageId, id: link.id });
+});
+
+editor.addEventListener('link-open', (event) => {
+  const { pageId, id } = (event as CustomEvent<{ pageId: string; id: string }>).detail;
+  const current = doc;
+  const link = current?.annots(pageId).find((a) => a.id === id);
+  if (!current || link?.type !== 'link') return;
+  const target = link.target;
+  if (target.kind === 'url') {
+    api.openExternal(target.url);
+    return;
+  }
+  if (target.kind === 'email') {
+    api.openExternal(mailtoUri(target));
+    return;
+  }
+  const page = target.pageId;
+  if (!page || current.pageIndex(page) < 0) {
+    toast(t('That page is no longer here.'), 'error');
+    return;
+  }
+  viewer.scrollToPage(page, true, target.down ?? 0);
 });
 
 // --- sidebar: pages, bookmarks, comments ---------------------------------------------------------
