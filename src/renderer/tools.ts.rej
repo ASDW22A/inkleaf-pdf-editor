@@ -1,0 +1,34 @@
+diff a/src/renderer/tools.ts b/src/renderer/tools.ts	(rejected hunks)
+@@ -229,6 +229,11 @@ export async function decorDialog(doc: EditorDoc) {
+   const footSection = bandSection(foot);
+   const headToggle = toggle(!!d.header, msg('Header'), headSection);
+   const footToggle = toggle(!!d.footer, msg('Footer'), footSection);
++  // a header and footer set in the Header and Footer window owns the six slots;
++  // showing these older toggles here would quietly ignore whatever was set there
++  if (d.hf) {
++    for (const row of [headToggle.row, headSection, footToggle.row, footSection]) row.hidden = true;
++  }
+ 
+   const choice = await modal({
+     title: t('Watermark, page numbers & headers'),
+@@ -236,9 +241,10 @@ export async function decorDialog(doc: EditorDoc) {
+     body: h('div', { class: 'decor-dialog' },
+       wmToggle.row, wmSection,
+       pnToggle.row, pnSection,
++      d.hf ? h('p', { class: 'field-hint' }, t('The header and footer are set in the Header and Footer window. Everything here leaves them alone.')) : null,
+       headToggle.row, headSection,
+       footToggle.row, footSection,
+-      h('p', { class: 'field-hint' }, t('In headers and footers, {page}, {total}, {date} and {file} are filled in for each page. Everything here is applied to every page and saved into the file.'))),
++      d.hf ? null : h('p', { class: 'field-hint' }, t('In headers and footers, {page}, {total}, {date} and {file} are filled in for each page. Everything here is applied to every page and saved into the file.'))),
+     buttons: [
+       { label: t('Remove all'), value: 'clear', danger: true },
+       { label: t('Cancel'), value: 'cancel' },
+@@ -258,6 +264,8 @@ export async function decorDialog(doc: EditorDoc) {
+   };
+   const [vertical, align] = pnWhere.value.split('-') as ['top' | 'bottom', TextAlign];
+   const next: Decor = {
++    // the Header and Footer window's six slots, which this dialog doesn't touch
++    hf: d.hf ?? null,
+     watermark: wmToggle.box.checked && wmText.value.trim()
+       ? { text: wmText.value.trim(), size: num(wmSize, 72, 12, 200), color: wmColour, opacity: Number(wmOpacity.value) / 100, diagonal: wmDiagonal.checked }
+       : null,

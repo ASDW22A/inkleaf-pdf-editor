@@ -146,6 +146,7 @@ export const MENU: MenuSection[] = [
       { label: msg('Receive a File…'), command: 'receive-file' },
       { label: msg('Remove a Password…'), command: 'unlock' },
       { label: msg('Add Watermark…'), command: 'watermark' },
+      { label: msg('Header & Footer…'), command: 'header-footer' },
       { label: msg('Add Background…'), command: 'background' },
       { label: msg('Page Numbers, Headers & Footers…'), command: 'decor' },
       { label: msg('Repeated Parts…'), command: 'repeated-parts' },

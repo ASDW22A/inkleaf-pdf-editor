@@ -398,6 +398,8 @@ export interface Decor {
   numbers: PageNumbers | null;
   header: Band | null;
   footer: Band | null;
+  /** The Header and Footer window's six slots. Older files have only `header` and `footer`. */
+  hf?: HeaderFooter | null;
 }
 
 export interface OutlineItem {
@@ -431,3 +433,145 @@ export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
   | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'shade' | 'redact'
   | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object';
+
+// --- header and footer ---------------------------------------------------------
+/** How the numbers a header or footer prints are written. */
+
+export type NumberFormat = 'western' | 'arabic-indic' | 'roman-lower' | 'roman-upper' | 'letters-lower' | 'letters-upper';
+
+
+
+/** The type the header and footer are set in, shared by all six slots. */
+
+export interface HfFont {
+
+  font: FontFamily;
+
+  /** A document or installed font, when one is chosen. */
+
+  family?: string;
+
+  size: number;
+
+  color: string;
+
+  bold: boolean;
+
+  italic: boolean;
+
+}
+
+
+
+/** Which pages the header and footer go on. */
+
+export interface HfRange {
+
+  /** 'current' only while the window is open; it is resolved before the settings are stored. */
+
+  mode: 'all' | 'current' | 'range' | 'odd' | 'even';
+
+  from: number;
+
+  to: number;
+
+  /** Number the pages in the order they would be printed, last page first. */
+
+  reverse: boolean;
+
+}
+
+
+
+/** The page-number macro's own settings. */
+
+export interface HfNumbers {
+
+  format: NumberFormat;
+
+  /** The number the first page in the range gets. */
+
+  start: number;
+
+}
+
+
+
+/** How a {date} macro writes the date. */
+
+export type HfDateFormat = 'locale' | 'short' | 'long' | 'iso';
+
+
+
+/** The date macro's own settings. */
+
+export interface HfDate {
+
+  format: HfDateFormat;
+
+}
+
+
+
+/** The Bates-number macro's own settings. */
+
+export interface HfBates {
+
+  /** How many digits the number is padded to, 3 to 15. */
+
+  digits: number;
+
+  start: number;
+
+  /** Step between pages; a negative value counts backwards. */
+
+  increment: number;
+
+  prefix: string;
+
+  suffix: string;
+
+  /** Degrees counter-clockwise, for a stamp that has to sit at an angle. */
+
+  rotate: number;
+
+}
+
+
+
+/**
+
+ * A header and a footer, each in three slots: left, centre and right. The
+
+ * slots hold text and macros ({page}, {total}, {date}, {file}, {bates});
+
+ * the type, the margins and the page range are shared by all six.
+
+ */
+
+export interface HeaderFooter {
+
+  header: [string, string, string];
+
+  footer: [string, string, string];
+
+  font: HfFont;
+
+  /** Distance from each page edge, in points. */
+
+  margin: { top: number; bottom: number; left: number; right: number };
+
+  numbers: HfNumbers;
+
+  bates: HfBates | null;
+
+  /** Missing on a header and footer saved before the date format was offered. */
+
+  date?: HfDate;
+
+  range: HfRange;
+
+}
+
+
+

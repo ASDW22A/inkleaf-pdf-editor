@@ -1,0 +1,69 @@
+diff a/src/renderer/styles.css b/src/renderer/styles.css	(rejected hunks)
+@@ -3293,3 +3293,67 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
+   color: #fff;
+   font-weight: 600;
+ }
++
++/* --- Add Header and Footer -------------------------------------------------- */
++
++.modal:has(.hf-window) { width: min(1180px, 100%); }
++.hf-window { display: flex; flex-direction: column; gap: 12px; }
++.hf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
++.hf-toolbar-label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
++.hf-toolbar-label > span { font-size: 12px; font-weight: 600; color: var(--ink-2); }
++.hf-template { min-width: 0; max-width: 260px; }
++.hf-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); gap: 16px; align-items: start; }
++.hf-controls { display: flex; flex-direction: column; gap: 10px; max-height: 64vh; overflow-y: auto; padding-inline-end: 6px; }
++.hf-group { border: 1px solid var(--line); border-radius: 10px; margin: 0; padding: 6px 10px 10px; min-width: 0; }
++.hf-group legend { padding: 0 4px; font-size: 12px; font-weight: 650; color: var(--ink-2); }
++.hf-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
++.hf-slot { min-width: 0; }
++.hf-row { display: flex; align-items: center; gap: 8px; }
++.hf-row-wrap { flex-wrap: wrap; }
++.hf-inline { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
++.hf-inline > span { font-size: 12px; color: var(--ink-2); }
++.hf-macro, .hf-font { flex: 1; min-width: 0; }
++.hf-size { width: 66px; }
++.hf-colour-wrap { display: inline-flex; }
++.hf-colour { width: 30px; height: 26px; padding: 0; border: 1px solid var(--line-strong); border-radius: 6px; background: none; }
++.hf-style[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
++.hf-margins { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
++.hf-labelled { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); min-width: 0; }
++.hf-unit { font-size: 12px; color: var(--ink-3); padding-bottom: 8px; }
++.hf-preview { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
++.hf-preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 650; color: var(--ink-2); }
++.hf-preview-head .field-hint { font-weight: 400; }
++.hf-stage { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px; max-height: 60vh; overflow: auto; }
++/* the sheet is exactly the page's size, so the overlay's points land on the page */
++.hf-sheet { position: relative; line-height: 0; width: max-content; margin: 0 auto; }
++.hf-page { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); }
++.hf-overlay { position: absolute; inset: 0; direction: ltr; pointer-events: none; overflow: hidden; }
++.hf-overlay[hidden] { display: none; }
++.hf-line { position: absolute; white-space: pre; line-height: 1.2; transform-origin: 0 0; }
++.hf-guide { position: absolute; border: 1px dashed var(--line-strong); pointer-events: none; }
++.hf-guide[hidden] { display: none; }
++.hf-pager { display: flex; align-items: center; gap: 8px; }
++.hf-slider { flex: 1; min-width: 0; accent-color: var(--accent); }
++.hf-zoom { width: 84px; padding-block: 2px; font-size: 12px; }
++.hf-counter { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
++/* in a right-to-left window the pager's arrows follow the direction too */
++[dir="rtl"] .hf-prev .icon, [dir="rtl"] .hf-next .icon { transform: scaleX(-1); }
++.hf-hint { margin: 0; }
++.hf-sample { margin: 8px 0 0; font-size: 12px; color: var(--ink-2); }
++.grid-2-wide { grid-column: 1 / -1; }
++@media (max-width: 820px) {
++  .hf-body { grid-template-columns: minmax(0, 1fr); }
++  .hf-controls { max-height: none; }
++}
++
++/* the shared page-range control's stand-in (page-range.ts) */
++.range-control { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
++.range-choice { display: inline-flex; align-items: center; gap: 6px; }
++.range-choice input { accent-color: var(--accent); }
++.range-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
++.range-pair { display: inline-flex; align-items: center; gap: 4px; }
++.range-number { width: 58px; text-align: center; padding-inline: 4px; }
++.range-dash { color: var(--ink-3); }
++.hf-choice-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
++.hf-choice { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
++.hf-choice input { accent-color: var(--accent); }

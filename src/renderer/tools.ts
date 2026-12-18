@@ -209,11 +209,17 @@ export async function decorDialog(doc: EditorDoc) {
   const footSection = bandSection(foot);
   const headToggle = toggle(!!d.header, msg('Header'), headSection);
   const footToggle = toggle(!!d.footer, msg('Footer'), footSection);
+  // a header and footer set in the Header and Footer window owns the six slots;
+  // showing these older toggles here would quietly ignore whatever was set there
+  if (d.hf) {
+    for (const row of [headToggle.row, headSection, footToggle.row, footSection]) row.hidden = true;
+  }
 
   const choice = await modal({
     title: t('Page numbers, headers & footers'),
     wide: true,
     body: h('div', { class: 'decor-dialog' },
+      d.hf ? h('p', { class: 'field-hint' }, t('The header and footer are set in the Header and Footer window. Everything here leaves them alone.')) : null,
       pnToggle.row, pnSection,
       headToggle.row, headSection,
       footToggle.row, footSection,
@@ -245,6 +251,9 @@ export async function decorDialog(doc: EditorDoc) {
       : null,
     header: headToggle.box.checked ? band(head) : null,
     footer: footToggle.box.checked ? band(foot) : null,
+    // the six slots belong to the Header and Footer window: this dialog never
+    // writes them, and never takes them away
+    hf: d.hf ?? null,
   };
   doc.setDecor(next);
 }

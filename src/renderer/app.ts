@@ -1835,6 +1835,10 @@ async function run(command: Command) {
     case 'receive-code': return receiveCodeDialog();
     case 'receive-file': return receiveFileDialog((data, name) => openFile({ name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, path: null, data }), withBusy);
     case 'decor': return tool(t('Couldn’t add that'), () => decorDialog(doc!));
+    case 'header-footer': {
+      const current = Math.max(0, doc!.pages.findIndex((p) => p.id === viewer.currentPageId));
+      return tool(t('Couldn’t add the header and footer'), async () => (await import('./header-footer')).headerFooterDialog(doc!, current));
+    }
     case 'watermark':
     case 'background': {
       const current = Math.max(0, doc!.pages.findIndex((p) => p.id === viewer.currentPageId));
