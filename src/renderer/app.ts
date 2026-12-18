@@ -1294,6 +1294,11 @@ async function save(saveAs = false): Promise<boolean> {
     const { bytes, warnings } = kept
       ? { bytes: kept, warnings: [] as string[] }
       : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
+    // in an unpackaged build a test may hold the save here, between the
+    // snapshot above and the write below, so it can prove an answer typed in
+    // that window still leaves the document dirty. A packaged build has no
+    // such channel, so this is a no-op there.
+    await api.devSaveHold?.();
     let path = current.path;
     if (!saveAs && path) {
       try {

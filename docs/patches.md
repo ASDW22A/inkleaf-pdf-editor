@@ -220,6 +220,28 @@ rather than a diff to apply; this is the record of what was actually done.
   large file now does that work twice when the person switches levels and back;
   the result is kept per level, so it is at most once per level.
 
+## An answer typed while a save is written stays unsaved - v3.4.83
+
+- **Behaviour:** a save writes the state it snapshotted. An answer typed after
+  that snapshot but before the bytes reach the disk is not marked as saved: the
+  window still says the document has unsaved work, and the next save writes it.
+- **Why it needed a test:** the fix shipped in 3.4.54 and had never been proved,
+  because the window cannot be widened from a fixture - the snapshot is taken
+  the moment the script lets go. So the app now holds the save itself, between
+  the snapshot and the write, behind a hook that exists only in a build that is
+  not packaged: the main process registers the channel only when
+  `app.isPackaged` is false, and the preload exposes it only then, so a shipped
+  installer has no such channel to call and cannot be talked into holding a
+  save. The hold releases itself after fifteen seconds, so a forgotten release
+  cannot hang a save.
+- **Tests prove:** `tests/save-window.mjs` (7 checks in the app: the hook exists
+  in an unpackaged build, a mark makes the document dirty, a save is started and
+  held, a second mark is added in the hold, the save finishes, the document is
+  still dirty afterwards, and both marks are on the page). It goes red on
+  exactly one check when `markSaved` is given the current state instead of the
+  snapshot - which is the bug 3.4.54 fixed - and green when the snapshot is
+  honoured.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -240,6 +262,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.78 | The app icon | shipped |
 | 3.4.79 | A paragraph is edited on its own edge | shipped |
 | 3.4.82 | Compress says the size first | shipped |
+| 3.4.83 | An answer typed during a save stays unsaved | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

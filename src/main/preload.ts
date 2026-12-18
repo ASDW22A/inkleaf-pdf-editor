@@ -24,6 +24,12 @@ const api: InkleafApi = {
   },
   pickPdfs: (title?: string) => ipcRenderer.invoke('file:pick-pdfs', title),
   pickFolder: () => ipcRenderer.invoke('folder:list'),
+  // a hold between a save's snapshot and its write, for tests only: absent from
+  // a packaged build, because the main process registers no such channel there
+  ...(process.env.INKLEAF_PACKAGED ? {} : {
+    devSaveHold: () => ipcRenderer.invoke('dev:save-hold'),
+    devSaveRelease: () => ipcRenderer.invoke('dev:save-release'),
+  }),
   listMacros: () => ipcRenderer.invoke('macros:list'),
   readMacro: (file: string) => ipcRenderer.invoke('macros:read', file),
   writeMacro: (file: string, json: string) => ipcRenderer.invoke('macros:write', file, json),

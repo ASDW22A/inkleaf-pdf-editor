@@ -928,6 +928,34 @@ function registerIpc() {
     return target;
   });
 
+  /**
+   * A hold between the moment a save takes its snapshot and the moment it
+   * writes, so a test can type an answer in that window and prove the document
+   * is still dirty afterwards. It exists only in a build that is not packaged:
+   * a shipped installer has no such channel at all, which is why it cannot be
+   * turned on from outside.
+   */
+  // the preload decides what to expose from this, so it is set before any
+  // window exists: a packaged build exposes no test hook at all
+  process.env.INKLEAF_PACKAGED = app.isPackaged ? '1' : '';
+  if (!app.isPackaged) {
+    let release: (() => void) | null = null;
+    ipcMain.handle('dev:save-hold', async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+        // a hold nobody releases must never hang a save
+        setTimeout(() => { if (release === resolve) { release = null; resolve(); } }, 15000);
+      });
+      return true;
+    });
+    ipcMain.handle('dev:save-release', async () => {
+      const go = release;
+      release = null;
+      go?.();
+      return true;
+    });
+  }
+
   ipcMain.handle('file:open-path', async (event, filePath: string) => {
     const ctx = contextFor(event.sender);
     const file = await readPdf(String(filePath));

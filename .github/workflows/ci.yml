@@ -115,3 +115,6 @@ jobs:
 
       - name: Compress shows the size first
         run: npm run test:compress-estimate
+
+      - name: An answer typed while a save is written
+        run: npm run test:save-window
