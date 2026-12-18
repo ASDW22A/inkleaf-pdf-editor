@@ -128,6 +128,16 @@ rather than a diff to apply; this is the record of what was actually done.
   the protection went); `tests/macros-app.mjs` (16 checks in the real app on the
   same seven files: five outputs beside the source, every input byte-identical by
   sha256, no temp file left, report.txt naming the damaged file).
+- **Fixed after it shipped (3.4.77):** the builder could not add its first
+  step, and once steps were in, Save and Run did nothing at all - no error, no
+  toast. Both were guards resolving against stale state: the check that a macro
+  has a name and a step ran on every button including the ones that come before
+  that condition, and the name lived only in the field, which was rebuilt empty
+  after every step. The panel also never closed when a run ended and grew until
+  Stop fell off the bottom of the window. All three are fixed, and
+  `tests/macros-builder.mjs` now presses Save and Run in the real app - it goes
+  red on the old code (four checks) and green on the fix, which is the proof the
+  earlier suites could not give.
 - **Known gaps:** a macro cannot hold a range of "the current page" or "the
   selected pages" (refused when it is built); OCR, password protect, enhance and
   repair are not steps in v1; the report is written even when the person stops

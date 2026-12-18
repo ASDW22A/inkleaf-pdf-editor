@@ -109,3 +109,6 @@ jobs:
 
       - name: Macros, in the app
         run: npm run test:macros-app
+
+      - name: The macro builder, pressed
+        run: npm run test:macros-builder
