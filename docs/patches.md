@@ -5,6 +5,22 @@ to land it on today's tree, and what its tests prove. The patches were written
 against an older tree, so most of them arrive as a specification to implement
 rather than a diff to apply; this is the record of what was actually done.
 
+## The shipped line at a glance
+
+| Version | What it added | State |
+| --- | --- | --- |
+| 3.4.62 | Crop window | shipped |
+| 3.4.65 | Watermark and background window | shipped |
+| 3.4.66 | Header and footer window | shipped |
+| 3.4.67 | Links as real PDF annotations | shipped |
+| 3.4.68 | Bookmarks from the document's own headings | shipped |
+| 3.4.70 | Arabic find, replace and shaped text | shipped |
+| 3.4.71 | Copying a shaped line in reading order | shipped |
+
+Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
+(watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
+CI - the CJK find break).
+
 ## Crop window - v3.4.62
 
 - **Behaviour:** Crop, from the toolbar or a box dragged on a page, opens the
