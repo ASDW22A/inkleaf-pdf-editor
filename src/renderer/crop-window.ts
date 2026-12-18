@@ -146,7 +146,7 @@ export interface PageRangeControl {
  * last, plus the subset Foxit offers (odd, even, landscape, portrait).
  */
 function rangeControl(total: number, isLandscape: (page: number) => boolean, onChange: () => void, chosen: number[] = []): PageRangeControl {
-  const value: PageRangeValue = { mode: chosen.length > 1 ? 'selected' : 'all', from: 1, to: total, subset: 'all' };
+  const value: PageRangeValue = { mode: chosen.length ? 'selected' : 'all', from: 1, to: total, subset: 'all' };
   let listener = onChange;
 
   const field = (label: string, initial: number) => {
@@ -193,7 +193,7 @@ function rangeControl(total: number, isLandscape: (page: number) => boolean, onC
     h('div', { class: 'crop-radios' },
       h('label', { class: 'crop-radio' }, all, h('span', {}, t('All pages'))),
       // the pages picked in the thumbnails, offered only when there is more than one
-      ...(chosen.length > 1 ? [h('label', { class: 'crop-radio' }, these, theseText)] : []),
+      ...(chosen.length ? [h('label', { class: 'crop-radio' }, these, theseText)] : []),
       h('label', { class: 'crop-radio' }, some, h('span', {}, t('Pages from–to')), row)),
     h('label', { class: 'crop-row' }, h('span', { class: 'crop-row-label' }, t('Which pages')), subset),
   );

@@ -2388,8 +2388,12 @@ editor.addEventListener('crop', async (event) => {
   // pages picked in the thumbnails already offered as the pages to crop
   el.remove();
   if (!doc) return;
+  // the pages to crop are the ones picked, when this page is one of them;
+  // otherwise it is this page alone, which is what a box dragged on a page means
   const pickedIds = thumbs.selectedPages();
-  const picked = pickedIds.map((id) => doc!.pages.findIndex((p) => p.id === id) + 1).filter((n) => n > 0).sort((x, y) => x - y);
+  const numbers = pickedIds.map((id) => doc!.pages.findIndex((p) => p.id === id) + 1).filter((n) => n > 0).sort((x, y) => x - y);
+  const here = doc!.pages.findIndex((p) => p.id === pageId) + 1;
+  const picked = numbers.includes(here) ? numbers : [here];
   editor.setTool('select');
   const { openCropWindow } = await import('./crop-window');
   await openCropWindow(doc, { pageId, box, picked });
