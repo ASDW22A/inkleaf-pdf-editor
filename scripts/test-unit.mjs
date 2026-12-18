@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 /** The scripts, in the order they run. */
 const suites = [
   ['test:formcalc', 'XFA form calculations'],
+  ['test:pagerange', 'the page-range control’s reading of pages, in Arabic and English'],
   ['test:debuglog', 'the debug log and a settings write that fails'],
   ['test:updateflow', 'the update path with fake events'],
   ['test:urlguard', 'what printing a web page refuses to reach'],

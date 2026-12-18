@@ -141,8 +141,11 @@ const doc10 = await manyPages(10, path.join(out, 'ten-pages.pdf'));
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog', { timeout: 30000 });
   await win.waitForTimeout(500);
+  // the print window's Pages area is the shared page-range control: its radios
+  // are named by the control, so they are read by value rather than by a name
+  // the window used to use.
   const printChoice = await win.evaluate(() => {
-    const radios = [...document.querySelectorAll('input[name="print-pages"]')];
+    const radios = [...document.querySelectorAll('.print-dialog .page-range input[type="radio"]')];
     const on = radios.find((r) => r.checked);
     return {
       options: radios.map((r) => r.closest('label').innerText.trim()),

@@ -9,7 +9,7 @@
 
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
-import { describePages, parseRanges } from './page-tools';
+import { pageRange } from './page-range';
 import { loadPdf } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
@@ -176,15 +176,21 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
   const laidOut = h('div', { class: 'print-preview print-laid-out', role: 'list', hidden: true });
   const previewSize = h('p', { class: 'field-hint print-paper-note' });
 
-  const choice = (value: string, label: string, checked = false) =>
-    h('label', { class: 'print-choice' }, h('input', { type: 'radio', name: 'print-pages', value, checked }), h('span', {}, label));
-  const all = choice('all', t('All pages ({n})', { n: total }), !hasPicked);
-  const one = choice('current', t('Current page ({n})', { n: current + 1 }));
-  const some = choice('some', t('Pages:'));
-  const these = choice('selected', t('Selected pages ({pages})', { pages: describePages(picked) }), hasPicked);
-  const range = h('input', { class: 'field-input print-range', type: 'text', placeholder: t('e.g. 1-3, 5'), spellcheck: 'false', 'aria-label': t('Pages to print') }) as HTMLInputElement;
-  some.append(range);
-  const summary = h('p', { class: 'field-hint print-summary' });
+  // which pages to print: the shared page-range control (page-range.ts), the
+  // same one every page-marking window carries. Its modes are the Print
+  // dialog's own: the page on screen, all pages, the pages picked in the
+  // document, and a typed range with odd/even and reverse.
+  const range = pageRange({
+    pageCount: total,
+    current,
+    selected: picked,
+    value: { mode: hasPicked ? 'selected' : 'all' },
+    inputClass: 'print-range',
+    summary: (value) => t('{count, plural, one {# page will print.} other {# pages will print.}}', { count: value.count }),
+    onChange: () => update(),
+  });
+  // how preparing the pages is going, and anything the layout settings need to say
+  const progress = h('p', { class: 'field-hint print-progress', role: 'status' });
   const error = h('p', { class: 'field-error' });
 
   // --- the layout settings ---
@@ -332,20 +338,10 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
   };
 
   const update = () => {
-    const mode = (pagesForm.querySelector<HTMLInputElement>('input[name="print-pages"]:checked'))?.value;
     error.textContent = '';
-    if (mode === 'current') chosen = [current];
-    else if (mode === 'selected') chosen = [...picked];
-    else if (mode === 'some') {
-      const parsed = range.value.trim() ? parseRanges(range.value, total) : t('Enter at least one page.');
-      if (typeof parsed === 'string') {
-        chosen = [];
-        if (range.value.trim()) error.textContent = parsed;
-      } else chosen = parsed.flat();
-    } else chosen = urls.map((_, i) => i);
+    chosen = range.value().pages;
     const on = new Set(chosen);
     sheets.forEach((sheet, i) => sheet.classList.toggle('skipped', !on.has(i)));
-    summary.textContent = t('{count, plural, one {# page will print.} other {# pages will print.}}', { count: chosen.length });
     redraw();
   };
   const tonerChoice = h('select', { class: 'field-input print-toner', 'aria-label': t('Save toner') },
@@ -367,7 +363,7 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
       versions.set(mode, list);
       const job = (async () => {
         for (let i = 0; i < urls.length; i++) {
-          summary.textContent = t('Preparing page {n} of {total}…', { n: i + 1, total: urls.length });
+          progress.textContent = t('Preparing page {n} of {total}…', { n: i + 1, total: urls.length });
           const url = URL.createObjectURL(await tonerPicture(urls[i], mode));
           made.push(url);
           list![i] = url;
@@ -377,6 +373,7 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
       preparing = job;
       await job.catch(() => versions.delete(mode));
       if (preparing === job) preparing = null;
+      progress.textContent = '';
       update();
       return;
     }
@@ -425,22 +422,11 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     redraw();
   });
 
-  const pagesForm = h('div', { class: 'print-options' }, all, one, hasPicked ? these : '', total > 1 ? some : '', summary, error, layoutBox, tonerBox);
-  if (total < 2) one.remove();
-  pagesForm.querySelectorAll('input[name="print-pages"]').forEach((r) => r.addEventListener('change', update));
-  range.addEventListener('input', () => {
-    some.querySelector('input')!.checked = true;
-    update();
-  });
-  range.addEventListener('focus', () => {
-    some.querySelector('input')!.checked = true;
-    update();
-  });
+  const pagesForm = h('div', { class: 'print-options' }, range.el, progress, error, layoutBox, tonerBox);
   // clicking a page in the preview prints just that one
   sheets.forEach((sheet, i) => sheet.addEventListener('click', () => {
     if (total < 2) return;
-    some.querySelector('input')!.checked = true;
-    range.value = String(i + 1);
+    range.setValue({ mode: 'range', text: String(i + 1), subset: 'all', reverse: false });
     update();
   }));
   showSettings();
@@ -458,14 +444,16 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
       // pages still being prepared for saving toner: wait for them
       while (preparing) await preparing;
       readSettings();
+      // a range typed in Arabic-Indic digits is taken in the app's own digits
+      range.commit();
       update();
       if (settings.scaleOnly && !scaledPages(settings, total)) {
         error.textContent = t('Check the pages the scale applies to.');
         scaleRange.focus();
         return false;
       }
+      // the control itself says why the choice came to nothing
       if (chosen.length) return true;
-      error.textContent ||= t('Enter at least one page.');
       range.focus();
       return false;
     },

@@ -41,6 +41,7 @@ import type { PDFPageProxy } from './pdf';
 import { chooseSignature } from './signature';
 import { Thumbnails } from './thumbnails';
 import type { ImageAnnot, TextAnnot, Tool } from './types';
+import { pageRange } from './page-range';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
 import { isPinned, itemOf, openCustomize, renderQat, togglePinned, type QatItem } from './qat';
@@ -3826,6 +3827,8 @@ async function start() {
   // for automated tests only: exposes internals without touching the UI
   (window as unknown as { __inkleaf: unknown }).__inkleaf = {
     getDoc, viewer, editor, exportPdf, autosave, t, tabCount: () => tabs.length, run: (c: Command) => run(c),
+    // the shared page-range control, so a test can stand it up in a window of its own
+    pageRange: (options?: Parameters<typeof pageRange>[0]) => pageRange(options),
     // the picture drawn under the pointer while a page picture is moved
     dragComposite: { state: () => editor.dragComposite.state(), canvas: () => editor.dragComposite.element() },
     allDocs: () => tabs.map((t) => t.doc),

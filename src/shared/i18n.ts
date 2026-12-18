@@ -34,6 +34,8 @@ let strings: Record<string, string> = {};
 let locale = 'en';
 let plurals = new Intl.PluralRules('en');
 let numbers = new Intl.NumberFormat('en');
+/** Page numbers, sizes and counts: the locale's own digits, and no thousands separator, so a range stays a range. */
+let bare = new Intl.NumberFormat('en', { useGrouping: false });
 
 /** Switches language. `catalog` is the language file's "strings". */
 export function setLocale(code: string, catalog: Record<string, string>) {
@@ -42,14 +44,19 @@ export function setLocale(code: string, catalog: Record<string, string>) {
   try {
     plurals = new Intl.PluralRules(code);
     numbers = new Intl.NumberFormat(code);
+    bare = new Intl.NumberFormat(code, { useGrouping: false });
   } catch {
     plurals = new Intl.PluralRules('en');
     numbers = new Intl.NumberFormat('en');
+    bare = new Intl.NumberFormat('en', { useGrouping: false });
   }
 }
 
 export const currentLocale = () => locale;
 export const isRtl = () => RTL_LANGUAGES.has(locale);
+
+/** A number in the interface's digits (١٢ in Arabic), without a thousands separator: for page numbers and ranges. */
+export const num = (value: number): string => bare.format(value);
 
 type Vars = Record<string, string | number>;
 

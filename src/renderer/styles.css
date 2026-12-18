@@ -3393,3 +3393,38 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   color: var(--accent-ink);
   font-weight: 600;
 }
+
+/* --- page range (page-range.ts) ----------------------------------------------------------------
+   The one control every page-marking window carries: the page on screen, a typed range, all pages,
+   odd or even only, and the reverse order. Laid out with logical properties, so an Arabic window
+   mirrors it whole and the labels sit on the right without a second stylesheet. */
+.page-range {
+  margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  display: grid; gap: 7px; min-inline-size: 0;
+}
+.page-range-legend { padding-inline: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.page-range-choice, .page-range-check {
+  display: flex; align-items: center; gap: 8px; font-size: 13.5px; text-align: start;
+}
+.page-range-choice input[type="radio"], .page-range-check input[type="checkbox"] {
+  margin: 0; accent-color: var(--accent); flex: none;
+}
+.page-range-why { font-size: 11.5px; color: var(--ink-3); }
+.page-range-field-row { display: flex; }
+/* the typed range is its own left-to-right run, whatever the window's direction */
+.page-range-field {
+  flex: 1 1 auto; min-width: 0; text-align: left;
+  /* Arabic-Indic digits are RTL runs to the bidi algorithm, so "١-٣" inside a
+     left-to-right field would show as "٣-١" unless the field overrides it */
+  direction: ltr; unicode-bidi: isolate-override;
+}
+.page-range-sample { margin: 0; font-size: 11.5px; line-height: 1.5; }
+.page-range-row { display: grid; gap: 4px; font-size: 13px; }
+.page-range-subset { inline-size: 100%; min-inline-size: 0; }
+.page-range-summary { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+.page-range-summary.is-empty { color: var(--ink-3); }
+.page-range-list { font-variant-numeric: tabular-nums; color: var(--ink); }
+.page-range-error { margin: 0; }
+.page-range-error.page-range-note { color: var(--ink-3); }
+/* a range, a size, a percentage: isolated so the bidi algorithm cannot turn 1-31 into 31-1 */
+.ltr-run { direction: ltr; unicode-bidi: isolate; display: inline-block; }

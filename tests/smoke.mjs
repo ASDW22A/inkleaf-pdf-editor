@@ -713,6 +713,7 @@ w.write(sys.argv[2])
   check('print shows a preview of every page', (await win.locator('.print-sheet').count()) === 3);
   check('the busy cover steps aside for the preview', !(await win.locator('#busy:not([hidden])').isVisible().catch(() => false)));
   await win.screenshot({ path: path.join(out, 'print-preview.png') });
+  await win.click('.page-range input[value="range"]');
   await win.fill('.print-range', '2-3');
   check('a page range dims the pages left out', (await win.locator('.print-sheet.skipped').count()) === 1);
   await win.click('.modal button:has-text("Print…")');
