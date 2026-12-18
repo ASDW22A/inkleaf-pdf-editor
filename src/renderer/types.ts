@@ -209,6 +209,13 @@ export interface ImageAnnot extends Base, Box {
    * file keeps the original bytes (see exporter.ts).
    */
   native?: { x: number; y: number; w: number; h: number };
+  /**
+   * Set when this picture stands in for one the page itself drew: the box the
+   * file has that picture in, which the save takes it out of (a redaction box,
+   * the same as an edited line of text). Painted under the picture, so what the
+   * app shows where the old picture was is what the saved page draws.
+   */
+  cover?: Box & { color: string };
 }
 
 /** A sticky note: an icon on the page with a comment behind it. */

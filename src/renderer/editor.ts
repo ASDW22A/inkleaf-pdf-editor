@@ -896,10 +896,12 @@ export class Editor extends EventTarget {
       asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
     };
     doc.addAnnot(view.ref.id, annot);
-    // Select commits the lift at once, because a click with Select is how a
-    // page picture is picked up. The Edit object tool records it with the
-    // move, on release, so one gesture is one step.
-    if (this.tool !== 'object') doc.commit();
+    // A click that picks a picture up is not a change to the document, so it
+    // is not an undo step of its own: the mark is recorded with whatever the
+    // click leads to (a replace, a turn), or with the next edit, and undoing
+    // straight after a click takes back the last real change instead of
+    // stepping over a lift that did nothing. The Edit object tool records it
+    // with the move, on release, so one gesture is one step there too.
     this.select({ pageId: view.ref.id, id: annot.id });
     // The press that picked it up is still down. Until now that press only
     // selected the picture and the drag that followed did nothing, which
@@ -1181,7 +1183,7 @@ export class Editor extends EventTarget {
 
   /**
    * Puts a new picture in the picked image's place: the old object is removed
-   * on save (the same redaction box) and the picture keeps the scanned box.
+   * on save (the box the mark carries) and the picture keeps the scanned box.
    */
   replaceObjectImage(assetId: string): boolean {
     const sel = this.objectSelection;
@@ -1189,21 +1191,18 @@ export class Editor extends EventTarget {
     const asset = doc?.assets.get(assetId);
     const view = sel && this.viewer.views.get(sel.pageId);
     if (!sel || !doc || !asset || !view) return false;
-    // the new picture takes the old one's box exactly; only the redaction that
-    // removes the original is a hair wider, so no edge of it is left behind
-    const pad = 0.25;
+    // the new picture takes the old one's box exactly; only the box that
+    // removes the original is wider, so no edge of it is left behind
     const box = sel.box;
-    const cover = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
+    const cover = coverBox(doc, sel.pageId, box);
+    // the picture it replaces has to leave the file, or both would be drawn:
+    // the cover is the box the save takes it out with, and the picture is
+    // drawn over it, so the app and the saved page show the same thing
     const annot: ImageAnnot = {
-      id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h, angle: doc.displayRotation(view.ref), asset: asset.id,
+      id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h,
+      angle: doc.displayRotation(view.ref), asset: asset.id, cover,
     };
     doc.addAnnot(sel.pageId, annot);
-    // the picture it replaces has to leave the file, or both would be drawn
-    doc.addAnnot(sel.pageId, {
-      // white: the save strips what is under the box, so the page is left as
-      // it was around it, and the screen shows the object gone at once
-      id: newId('obj'), type: 'redact', x: cover.x, y: cover.y, w: cover.w, h: cover.h, color: '#ffffff', objectDelete: true,
-    });
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -1315,6 +1314,9 @@ export class Editor extends EventTarget {
     this.clipboard.pasteCount++;
     const offset = 12 * this.clipboard.pasteCount;
     const copy = { ...moveAnnot(structuredClone(this.clipboard.annot), offset, -offset), id: newId('a') } as Annot;
+    // a pasted picture is just a picture: it doesn't stand for the one the
+    // original replaced, and nothing here needs taking out of the file
+    if (copy.type === 'image') delete copy.cover;
     // a pasted replacement no longer sits on the text it replaced, so it
     // becomes ordinary text
     const annot: Annot = copy.type === 'replace'
@@ -1336,6 +1338,8 @@ export class Editor extends EventTarget {
     for (const a of originals) {
       const where = this.selected.find((s) => s.id === a.id)!;
       const copy = { ...moveAnnot(structuredClone(a), 12, -12), id: newId('a') } as Annot;
+      // a copy of a picture that replaced one is just a picture
+      if (copy.type === 'image') delete copy.cover;
       doc.addAnnot(where.pageId, copy);
       copies.push({ pageId: where.pageId, id: copy.id });
     }
@@ -1357,7 +1361,25 @@ export class Editor extends EventTarget {
     const asset = await doc.addAsset(dataUrl);
     // a turned picture no longer says its own shape through the box, so keep the ratio
     const ratio = annot.angle % 90 !== 0 ? asset.width / asset.height : undefined;
-    doc.updateAnnot(at.pageId, { ...annot, asset: asset.id, ratio });
+    if (annot.native) {
+      // a picture the page itself drew: the file would go on drawing it, so it
+      // leaves the file the way the Edit object tool's replace sends it, and
+      // the mark stops standing for it (a box the save takes it out with)
+      const was = annot.native;
+      const { native: _gone, ...rest } = annot;
+      const replaced: ImageAnnot = {
+        ...rest, asset: asset.id, ratio,
+        cover: coverBox(doc, at.pageId, was),
+      };
+      doc.updateAnnot(at.pageId, replaced);
+      // the page draws its own picture where the file has it again, and the
+      // cover is what hides it now
+      this.viewer.setHidden(at.pageId, null);
+      this.cutOuts.delete(annot.asset);
+      doc.images.delete(annot.asset);
+    } else {
+      doc.updateAnnot(at.pageId, { ...annot, asset: asset.id, ratio });
+    }
     doc.commit();
     this.select(at);
     return true;
@@ -2890,4 +2912,22 @@ export function styleGroupFor(type: Annot['type']): keyof ToolStyles {
     case 'link': return 'link';
     default: return 'text';
   }
+}
+
+/**
+ * The box the save takes a replaced picture out of the file with: a point
+ * wider on every side, so no rim of the old picture is left behind at the
+ * edge, and never past the edge of the page. The picture that replaces it is
+ * drawn over the box, so the extra width only ever shows where the old
+ * picture's own rim was.
+ */
+function coverBox(doc: EditorDoc, pageId: string, box: Box): Box & { color: string } {
+  const page = doc.page(pageId);
+  const area = page ? doc.viewBox(page) : null;
+  const pad = 1;
+  const x0 = area ? Math.max(area.x, box.x - pad) : box.x - pad;
+  const y0 = area ? Math.max(area.y, box.y - pad) : box.y - pad;
+  const x1 = area ? Math.min(area.x + area.w, box.x + box.w + pad) : box.x + box.w + pad;
+  const y1 = area ? Math.min(area.y + area.h, box.y + box.h + pad) : box.y + box.h + pad;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, color: '#ffffff' };
 }

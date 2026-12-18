@@ -7,6 +7,7 @@ import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
 import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
+import { movedPicture } from './placement';
 import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 
 export interface Source {
@@ -773,7 +774,7 @@ export class EditorDoc extends EventTarget {
     // leaves a new list holding the very same marks, and the file has none of
     // that work. Only a mark that is a different object is a change.
     return ka.every((k) => {
-      const was = a.annots[k], now = b.annots[k];
+      const was = fileMarks(a.annots[k]), now = fileMarks(b.annots[k]);
       if (was === now) return true;
       if (!was || !now || was.length !== now.length) return false;
       return was.every((mark, i) => mark === now[i]);
@@ -919,6 +920,17 @@ export class EditorDoc extends EventTarget {
   private emit(detail: ChangeDetail) {
     this.dispatchEvent(new CustomEvent<ChangeDetail>('change', { detail }));
   }
+}
+
+/**
+ * The marks that count as work: everything the file doesn't have yet, and
+ * nothing else. A picture the page itself drew, picked up with Select and not
+ * moved, is still the page's own picture — clicking it is not an edit, so it
+ * is not a step to undo, not work the file is missing, and not the reason the
+ * next Ctrl+Z steps over a lift that did nothing.
+ */
+function fileMarks(marks: readonly Annot[] | undefined): readonly Annot[] | undefined {
+  return marks?.filter((m) => !(m.type === 'image' && m.native && !movedPicture(m)));
 }
 
 /** Two sets of XFA answers holding the same values. */

@@ -39,7 +39,12 @@ export function copiesFor(doc: EditorDoc, from: string, a: Annot, to: readonly s
     const tb = doc.viewBox(page);
     const dx = right ? tb.x + tb.w - (sb.x + sb.w) : tb.x - sb.x;
     const dy = top ? tb.y + tb.h - (sb.y + sb.h) : tb.y - sb.y;
-    copies.set(id, { ...moveAnnot(structuredClone(a), dx, dy), id: newId('a') } as Annot);
+    const copy = moveAnnot(structuredClone(a), dx, dy) as Annot;
+    // a picture that replaced one the page drew is copied as a picture: the
+    // page it lands on still has its own picture, and the box that takes one
+    // out belongs to the page it was replaced on
+    if (copy.type === 'image') delete copy.cover;
+    copies.set(id, { ...copy, id: newId('a') } as Annot);
   }
   return copies;
 }

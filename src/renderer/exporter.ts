@@ -720,6 +720,11 @@ class Writer {
       case 'image': {
         // a picture the file itself drew is moved, not drawn again here
         if (a.native) break;
+        // the box that takes the picture this one replaced out of the file is
+        // painted first, so the saved page shows what the app showed
+        if (a.cover) {
+          page.drawRectangle({ x: a.cover.x, y: a.cover.y, width: a.cover.w, height: a.cover.h, color: color(a.cover.color) });
+        }
         const image = await this.image(a.asset);
         if (!image) break;
         const { lw, lh } = imageLocalSize(a);
@@ -744,7 +749,7 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
   for (const page of pages) {
     const annots = doc.annots(page.id);
     const rects = annots
-      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : []))
+      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : a.type === 'image' && a.cover ? [a.cover] : []))
       .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
@@ -900,7 +905,7 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
-  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : []));
+  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : a.type === 'image' && a.cover ? [a.cover] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
   return notes.filter((n) => !touches(n));

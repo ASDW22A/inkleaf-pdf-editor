@@ -6061,18 +6061,17 @@ async function imageMoveTest() {
     return !doc.images.has(a.asset);
   }));
 
-  // one undo takes the whole drag back, in a single step
+  // one undo takes the whole gesture back: the page draws its own picture
+  // where the file has it again. Picking the picture up with a click was never
+  // a step of its own, so there is nothing to step over on the way back.
   await win.evaluate(() => void window.__inkleaf.run('undo'));
   const undone = await win.evaluate(() => {
     const doc = window.__inkleaf.getDoc();
     const a = doc.annots(doc.pages[0].id)[0];
     return a ? { x: a.x, y: a.y } : null;
   });
-  check('one undo takes the whole drag back', !!undone && Math.abs(undone.x - box.x) < 2 && Math.abs(undone.y - box.y) < 2, JSON.stringify(undone));
+  check('one undo takes the whole drag back', !undone, JSON.stringify(undone));
 
-  // a second undo takes the lifted mark away, so the next pick starts clean
-  await win.evaluate(() => void window.__inkleaf.run('undo'));
-  await win.waitForFunction(() => window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).length === 0);
   check('undo draws the page as the file has it again', await win.waitForFunction(() => {
     const doc = window.__inkleaf.getDoc();
     return !doc.projectionFor(doc.pages[0].src);
@@ -6167,19 +6166,40 @@ async function imageMoveTest() {
   check('after reopening it can be picked up where it now sits',
     Math.abs(repicked.native.x - (box.x + 60)) < 3, JSON.stringify(repicked));
 
-  // Replace: the old object leaves the file instead of sitting under the new one
-  await win2.evaluate(async () => {
+  // Replace: the old object leaves the file instead of sitting under the new one.
+  // The panel's Replace image works on the object the Edit object tool picked,
+  // so the picture is picked with that tool first: a click with Select lifts a
+  // mark of its own and leaves no object for the replace to work on.
+  await win2.evaluate(() => { window.__inkleaf.editor.setTool('object'); });
+  const again2 = await at(win2, 0, centre.x + 60, centre.y + 80);
+  await win2.mouse.click(again2.x, again2.y);
+  await win2.waitForFunction(() => !!window.__inkleaf.editor.objectSelection);
+  const replaced2 = await win2.evaluate(async () => {
     const { editor, getDoc } = window.__inkleaf;
-    const doc = getDoc();
-    doc.removeAnnot(doc.pages[0].id, doc.annots(doc.pages[0].id)[0].id);
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-    const asset = await doc.addAsset(png);
-    editor.replaceObjectImage(asset.id);
+    const asset = await getDoc().addAsset(png);
+    return editor.replaceObjectImage(asset.id);
   });
+  check('the picture is replaced', replaced2 === true, String(replaced2));
   const replaced = path.join(out, 'objects-replaced.pdf');
   await save(win2, replaced);
-  const pictures = pagePictures(replaced).split(' ')[0];
-  check('replacing a picture leaves one picture in the file', pictures.startsWith('1|'), pictures);
+  // the picture that was there is blanked out of the file, and the new one is
+  // drawn in its box. The redaction blanks the picture in place (as Delete
+  // object does), so the page holds the blanked copy and the replacement;
+  // what matters is that the old picture's bytes are not in the file at all.
+  const imageHashes = (file) => py(`
+import sys, hashlib, pikepdf
+pdf = pikepdf.open(sys.argv[1])
+out = []
+for page in pdf.pages:
+    for obj in dict(page.get('/Resources', {}).get('/XObject', {})).values():
+        if str(obj.get('/Subtype', '')) == '/Image': out.append(hashlib.md5(obj.read_raw_bytes()).hexdigest())
+print(' '.join(out))
+`, file);
+  const oldPicture = imageHashes(path.join(fixtures, 'objects.pdf'));
+  const left = imageHashes(replaced);
+  check('replacing a picture takes the old picture out of the file', !!oldPicture && !left.split(' ').includes(oldPicture), `old ${oldPicture} left ${left}`);
+  check('and the new picture is drawn in its box', pagePictures(replaced).split(' ')[0].startsWith('2|'), pagePictures(replaced));
 
   check('no errors', errors.length === 0 && errors2.length === 0, [...errors, ...errors2].join('\n      '));
   await quit(app2, win2);

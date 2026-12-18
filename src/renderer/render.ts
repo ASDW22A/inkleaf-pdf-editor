@@ -397,6 +397,13 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       drawTextBlock(ctx, a);
       break;
     case 'image':
+      // a picture that stands in for one the page itself drew: the box the
+      // save takes the old picture out with is painted underneath it, so the
+      // page shows the replacement in place of the old picture at once
+      if (a.cover) {
+        ctx.fillStyle = a.cover.color;
+        ctx.fillRect(a.cover.x, a.cover.y, a.cover.w, a.cover.h);
+      }
       drawImage(ctx, a, images.get(a.asset));
       break;
     case 'note':
