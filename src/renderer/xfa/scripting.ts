@@ -601,6 +601,65 @@ export class FormScripts {
     await this.enqueue(async () => { out = await this.call('datasets'); });
     return out;
   }
+
+  /**
+   * The document's answers, taken back into the form's own data. Undo and
+   * redo change what pdf.js holds; the scripts keep their own copy of every
+   * answer, and a save writes theirs, so they hear it too: without this the
+   * undone answer would come back on the next save, and the sums would keep
+   * adding up the old one.
+   *
+   * Only the fields the document has something to say about are touched
+   * (`ids`): the rest of a form's data is the file's own, and an undo must
+   * not empty a form that arrived filled in.
+   */
+  async applyAnswers(answers: Record<string, unknown>, ids: Iterable<string>) {
+    await this.ready;
+    if (this.failed) return;
+    // a storage key is a field's data id; the engine knows the field by uid
+    const fieldOf = new Map<string, number>();
+    for (const [uid, keys] of this.storageOf) for (const key of keys) fieldOf.set(key, uid);
+    const touched = new Set(ids);
+    const valueOf = (key: string): string | null => {
+      const answer = key in answers ? (answers[key] as { value?: unknown } | null) : null;
+      return answer?.value === undefined || answer.value === null ? null : String(answer.value);
+    };
+    const wanted = new Map<number, string | null>();
+    for (const key of touched) {
+      const uid = fieldOf.get(key);
+      if (uid === undefined) continue;
+      const value = valueOf(key);
+      if (value !== (this.states.get(uid)?.value ?? null)) wanted.set(uid, value);
+    }
+    for (const [uid, value] of wanted) await this.send('commit', uid, value);
+    // the fields show the answers now, including one being typed in, which
+    // the engine leaves alone: those it changed itself it has just shown
+    for (const key of touched) {
+      const uid = fieldOf.get(key);
+      if (uid === undefined || wanted.has(uid)) continue;
+      const value = valueOf(key) ?? '';
+      for (const el of this.elements(uid)) {
+        for (const box of el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')) {
+          if (box instanceof HTMLInputElement && (box.type === 'checkbox' || box.type === 'radio')) {
+            box.checked = (box.getAttribute('xfaOn') ?? '1') === value;
+          } else if (box.value !== value) {
+            box.value = value;
+          }
+        }
+      }
+    }
+  }
+
+  /** The answers the form's own data holds now, by the same keys pdf.js uses for them. */
+  answers(): Record<string, unknown> {
+    const answers: Record<string, unknown> = {};
+    for (const [uid, keys] of this.storageOf) {
+      const value = this.states.get(uid)?.value ?? null;
+      if (value === null) continue;
+      for (const key of keys) answers[key] = { value };
+    }
+    return answers;
+  }
 }
 
 /** What the engine says when a form gives no message of its own. */

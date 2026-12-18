@@ -67,6 +67,8 @@ export class EditorDoc extends EventTarget {
   /** Changes outside the undo history (OCR adds a text layer to a source). */
   private sourceEdits = 0;
   private sourceEditsSaved = 0;
+  /** A burst of typing is being folded into one undo step (see commitTyping). */
+  private typing = false;
   private history: Snapshot[] = [];
   private cursor = -1;
   /**
@@ -489,6 +491,21 @@ export class EditorDoc extends EventTarget {
     this.emit({ kind: 'xfa' });
   }
 
+  /**
+   * The answers the form arrived with, as its own data has them: the file's,
+   * not work the person did, so the document starts from them rather than
+   * from nothing. Only a document nothing has been done to yet takes them.
+   */
+  adoptXfaAnswers(answers: Record<string, unknown>) {
+    if (!this.untouched || Object.keys(this.state.xfa).length) return;
+    this.state = { ...this.state, xfa: answers };
+    this.history = [this.snapshot()];
+    this.cursor = 0;
+    this.savedAt = this.history[0];
+    this.openedAt = this.history[0];
+    this.dispatchEvent(new CustomEvent('history'));
+  }
+
   // --- whole-document settings (each is its own undo step) ----------------------
 
   setDecor(decor: Decor) {
@@ -647,6 +664,30 @@ export class EditorDoc extends EventTarget {
     return true;
   }
 
+  /**
+   * Records the state as an undo step, and folds the rest of a burst of
+   * typing into that same step. An answer typed into a form field is one step
+   * to undo, but the document knows it is unsaved from the first keystroke,
+   * not only once the typing stops.
+   */
+  commitTyping(): boolean {
+    if (!this.typing) {
+      this.typing = true;
+      return this.commit();
+    }
+    // an undo or redo in the middle of the burst: this change starts a step of its own
+    if (this.cursor !== this.history.length - 1) return this.commit();
+    if (EditorDoc.same(this.state, this.history[this.cursor])) return false;
+    this.history[this.cursor] = this.snapshot();
+    this.dispatchEvent(new CustomEvent('history'));
+    return true;
+  }
+
+  /** The typing has stopped: the next change is an undo step of its own. */
+  stopTyping() {
+    this.typing = false;
+  }
+
   /** Throws away uncommitted changes (e.g. a cancelled drag). */
   revert() {
     this.restore(this.history[this.cursor]);
@@ -724,7 +765,7 @@ export class EditorDoc extends EventTarget {
 function sameAnswers(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const ka = Object.keys(a), kb = Object.keys(b);
   if (ka.length !== kb.length) return false;
-  return ka.every((k) => a[k] === b[k]);
+  return ka.every((k) => k in b && JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
 /** "D:20240131120000+05'30'" → milliseconds, or null. */

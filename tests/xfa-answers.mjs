@@ -5,6 +5,7 @@
 //   node scripts/build.mjs && xvfb-run -a node tests/xfa-answers.mjs
 
 import { _electron as electron } from 'playwright-core';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,7 @@ async function launch(file, tag) {
   const errors = [];
   win.on('pageerror', (e) => errors.push(e.message));
   await win.setViewportSize({ width: 1280, height: 900 });
-  await win.waitForFunction(() => !!window.__inkleaf?.viewer && !!document.querySelector('.xfaLayer input, .xfaLayer textarea'), null, { timeout: 25000 });
+  await win.waitForFunction(() => !!window.__inkleaf?.viewer && !!document.querySelector('.page .xfaLayer input, .page .xfaLayer textarea'), null, { timeout: 25000 });
   await win.evaluate(() => window.__inkleaf.autosave.setEnabled(false));
   await win.waitForTimeout(1500);
   return { app, win, errors };
@@ -37,12 +38,31 @@ const state = (win) => win.evaluate(() => {
   const el = document.querySelector('#save-state');
   return { dirty: d.dirty, untouched: d.untouched, canUndo: d.canUndo, saveState: el?.dataset.state ?? null, saveText: (el?.textContent ?? '').trim(), tabs: window.__inkleaf.tabCount() };
 });
-const fieldValue = (win) => win.evaluate(() => document.querySelector('.xfaLayer textarea, .xfaLayer input')?.value ?? null);
+const fieldValue = (win) => win.evaluate(() => document.querySelector('.page .xfaLayer textarea, .page .xfaLayer input')?.value ?? null);
 const type = async (win) => {
-  await win.evaluate(() => document.querySelector('.xfaLayer textarea, .xfaLayer input')?.focus());
+  await win.evaluate(() => document.querySelector('.page .xfaLayer textarea, .page .xfaLayer input')?.focus());
   await win.keyboard.type('Nadia Fathy');
   await win.waitForTimeout(600);
 };
+
+/**
+ * The form's own data inside a saved file, as the file holds it. The XFA
+ * packet is a compressed stream, so it has to be read out of the PDF and
+ * unzipped with pdf-lib, not looked for in the file's bytes.
+ */
+async function savedFormData(bytes) {
+  const doc = await PDFDocument.load(bytes);
+  const acro = doc.catalog.lookup(PDFName.of('AcroForm'), PDFDict);
+  const xfa = acro?.lookup(PDFName.of('XFA'));
+  // an XFA entry is either one packet stream or name/stream pairs
+  const packets = xfa instanceof PDFArray ? xfa.asArray().filter((_, i) => i % 2 === 1).map((ref) => ref.lookup()) : [xfa];
+  let data = '';
+  for (const packet of packets) {
+    const raw = packet instanceof PDFRawStream ? decodePDFRawStream(packet).decode() : packet?.contents ?? new Uint8Array();
+    data += new TextDecoder('utf-8').decode(raw);
+  }
+  return data;
+}
 
 // --- 1. type, close, save, read back ---------------------------------------
 {
@@ -66,8 +86,9 @@ const type = async (win) => {
   await win.evaluate(() => [...document.querySelectorAll('.modal-backdrop .modal-actions button')].find((b) => b.textContent.trim() === 'Save')?.click());
   await win.waitForTimeout(3000);
   await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
-  const bytes = fs.readFileSync(copy);
-  check('the saved file has the answer in its form data', bytes.toString('latin1').includes('Nadia Fathy'), `${bytes.length} bytes`);
+  // read the answer out of the file itself, not out of the app's view of it
+  const form = await savedFormData(fs.readFileSync(copy));
+  check('the saved file has the answer in its form data', /<Story>\s*Nadia Fathy\s*<\/Story>/.test(form), form.slice(form.indexOf('<flow'), form.indexOf('</flow>') + 7));
   // and the app reads it back
   const again = await launch(copy, 'one-again');
   const shown = await fieldValue(again.win);

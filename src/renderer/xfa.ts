@@ -39,6 +39,25 @@ const linkService = {
   },
 };
 
+/** The parts of pdf.js's annotation storage that hold a form's answers. */
+interface AnnotationStore {
+  getRawValue?(key: string): unknown;
+  setValue?(key: string, value: unknown): void;
+  remove?(key: string): void;
+  /** What a save serializes: `map` is field id → answer, and null when nothing is typed. */
+  serializable?: { map?: Map<string, unknown> | null } | null;
+}
+
+/** An answer as a value of its own, so a snapshot of it can't change with the next keystroke. */
+function copyAnswer(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return value;
+  }
+}
+
 const xfaOfPage = new WeakMap<PDFPageProxy, Promise<unknown>>();
 function pageXfa(page: PDFPageProxy) {
   let found = xfaOfPage.get(page);
@@ -71,8 +90,12 @@ export class XfaPages {
   private built = new WeakMap<PageView, { div: HTMLDivElement; page: PDFPageProxy }>();
   /** The pages laid out now, so answers put back by undo can be shown again. */
   private shown: PageView[] = [];
-  /** Typing rests this long before the answers become one undo step. */
+  /** Typing rests this long before the next answer starts an undo step of its own. */
   private settleTimer = 0;
+  /** The read of pdf.js's store that follows a keystroke. */
+  private readTimer = 0;
+  /** Documents whose form's own answers have been taken as their starting point. */
+  private started = new WeakSet<EditorDoc>();
 
   constructor(
     private getDoc: () => EditorDoc | null,
@@ -104,12 +127,13 @@ export class XfaPages {
     if (!doc || !pdf || !view.pdfPage || !view.viewport || view.ref.src !== doc.mainSource) return;
     const page = view.pdfPage;
     // Anything typed, ticked or picked is unsaved work. Heard on the page's
-    // form layer, in the capture phase: pdf.js's own field handlers stop the
-    // event on its way up, so a bubbling listener never heard it and the
-    // answer stayed invisible to the document, to undo and to the close prompt.
+    // form container, in the capture phase, because the layer inside it is
+    // built and replaced on every relayout: the container is the part that
+    // stays. pdf.js writes the answer into its own store from a handler on
+    // the field itself, so the read waits a moment (see record).
     if (!view.forms.dataset.xfaListening) {
       view.forms.dataset.xfaListening = '1';
-      const changed = (e: Event) => this.record(doc, pdf, e.type === 'change');
+      const changed = (e: Event) => this.record(e.type === 'change');
       view.forms.addEventListener('input', changed, true);
       view.forms.addEventListener('change', changed, true);
     }
@@ -122,14 +146,31 @@ export class XfaPages {
     const xfaHtml = await pageXfa(page);
     if (!xfaHtml || view.pdfPage !== page) return;
     const div = document.createElement('div');
-    div.className = 'page-xfa';
     view.forms.replaceChildren(div);
     XfaLayer.render({ viewport, div, xfaHtml: xfaHtml as never, annotationStorage: pdf.annotationStorage, linkService: linkService as never, intent: 'display' });
+    // pdf.js sets the layer's own classes on the div it's given, replacing
+    // anything we put there, so ours goes on after it has drawn.
+    div.classList.add('page-xfa');
     hideScriptWarnings(div);
     this.scripts(doc, pdf).attach(div);
-    // anything typed, ticked or picked means there's something to save
+    this.start(doc, pdf);
     this.built.set(view, { div, page });
     if (!this.shown.includes(view)) this.shown.push(view);
+  }
+
+  /**
+   * The form's own answers, once its scripts have read them, become where the
+   * document starts: a form that arrived filled in has answers that are the
+   * file's, not the person's, and an undo goes back to them.
+   */
+  private start(doc: EditorDoc, pdf: PDFDocumentProxy) {
+    if (this.started.has(doc)) return;
+    this.started.add(doc);
+    const scripts = scriptsOf(pdf);
+    if (!scripts) return;
+    void scripts.ready.then(() => {
+      if (!scripts.failed && doc.untouched) doc.adoptXfaAnswers(scripts.answers());
+    });
   }
 
   /** The answers pdf.js is holding for this form, by field id. */
@@ -140,39 +181,65 @@ export class XfaPages {
   }
 
   /**
-   * pdf.js keeps the answers in a Map in some versions and a plain object in
-   * others (annotationStorage.serializable is whichever this one is).
+   * Every answer pdf.js holds, by field id. Its store keeps them in a private
+   * Map: `serializable` is the only public way to see them all (this pdf.js
+   * has no getAll), and there it is `{ map, hash, transfer }`, with map null
+   * until something is typed. Values are copied, because pdf.js changes the
+   * stored object in place as more is typed: a snapshot holding the object
+   * itself would change along with it and never look different.
    */
   private static held(pdf: PDFDocumentProxy): [string, unknown][] {
-    const store = (pdf.annotationStorage as unknown as { serializable?: unknown }).serializable;
-    if (store instanceof Map) return [...store.entries()];
-    if (store && typeof store === 'object') return Object.entries(store as Record<string, unknown>);
-    return [];
+    const store = XfaPages.store(pdf);
+    const held = store?.serializable?.map;
+    if (!(held instanceof Map)) return [];
+    const answers: [string, unknown][] = [];
+    for (const id of held.keys()) answers.push([id, copyAnswer(store?.getRawValue?.(id) ?? held.get(id))]);
+    return answers;
+  }
+
+  /** pdf.js's own store of the answers: the one it saves and prints from. */
+  private static store(pdf: PDFDocumentProxy): AnnotationStore | null {
+    return (pdf.annotationStorage as unknown as AnnotationStore | undefined) ?? null;
   }
 
   /** Writes one answer into pdf.js's own store, or takes it out. */
   private static hold(pdf: PDFDocumentProxy, id: string, value: unknown, remove: boolean) {
-    const store = (pdf.annotationStorage as unknown as { serializable?: unknown }).serializable;
-    if (store instanceof Map) {
-      if (remove) store.delete(id);
-      else store.set(id, value);
-    } else if (store && typeof store === 'object') {
-      const record = store as Record<string, unknown>;
-      if (remove) delete record[id];
-      else record[id] = value;
-    }
+    const store = XfaPages.store(pdf);
+    if (!store) return;
+    if (remove) store.remove?.(id);
+    else store.setValue?.(id, value);
   }
 
   /**
    * Takes what was typed into the document as it happens, so the indicator,
    * the tab's dot, undo and the close prompt all know the answer is here.
-   * Typing rests, then the answers become one undo step.
+   *
+   * Read a moment after the event, not in it: pdf.js writes the answer into
+   * its store from its own handler on the field, which runs after a capture
+   * listener here, so reading there caught the keystroke before this one.
    */
-  private record(doc: EditorDoc, pdf: PDFDocumentProxy, now: boolean) {
-    doc.setXfaAnswers(this.answersOf(pdf));
+  private record(now: boolean) {
+    clearTimeout(this.readTimer);
     clearTimeout(this.settleTimer);
-    if (now) doc.commit();
-    else this.settleTimer = window.setTimeout(() => doc.commit(), 400);
+    this.readTimer = window.setTimeout(() => this.take(now), 0);
+  }
+
+  /** What pdf.js is holding now, into the document, as unsaved work. */
+  private take(done: boolean) {
+    const doc = this.getDoc();
+    const pdf = xfaOf(doc);
+    if (!doc || !pdf) return;
+    doc.setXfaAnswers(this.answersOf(pdf));
+    // a burst of typing is one undo step, but the document knows it is
+    // unsaved from the first keystroke; a pick or a tick is a step of its own
+    if (done) {
+      doc.commit();
+      doc.stopTyping();
+      return;
+    }
+    doc.commitTyping();
+    clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => this.getDoc()?.stopTyping(), 400);
   }
 
   /** Puts the document's answers back into pdf.js's storage (undo, redo) and shows them. */
@@ -180,8 +247,24 @@ export class XfaPages {
     const pdf = xfaOf(doc);
     if (!pdf) return;
     const answers = doc.xfaAnswers;
-    for (const [id] of XfaPages.held(pdf)) if (!(id in answers)) XfaPages.hold(pdf, id, undefined, true);
+    // the fields the document has something to say about: what pdf.js holds
+    // now, and what the document's answers name. A form that arrived filled
+    // in keeps its own data in the file, and an undo must not empty it.
+    const held = XfaPages.held(pdf).map(([id]) => id);
+    for (const id of held) if (!(id in answers)) XfaPages.hold(pdf, id, undefined, true);
     for (const [id, value] of Object.entries(answers)) XfaPages.hold(pdf, id, value, false);
+    const touched = new Set([...held, ...Object.keys(answers)]);
+    const scripts = this.scripts(doc, pdf);
+    if (!scripts.failed) {
+      // the form's scripts keep their own copy of every answer, and a save
+      // writes theirs: they hear the change too, and put it back on the
+      // fields. Undo must not only reach the field on screen, or the next
+      // save would put the answer back.
+      void scripts.applyAnswers(answers, touched);
+      return;
+    }
+    // no scripts to show it: lay the pages out again, and pdf.js reads its
+    // store as it draws each field
     this.shown = this.shown.filter((view) => this.built.get(view)?.div.isConnected);
     for (const view of this.shown) {
       this.built.delete(view);
