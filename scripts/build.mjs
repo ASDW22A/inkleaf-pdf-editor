@@ -178,6 +178,8 @@ function copyStatic() {
   const renderer = path.join(out, 'renderer');
   // the tray icon (src/main/desktop.ts)
   copy(r('build', 'icon.png'), path.join(out, 'icon.png'));
+  // the tray and the window icon are made from this one picture, at build time
+  copy(r('build', 'icon.ico'), path.join(out, 'icon.ico'));
   copy(r('src', 'renderer', 'index.html'), path.join(renderer, 'index.html'));
   copy(r('src', 'renderer', 'styles.css'), path.join(renderer, 'styles.css'));
   copy(r('src', 'renderer', 'assets'), path.join(renderer, 'assets'));

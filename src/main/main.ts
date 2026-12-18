@@ -286,6 +286,8 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     minWidth: 760,
     minHeight: 520,
     title: 'InkLeaf PDF',
+    // the window and taskbar icon: the same picture the installer and the tray use
+    ...(process.platform === 'darwin' ? {} : { icon: path.join(__dirname, 'icon.png') }),
     backgroundColor: frameColour(),
     show: false,
     // our own title bar: the app draws the tabs, the OS draws the window buttons

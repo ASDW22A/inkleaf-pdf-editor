@@ -143,6 +143,20 @@ rather than a diff to apply; this is the record of what was actually done.
   repair are not steps in v1; the report is written even when the person stops
   early, so it lists only the files that were reached.
 
+## The app icon - v3.4.78
+
+- **Behaviour:** the app's icon is the one he chose: a sumi-e leaf over a rolled
+  scroll with a red seal, on cream paper inside a rounded tile, with everything
+  outside the tile transparent so it does not sit in a dark box in the taskbar.
+- **Where it is now:** the build's icon resource for the Windows installer and
+  the exe (`build/icon.ico`, 16 to 256), the macOS and Linux build icon
+  (`build/icon.png`, 1024), the BrowserWindow icon the taskbar and window
+  switcher read (`icon.png`, copied beside the app by `scripts/build.mjs`), and
+  the tray icon, which is made from that same file at run time.
+- **Not changed:** the in-app pictures (the toolbar's own marks) are drawn from
+  the icon set and are not the app icon; the file-type thumbnail in the Windows
+  explorer comes from `build/thumbnails`, which still holds the old picture.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -159,6 +173,8 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.74 | Resizing a placed picture with Select | shipped |
 | 3.4.75 | Search a folder of PDFs | shipped |
 | 3.4.76 | Run a macro over a folder | shipped |
+| 3.4.77 | The macro builder's Save and Run | shipped |
+| 3.4.78 | The app icon | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
