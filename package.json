@@ -50,7 +50,8 @@
     "test:arabic-fold": "node --experimental-strip-types tests/arabic-fold.mjs",
     "test:prepare-app": "node scripts/build.mjs && xvfb-run -a node tests/prepare-to-send-app.mjs",
     "test:macros": "node --experimental-strip-types tests/macros.mjs",
-    "test:macros-run": "esbuild tests/macros-run.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/macros-run.mjs && node .test-build/macros-run.mjs"
+    "test:macros-run": "esbuild tests/macros-run.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/macros-run.mjs && node .test-build/macros-run.mjs",
+    "test:macros-app": "node scripts/build.mjs && xvfb-run -a node tests/macros-app.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

@@ -106,3 +106,6 @@ jobs:
 
       - name: Prepare to send, in the app
         run: npm run test:prepare-app
+
+      - name: Macros, in the app
+        run: npm run test:macros-app
