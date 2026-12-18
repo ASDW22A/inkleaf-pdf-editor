@@ -281,6 +281,33 @@ rather than a diff to apply; this is the record of what was actually done.
   the flush had to move inside the hold; a form that raises a box outside that
   window (from a timer, say) would still show it as an ordinary dialog.
 
+## An update downloads by itself, and installs only on Restart - v3.4.86
+
+- **Behaviour:** the check runs at start and every six hours; when there is an
+  update it downloads on its own and the bar shows the real percentage; when it
+  is ready the bar says so and offers **Restart now**. Nothing installs on an
+  ordinary quit.
+- **Why it changed:** `autoDownload` was false, so nothing downloaded until the
+  person clicked - and what he asked for was a bar with progress and a Restart
+  he presses, not a download waiting on him. `autoInstallOnAppQuit` stays false:
+  that one would install an update he never agreed to install, on a plain quit.
+- **The second half of the report, on the download not being the whole story:**
+  a 160 MB download that ends with the app still on the same version is not
+  explained by this file. What the code does is: `update-downloaded` sets ready
+  and says so; the strip renders that state with "Restart now"; the button calls
+  `installUpdate()` → `quitAndInstall(false, true)`; the installer is the
+  per-user NSIS one from `latest.yml`, whose `path` and `sha512` match the
+  published asset. Every one of those is exercised by `test:updateflow` with a
+  fake updater and none of them needs a live feed. What cannot be seen from
+  here is what happened on his machine, and the app already writes it: the
+  update path logs every decision to the debug log (`gesture.log`, written by
+  `src/main/debug-log.ts`) - "updater loaded", "offered", "downloaded N%",
+  "downloaded <version>, ready to install", "quitting to install the update".
+  That file is the evidence, and it is one message away.
+- **Tests prove:** `tests/update-policy.mjs` (3 checks: the download starts by
+  itself, an ordinary quit installs nothing, Restart still installs) and
+  `test:updateflow` (the whole state machine, green).
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -304,6 +331,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.84 | An answer typed during a save stays unsaved | shipped |
 | 3.4.85 | A print the form refuses | shipped |
 | 3.4.86 | Prepare to send says what it does to a signature | shipped |
+| 3.4.87 | An update downloads by itself | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

@@ -22,7 +22,7 @@ console.log('what the updater may do on its own');
 const updater = { autoDownload: true, autoInstallOnAppQuit: true };
 applyUpdaterPolicy(updater);
 
-check('finding an update never starts a download', updater.autoDownload === false);
+check('an update downloads by itself, with no click', updater.autoDownload === true, `autoDownload is ${updater.autoDownload}`);
 check('and an ordinary quit installs nothing', updater.autoInstallOnAppQuit === false,
   `autoInstallOnAppQuit is ${updater.autoInstallOnAppQuit}`);
 
