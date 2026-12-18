@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { PageRangeChoice } from '../shared/page-range';
 // Everything a document edit can contain. All coordinates are in PDF user
 // space for the page they sit on: points, origin bottom-left, y going up,
 // measured against the page *before* any rotation is applied. That way an
@@ -299,13 +300,75 @@ export type FormValue = string | boolean;
 
 // --- things drawn on every page --------------------------------------------------
 
-export interface Watermark {
+/**
+ * Which pages a mark goes on: every page, a typed range, the page on screen,
+ * or the pages picked in the document. It is the shared page-range choice, so
+ * the window's control, the preview and the exporter all mean the same thing
+ * by it. See shared/page-range.ts and renderer/page-range.ts.
+ */
+export type PageRange = PageRangeChoice;
+
+/** A watermark's words and how they are set. */
+export interface WatermarkText {
   text: string;
+  /** Points, before any scaling. */
   size: number;
   color: string;
+  font: FontFamily;
+  /** A document or installed font (see custom-fonts.ts), if one is chosen. */
+  family?: string;
+  bold: boolean;
+  italic: boolean;
+}
+
+/** A picture used as a watermark: an image file, or one page of a PDF. */
+export interface WatermarkPicture {
+  /** The document asset holding the picture. */
+  asset: string;
+  /** The file it came from, as the window shows it. */
+  name: string;
+  /** For a PDF: which of its pages was taken (1-based), and how many it has. */
+  page?: number;
+  pages?: number;
+  /** The picture's own size in points, which is what 100% absolute scale means. */
+  width: number;
+  height: number;
+}
+
+/**
+ * Something stamped across pages: a watermark (on top of the page, by
+ * default) or a background (behind it). Foxit's Add Watermark and Add
+ * Background are one dialog, and this is one shape for both; the two live in
+ * Decor.watermark and Decor.background.
+ */
+export interface Watermark {
+  /** The words, when it's a text watermark; null when it's a picture. */
+  text: WatermarkText | null;
+  /** The picture, when it's an image or a page of a PDF; null when it's text. */
+  picture: WatermarkPicture | null;
+  /** Degrees counter-clockwise on the page as it is shown. 0 is horizontal. */
+  rotation: number;
   /** 0–1 */
   opacity: number;
-  diagonal: boolean;
+  /** Behind the page's own content, or on top of it. */
+  behind: boolean;
+  /** Repeat the mark across the whole page. */
+  tiling: boolean;
+  /**
+   * What the scale is a share of: the page's width (`page`), or the mark's own
+   * size (`natural`, which is Foxit's Absolute Scale).
+   */
+  scaleMode: 'page' | 'natural';
+  /** Percent. */
+  scale: number;
+  /** Which part of the page the mark is held to. */
+  anchor: 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+  /** Points from the page's left or right edge to the mark, for the anchor's side. */
+  offsetX: number;
+  /** Points from the page's top or bottom edge to the mark. */
+  offsetY: number;
+  /** Which pages it goes on. */
+  range: PageRange;
 }
 
 export type NumberStyle = 'n' | 'n-of-total' | 'page-n' | 'page-n-of-total';
@@ -331,6 +394,7 @@ export interface Band {
 
 export interface Decor {
   watermark: Watermark | null;
+  background: Watermark | null;
   numbers: PageNumbers | null;
   header: Band | null;
   footer: Band | null;

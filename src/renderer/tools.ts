@@ -7,7 +7,7 @@ import { core, CompressLevel } from './core';
 import { NO_DECOR, type EditorDoc } from './document';
 import { baseName } from './page-tools';
 import { loadPdf } from './pdf';
-import type { Band, Decor, NumberStyle, PageNumbers, TextAlign, Watermark } from './types';
+import type { Band, Decor, NumberStyle, PageNumbers, TextAlign } from './types';
 import { h, icon, modal, toast } from './ui';
 
 /** What the tools need from the app around them. */
@@ -155,7 +155,6 @@ export async function protectDialog(doc: EditorDoc, host: ToolHost) {
 
 // --- watermark, page numbers, header and footer ---------------------------------------
 
-const WATERMARK_COLOURS = ['#c4314b', '#888888', '#1d3f91', '#1f8a5b'];
 
 export async function decorDialog(doc: EditorDoc) {
   const d = doc.decor;
@@ -175,27 +174,8 @@ export async function decorDialog(doc: EditorDoc) {
     return { box, row: h('label', { class: 'check strong' }, box, ` ${t(label)}`) };
   };
 
-  // watermark
-  const wm: Watermark = d.watermark ?? { text: 'CONFIDENTIAL', size: 72, color: '#c4314b', opacity: 0.18, diagonal: true };
-  const wmText = h('input', { class: 'field-input', value: wm.text, maxlength: '60' });
-  const wmSize = number(wm.size, 12, 200);
-  let wmColour = wm.color;
-  const wmSwatches = h('div', { class: 'swatch-grid' }, ...WATERMARK_COLOURS.map((c) => {
-    const b = h('button', { class: 'swatch', style: `--swatch:${c}`, 'aria-pressed': String(c === wmColour), type: 'button' });
-    b.addEventListener('click', () => {
-      wmColour = c;
-      wmSwatches.querySelectorAll('.swatch').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    });
-    return b;
-  }));
-  const wmOpacity = h('input', { type: 'range', min: '5', max: '60', step: '1', value: String(Math.round(wm.opacity * 100)) });
-  const wmDiagonal = h('input', { type: 'checkbox', checked: wm.diagonal });
-  const wmSection = h('div', { class: 'indent grid-2' },
-    field(msg('Text'), wmText), field(msg('Size (pt)'), wmSize),
-    field(msg('Colour'), wmSwatches), field(msg('Strength'), wmOpacity),
-    h('label', { class: 'check' }, wmDiagonal, t(' Diagonal')));
-  const wmToggle = toggle(!!d.watermark, msg('Watermark'), wmSection);
-
+  // The watermark and the background have a window of their own (watermark.ts),
+  // as they do in Foxit, so this one leaves them exactly as they are.
   // page numbers
   const pn: PageNumbers = d.numbers ?? { style: 'page-n-of-total', vertical: 'bottom', align: 'center', size: 10, start: 1, skipFirst: false };
   const pnStyle = select<NumberStyle>([['n', '3'], ['n-of-total', '3 of 10'], ['page-n', 'Page 3'], ['page-n-of-total', 'Page 3 of 10']], pn.style);
@@ -231,14 +211,14 @@ export async function decorDialog(doc: EditorDoc) {
   const footToggle = toggle(!!d.footer, msg('Footer'), footSection);
 
   const choice = await modal({
-    title: t('Watermark, page numbers & headers'),
+    title: t('Page numbers, headers & footers'),
     wide: true,
     body: h('div', { class: 'decor-dialog' },
-      wmToggle.row, wmSection,
       pnToggle.row, pnSection,
       headToggle.row, headSection,
       footToggle.row, footSection,
-      h('p', { class: 'field-hint' }, t('In headers and footers, {page}, {total}, {date} and {file} are filled in for each page. Everything here is applied to every page and saved into the file.'))),
+      h('p', { class: 'field-hint' }, t('In headers and footers, {page}, {total}, {date} and {file} are filled in for each page. Everything here is applied to every page and saved into the file.')),
+      h('p', { class: 'field-hint' }, t('A watermark or a background has a window of its own: Tools, then Add Watermark or Add Background.'))),
     buttons: [
       { label: t('Remove all'), value: 'clear', danger: true },
       { label: t('Cancel'), value: 'cancel' },
@@ -258,9 +238,8 @@ export async function decorDialog(doc: EditorDoc) {
   };
   const [vertical, align] = pnWhere.value.split('-') as ['top' | 'bottom', TextAlign];
   const next: Decor = {
-    watermark: wmToggle.box.checked && wmText.value.trim()
-      ? { text: wmText.value.trim(), size: num(wmSize, 72, 12, 200), color: wmColour, opacity: Number(wmOpacity.value) / 100, diagonal: wmDiagonal.checked }
-      : null,
+    watermark: d.watermark,
+    background: d.background,
     numbers: pnToggle.box.checked
       ? { style: pnStyle.value as NumberStyle, vertical, align, size: num(pnSize, 10, 6, 36), start: num(pnStart, 1, 0, 9999), skipFirst: pnSkip.checked }
       : null,

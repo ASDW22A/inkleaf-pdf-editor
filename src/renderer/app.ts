@@ -9,6 +9,7 @@ import { CommentsPanel, NotePopup } from './notes';
 import { OutlinePanel } from './outline';
 import { printDocument } from './print';
 import { compressDialog, decorDialog, imagesToPdf, pdfToImages, protectDialog, ToolHost } from './tools';
+import { watermarkDialog } from './watermark';
 import { NO_DECOR } from './document';
 import { DISCORD_URL, DONATE_URL, ISSUES_URL, REDDIT_URL, REPO_URL } from '../shared/config';
 import { isMobile, supports } from '../shared/platform';
@@ -1834,6 +1835,13 @@ async function run(command: Command) {
     case 'receive-code': return receiveCodeDialog();
     case 'receive-file': return receiveFileDialog((data, name) => openFile({ name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, path: null, data }), withBusy);
     case 'decor': return tool(t('Couldn’t add that'), () => decorDialog(doc!));
+    case 'watermark':
+    case 'background': {
+      const current = Math.max(0, doc!.pages.findIndex((p) => p.id === viewer.currentPageId));
+      return tool(t('Couldn’t add that'), () => watermarkDialog(doc!, command === 'background' ? 'background' : 'watermark', current));
+    }
+    case 'remove-watermark': return doc!.setDecor({ ...doc!.decor, watermark: null });
+    case 'remove-background': return doc!.setDecor({ ...doc!.decor, background: null });
     case 'repeated-parts': return tool(t('Couldn’t look for repeated parts'), async () => {
       const { repeatedPartsDialog } = await import('./repeated-parts');
       const added = await repeatedPartsDialog(doc!, withBusy, progress);
@@ -3100,7 +3108,9 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
     { label: t('Compress…'), icon: 'file-archive', command: 'compress', action: () => run('compress') },
     { label: t('Password protect…'), icon: 'shield-check', command: 'protect', action: () => run('protect') },
     { label: t('Share securely…'), icon: 'qr-code', command: 'secure-share', action: () => run('secure-share') },
-    { label: t('Watermark, page numbers & headers…'), icon: 'droplets', command: 'decor', action: () => run('decor') },
+    { label: t('Add watermark…'), icon: 'droplets', command: 'watermark', action: () => run('watermark') },
+    { label: t('Add background…'), icon: 'image', command: 'background', action: () => run('background') },
+    { label: t('Page numbers, headers & footers…'), icon: 'list-ordered', command: 'decor', action: () => run('decor') },
     { label: t('Add form fields'), icon: 'text-cursor', command: 'form-builder', action: () => run('form-builder') },
     { label: t('Compare with another PDF…'), icon: 'git-compare', command: 'compare', action: () => run('compare') },
     'separator',

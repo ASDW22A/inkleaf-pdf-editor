@@ -34,7 +34,7 @@ export interface ChangeDetail {
 
 const MAX_HISTORY = 200;
 
-export const NO_DECOR: Decor = { watermark: null, numbers: null, header: null, footer: null };
+export const NO_DECOR: Decor = { watermark: null, background: null, numbers: null, header: null, footer: null };
 
 function shallowEqual(a: object, b: object): boolean {
   const ka = Object.keys(a), kb = Object.keys(b);

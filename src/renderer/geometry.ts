@@ -29,6 +29,21 @@ export function rotateVec(x: number, y: number, deg: number): Point {
   return [x * c - y * s, x * s + y * c];
 }
 
+/**
+ * Maps a point given in "as displayed" page coordinates (points from the
+ * top-left corner of the page as you see it, y going down) to PDF user
+ * space, for a page shown with `rotation` degrees clockwise.
+ */
+export function displayToUser(box: Box, rotation: number, dx: number, dy: number): [number, number] {
+  const x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h;
+  switch (((rotation % 360) + 360) % 360) {
+    case 90: return [x0 + dy, y0 + dx];
+    case 180: return [x1 - dx, y0 + dy];
+    case 270: return [x1 - dy, y1 - dx];
+    default: return [x0 + dx, y1 - dy];
+  }
+}
+
 // --- text frames -----------------------------------------------------------
 // Text lives in its own little frame: origin at the top-left of the first
 // line, x along the line, y going *down* the lines, turned by `angle`.

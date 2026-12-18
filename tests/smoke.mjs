@@ -683,12 +683,21 @@ w.write(sys.argv[2])
 
   // the bigger tools
 
+  // page numbers stay in the decor dialog; the watermark has a window of its
+  // own since 3.4.63, so the route moves and the subject stays: a mark on the
+  // pages, in the document, and in the file after saving
   await win.evaluate(() => { void window.__inkleaf.run('decor'); });
   await win.waitForSelector('.decor-dialog');
-  await win.click('.decor-dialog .check.strong:has-text("Watermark") input');
   await win.click('.decor-dialog .check.strong:has-text("Page numbers") input');
   await modalButton(win, 'Apply');
   await win.waitForTimeout(400);
+  await win.evaluate(() => { void window.__inkleaf.run('watermark'); });
+  await win.waitForSelector('.wm-dialog', { timeout: 15000 });
+  await win.waitForTimeout(500);
+  await win.fill('.wm-dialog input[maxlength="120"]', 'WATERMARK CHECK');
+  await win.waitForTimeout(300);
+  await modalButton(win, 'OK');
+  await win.waitForTimeout(700);
   if (shots) await win.screenshot({ path: path.join(shots, 'v2-page.png') });
 
   await win.evaluate(() => { void window.__inkleaf.run('form-builder'); });
@@ -738,7 +747,9 @@ w.write(sys.argv[2])
   const t = text(file);
   check('page numbers are in the file', t.includes('Page 1 of 3') && t.includes('Page 3 of 3'));
   // diagonal text comes out letter by letter in a layout dump, so read it raw
-  check('watermark is in the file', execFileSync('pdftotext', ['-raw', file, '-']).toString().includes('CONFIDENTIAL'));
+  // words only the watermark carries: CONFIDENTIAL is also a stamp word, so a
+  // check for it would stay green with the watermark missing from the file
+  check('watermark is in the file', execFileSync('pdftotext', ['-raw', file, '-']).toString().includes('WATERMARK CHECK'));
   check('stamp is in the file', t.includes('PAID'));
   const info = JSON.parse(py(`
 import pypdf, sys, json
@@ -806,7 +817,7 @@ print(json.dumps({"notes": [str(n.get('/Contents')) for n in notes], "fields": f
   await win.evaluate(() => { void window.__inkleaf.run('compare'); });
   await win.waitForSelector('.compare-view .cmp-item', { timeout: 60000 });
   const changeText = await win.textContent('.compare-view .cmp-list');
-  check('compare lists the changes', changeText.includes('PAID') && changeText.includes('CONFIDENTIAL'), changeText.slice(0, 200));
+  check('compare lists the changes', changeText.includes('PAID') && changeText.includes('WATERMARK CHECK'), changeText.slice(0, 200));
   check('compare marks words on the pages', (await win.locator('.cmp-mark.new').count()) > 0);
   if (shots) await win.screenshot({ path: path.join(shots, 'v2-compare.png') });
   await win.keyboard.press('Escape');

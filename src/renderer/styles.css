@@ -3498,3 +3498,84 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   .crop-window { grid-template-columns: 1fr; }
   .crop-controls { max-height: none; }
 }
+
+
+/* --- Add Watermark / Add Background (watermark.ts) --------------------------------------------
+   Foxit's shape: the controls on one side, the page on the other, with the page's own arrows and
+   slider under it. The two columns are written controls-first, so an Arabic window puts the
+   controls on the right and the preview on the left without a second layout. */
+
+.modal:has(.wm-dialog) { width: min(1040px, 100%); }
+.wm-dialog { display: flex; flex-direction: column; gap: 10px; }
+.wm-templates { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.wm-template-field { margin-top: 0; }
+.wm-template-row { display: flex; gap: 8px; align-items: center; }
+.wm-template-row .field-input { flex: 1; min-width: 0; }
+.wm-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.wm-controls { display: flex; flex-direction: column; gap: 6px; max-height: min(66vh, 560px); overflow-y: auto; padding-inline-end: 4px; }
+.wm-controls > .check { margin-top: 6px; }
+.wm-controls .field { margin-top: 6px; }
+.wm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: end; }
+.wm-row-end { align-items: center; gap: 10px; margin-top: 8px; }
+.wm-text[hidden], .wm-file[hidden] { display: none; }
+.wm-colour { display: flex; align-items: center; gap: 6px; }
+.colour-input { inline-size: 34px; block-size: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+.wm-scale { display: flex; align-items: center; gap: 6px; }
+.wm-scale .field-input { inline-size: 72px; }
+.wm-opacity-row { display: flex; align-items: center; gap: 8px; }
+.wm-opacity { flex: 1; }
+.wm-file .wm-row { grid-template-columns: auto 1fr; align-items: center; }
+.wm-page-field .field-input { inline-size: 96px; }
+.wm-file .file-name { color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-picker { display: none; }
+.wm-position { display: flex; gap: 18px; align-items: flex-start; margin-top: 8px; }
+.wm-anchors {
+  display: grid;
+  grid-template-columns: repeat(3, 30px);
+  grid-template-rows: repeat(3, 30px);
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.wm-anchor { position: relative; display: grid; place-items: center; border-radius: 6px; cursor: pointer; }
+.wm-anchor:hover { background: var(--panel-3); }
+.wm-anchor input { position: absolute; opacity: 0; pointer-events: none; }
+.wm-anchor span { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--ink-3); }
+.wm-anchor:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.wm-anchor:has(input:checked) span { background: var(--accent); }
+.wm-anchor:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wm-offsets { flex: 1; min-width: 0; }
+.wm-offsets .field-input { inline-size: 100%; }
+.wm-range { margin-top: 10px; }
+.wm-preview {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+.wm-preview-frame { display: grid; place-items: center; min-block-size: 300px; }
+.wm-preview-canvas { max-inline-size: 100%; block-size: auto; background: #fff; box-shadow: var(--page-shadow); border-radius: 2px; }
+.wm-preview-nav { display: flex; align-items: center; gap: 8px; }
+.wm-slider { flex: 1; min-inline-size: 0; }
+.wm-preview-line { text-align: center; color: var(--ink-2); font-size: 12px; }
+.wm-page-count { font-variant-numeric: tabular-nums; }
+.wm-preview-note { margin: 0; min-block-size: 1.2em; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+
+/* the page-range control (page-range.ts) */
+.page-range { display: grid; gap: 2px; }
+.range-fields { display: inline-flex; align-items: center; gap: 6px; }
+.range-input { inline-size: 58px; padding: 4px 6px; }
+.range-dash, .range-of { color: var(--ink-3); }
+.dim { opacity: 0.45; }
+.range-subset { margin-top: 4px; }
+.range-subset .field-input { inline-size: 190px; }
+
+html.mobile .wm-body { grid-template-columns: 1fr; }
+html.mobile .wm-preview { position: static; }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { EditorDoc } from './document';
-import { decorTexts } from './decor';
+import { decorMarks } from './decor';
 import { AnnotationMode, OPS, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
 import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
 import type { ObjectSelection } from './object-tool';
@@ -131,6 +131,8 @@ export class PageView {
   /** Sharp render; swapped for a new element each time it's redrawn. */
   base: HTMLCanvasElement;
   readonly marks: HTMLCanvasElement;
+  /** Marks that go behind the page's own content (a background); under everything. */
+  readonly behind: HTMLCanvasElement;
   /** Only exists while you're drawing or dragging on this page. */
   live: HTMLCanvasElement | null = null;
   /** HTML form fields go here (see forms.ts). */
@@ -171,6 +173,7 @@ export class PageView {
     this.preview = blankCanvas('page-preview');
     this.base = blankCanvas('page-base');
     this.marks = blankCanvas('page-marks');
+    this.behind = blankCanvas('page-behind');
     // invisible copies of the page's own words, laid over the picture so
     // they can be selected and copied with the Select tool
     this.text = document.createElement('div');
@@ -179,7 +182,7 @@ export class PageView {
     this.forms.className = 'page-forms';
     this.overlay = document.createElement('div');
     this.overlay.className = 'page-overlay';
-    this.el.append(this.preview, this.base, this.marks, this.text, this.forms, this.overlay);
+    this.el.append(this.behind, this.preview, this.base, this.marks, this.text, this.forms, this.overlay);
   }
 
   /** User space → mark-layer device pixels. */
@@ -208,15 +211,18 @@ export class PageView {
    * the previous image stays up meanwhile and nothing is copied. Resolves
    * false if it was cancelled.
    */
-  private async renderInto(target: HTMLCanvasElement, viewport: PageViewport, withForms: boolean, bake?: Bake): Promise<boolean> {
+  private async renderInto(target: HTMLCanvasElement, viewport: PageViewport, withForms: boolean, bake?: Bake, seeThrough = false): Promise<boolean> {
     this.cancelRender();
     target.width = Math.max(1, Math.floor(viewport.width));
     target.height = Math.max(1, Math.floor(viewport.height));
+    const ctx = target.getContext('2d', { alpha: seeThrough })!;
     const task = this.pdfPage!.render({
       canvas: target,
-      canvasContext: target.getContext('2d', { alpha: false })!,
+      canvasContext: ctx,
       viewport,
       annotationMode: withForms ? AnnotationMode.ENABLE_FORMS : AnnotationMode.ENABLE,
+      // a page with a background has no white of its own, so what's behind it shows
+      ...(seeThrough ? { background: 'rgba(0,0,0,0)' } : {}),
       ...(this.hidden ? { operationsFilter: skipPicture(this.hidden) } : {}),
     });
     this.renderTask = task;
@@ -228,23 +234,23 @@ export class PageView {
     } finally {
       if (this.renderTask === task) this.renderTask = null;
     }
-    bake?.(target.getContext('2d', { alpha: false })!, viewport.transform as Transform);
+    bake?.(ctx, viewport.transform as Transform);
     return true;
   }
 
-  async renderPreview(key: string, cssViewport: PageViewport, withForms: boolean, bake: Bake) {
+  async renderPreview(key: string, cssViewport: PageViewport, withForms: boolean, bake: Bake, seeThrough = false) {
     const vp = pageViewport(this.pdfPage!, cssViewport.scale * PREVIEW_RATIO, cssViewport.rotation, this.ref.crop);
     const canvas = blankCanvas('page-preview');
-    if (!(await this.renderInto(canvas, vp, withForms, bake))) return;
+    if (!(await this.renderInto(canvas, vp, withForms, bake, seeThrough))) return;
     this.el.replaceChild(canvas, this.preview);
     (this as { preview: HTMLCanvasElement }).preview = canvas;
     this.previewKey = key;
   }
 
-  async renderSharp(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake): Promise<boolean> {
+  async renderSharp(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake, seeThrough = false): Promise<boolean> {
     const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop);
     const canvas = blankCanvas('page-base');
-    if (!(await this.renderInto(canvas, vp, withForms, bake))) {
+    if (!(await this.renderInto(canvas, vp, withForms, bake, seeThrough))) {
       release(canvas);
       return false;
     }
@@ -961,7 +967,7 @@ export class Viewer extends EventTarget {
         if (needPreview) {
           const vp = await this.ensurePage(needPreview);
           needPreview.pixelRatio = this.sharpRatio(vp);
-          await needPreview.renderPreview(this.previewKey(needPreview), vp, needPreview.ref.src === doc.mainSource, this.bake(needPreview).fn);
+          await needPreview.renderPreview(this.previewKey(needPreview), vp, needPreview.ref.src === doc.mainSource, this.bake(needPreview).fn, this.hasBehind(needPreview));
           if (this.doc !== doc) return;
           if (this.near.has(needPreview.ref.id) && needPreview.previewKey) {
             this.drawMarks(needPreview);
@@ -983,13 +989,13 @@ export class Viewer extends EventTarget {
         for (const view of pages) {
           const vp = await this.ensurePage(view);
           const ratio = this.sharpRatio(vp);
-          const key = `${this.scale.toFixed(4)}:${vp.rotation}:${ratio.toFixed(3)}`;
+          const key = `${this.scale.toFixed(4)}:${vp.rotation}:${ratio.toFixed(3)}${this.hasBehind(view) ? ':bg' : ''}`;
           if (view.renderedKey === key) continue;
           const ratioChanged = view.pixelRatio !== ratio;
           view.pixelRatio = ratio;
           if (ratioChanged) this.drawMarks(view);
           const bake = this.bake(view);
-          const done = await view.renderSharp(key, vp, ratio, view.ref.src === doc.mainSource, bake.fn);
+          const done = await view.renderSharp(key, vp, ratio, view.ref.src === doc.mainSource, bake.fn, this.hasBehind(view));
           if (!done || this.doc !== doc) return;
           if (this.textSelectable) view.layOutText(vp);
           view.bakedHighlights = bake.list;
@@ -1014,7 +1020,7 @@ export class Viewer extends EventTarget {
   }
 
   private previewKey(view: PageView) {
-    return `${this.scale.toFixed(4)}:${this.doc!.displayRotation(view.ref)}`;
+    return `${this.scale.toFixed(4)}:${this.doc!.displayRotation(view.ref)}${this.hasBehind(view) ? ':bg' : ''}`;
   }
 
   // --- annotation layers ----------------------------------------------------------
@@ -1058,6 +1064,35 @@ export class Viewer extends EventTarget {
     return want.length !== have.length || want.some((a, i) => a !== have[i]);
   }
 
+  /** True when this page has marks that go behind the page's own content. */
+  private hasBehind(view: PageView): boolean {
+    const doc = this.doc;
+    return !!doc && decorMarks(doc, view.ref).behind.length > 0;
+  }
+
+  /**
+   * Draws the marks that belong behind the page itself: a background
+   * watermark. Those pages are rendered see-through, so what is behind them
+   * shows through the paper.
+   */
+  private drawBehind(view: PageView, marks: readonly Annot[]) {
+    const doc = this.doc;
+    const behind = view.behind;
+    if (!doc || !marks.length) {
+      release(behind);
+      return;
+    }
+    const [w, h] = view.deviceSize;
+    if (behind.width !== w || behind.height !== h) {
+      behind.width = w;
+      behind.height = h;
+    }
+    const ctx = behind.getContext('2d')!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    drawAnnots(ctx, view.deviceTransform, [...marks], doc.images);
+  }
+
   /** Repaints the static annotations for one page. */
   drawMarks(view: PageView) {
     const doc = this.doc;
@@ -1068,10 +1103,18 @@ export class Viewer extends EventTarget {
       view.renderedKey = '';
       this.scheduleRender(0);
     }
+    // a background that has just appeared (or gone) changes whether the page
+    // is drawn see-through, which only a new render can do
+    if (view.renderedKey && view.renderedKey.endsWith(':bg') !== this.hasBehind(view)) {
+      view.renderedKey = '';
+      this.scheduleRender(0);
+    }
 
     const live = this.liveTarget?.pageId === view.ref.id ? this.liveTarget.annotId : null;
+    const decor = decorMarks(doc, view.ref);
+    this.drawBehind(view, decor.behind);
     // watermark, page numbers, header and footer sit under everything else
-    const annots = [...decorTexts(doc, view.ref), ...doc.annots(view.ref.id).filter((a) => !tints(a) && a.id !== live)];
+    const annots = [...decor.front, ...doc.annots(view.ref.id).filter((a) => !tints(a) && a.id !== live)];
     const selected = live ? null : this.hooks.selected();
     const selectedAnnot = selected ? doc.annots(view.ref.id).find((a) => a.id === selected) : null;
     // everything selected on this page gets a box; only the primary one gets handles

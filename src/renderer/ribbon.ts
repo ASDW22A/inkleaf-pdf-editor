@@ -145,7 +145,10 @@ const TABS: Tab[] = [
       },
       {
         label: msg('Header & footer'),
-        large: [{ label: msg('Watermark & numbers'), icon: 'droplets', command: 'decor', tip: msg('Watermarks, page numbers, headers and footers.') }],
+        large: [
+          { label: msg('Watermark'), icon: 'droplets', command: 'watermark', tip: msg('A word, a picture or a page, stamped across the pages you choose.') },
+          { label: msg('Page numbers & headers'), icon: 'list-ordered', command: 'decor', tip: msg('Page numbers, headers and footers.') },
+        ],
       },
     ],
   },

@@ -27,6 +27,7 @@ import {
   PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFPage, PDFRawStream, PDFRef, PDFStream, PDFString,
   decodePDFRawStream,
 } from 'pdf-lib';
+import { normalizeDecor } from './watermark';
 import type { Annot, Decor } from './types';
 
 const OWN = PDFName.of('InkLeafMarks');
@@ -113,6 +114,20 @@ export function newDrawing(page: PDFPage) {
   (page.node as unknown as { normalizedEntries(): unknown }).normalizedEntries();
 }
 
+/**
+ * Puts the streams drawn since `before` in front of the page's own content, so
+ * what they draw lands under it. That's how a background goes behind the page:
+ * a PDF draws a page's content streams in the order its /Contents array lists
+ * them, so the drawing has to come first in that list, not last.
+ */
+export function putStreamsFirst(page: PDFPage, before: Set<string>) {
+  const list = contents(page);
+  const made = list.filter((e) => !before.has(e.toString()));
+  if (!made.length) return;
+  const own = list.filter((e) => before.has(e.toString()));
+  setContents(page, [...made, ...own]);
+}
+
 /** The page's content streams right now, to tell afterwards which are new. */
 export function contentsNow(page: PDFPage): Set<string> {
   return new Set(contents(page).map((e) => e.toString()));
@@ -180,6 +195,15 @@ export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> 
     return null;
   }
   const found: OwnMarks = { pages: new Map(), pictures: new Map(), decor: null };
+  /** A picture of the description, by asset id, decoded once per file. */
+  const pictureFor = async (images: PDFDict | undefined, asset: string): Promise<string | null> => {
+    const known = found.pictures.get(asset);
+    if (known) return known;
+    const ref = images?.get(PDFName.of(asset));
+    const url = ref ? await pictureOf(pdf, ref) : null;
+    if (url) found.pictures.set(asset, url);
+    return url;
+  };
   const pages = pdf.getPages();
   for (let index = 0; index < pages.length; index++) {
     const page = pages[index];
@@ -193,14 +217,18 @@ export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> 
     const images = data.lookupMaybe(IMAGES, PDFDict);
     for (const mark of parsed.marks) {
       if (mark.type !== 'image') continue;
-      if (found.pictures.has(mark.asset)) continue;
-      const ref = images?.get(PDFName.of(mark.asset));
-      const url = ref ? await pictureOf(pdf, ref) : null;
-      if (!url) return null;
-      found.pictures.set(mark.asset, url);
+      if (await pictureFor(images, mark.asset)) continue;
+      return null;
     }
     if (parsed.marks.length) found.pages.set(index, parsed.marks.filter(keptAsMark));
-    if (parsed.decor && !found.decor) found.decor = parsed.decor;
+    if (parsed.decor && !found.decor) {
+      const decor = normalizeDecor(parsed.decor);
+      // a watermark that is a picture needs its bytes back, or it can't be shown
+      for (const mark of [decor?.watermark, decor?.background]) {
+        if (mark?.picture && !(await pictureFor(images, mark.picture.asset))) return null;
+      }
+      if (decor) found.decor = decor;
+    }
   }
   return found.pages.size || found.decor ? found : null;
 }

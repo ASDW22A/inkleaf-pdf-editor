@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
-import { decorTexts } from './decor';
+import { decorMarks } from './decor';
 import { AnnotationMode, pageViewport } from './pdf';
 import { drawAnnots, Transform } from './render';
 import { h, icon, toast } from './ui';
@@ -498,7 +498,11 @@ export class Thumbnails extends EventTarget {
       const canvas = document.createElement('canvas');
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
-      await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport, annotationMode: AnnotationMode.ENABLE }).promise;
+      await page.render({
+        canvas, canvasContext: canvas.getContext('2d')!, viewport, annotationMode: AnnotationMode.ENABLE,
+        // see-through, so a background under the page can be drawn here
+        background: 'rgba(0,0,0,0)',
+      } as unknown as Parameters<typeof page.render>[0]).promise;
       t.page = canvas;
       t.pageKey = key;
     }
@@ -509,8 +513,12 @@ export class Thumbnails extends EventTarget {
     }
     const ctx = t.canvas.getContext('2d')!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const decor = decorMarks(doc, ref);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, t.canvas.width, t.canvas.height);
+    if (decor.behind.length) drawAnnots(ctx, viewport.transform as Transform, decor.behind, doc.images);
     ctx.drawImage(t.page, 0, 0);
-    drawAnnots(ctx, viewport.transform as Transform, [...decorTexts(doc, ref), ...doc.annots(id)], doc.images);
+    drawAnnots(ctx, viewport.transform as Transform, [...decor.front, ...doc.annots(id)], doc.images);
 
     // an XFA form's page is HTML, which a canvas can't show: lay a small,
     // untouchable copy of it over the picture instead

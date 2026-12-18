@@ -37,7 +37,7 @@ import {
 } from 'pdf-lib';
 import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
-import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing } from './own-marks';
+import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, putStreamsFirst } from './own-marks';
 import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
@@ -49,7 +49,7 @@ import type { Face } from './custom-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
 
 import { placementsOn } from './placement';
-import { decorTexts } from './decor';
+import { decorMarks } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
@@ -687,20 +687,29 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
   // everything else is drawn in streams of its own and described, so it can be edited when the file is opened again
   const before = contentsNow(page);
   const kept = marksClearOfRedactions(annots).filter(keptAsMark);
-  const decor = decorTexts(doc, ref);
+  const decor = decorMarks(doc, ref);
+  // a background goes behind the page's own words and pictures: its drawing
+  // goes in a stream of its own, put in front of the page's own content
+  if (decor.behind.length) {
+    newDrawing(page);
+    for (const a of decor.behind) await writer.draw(page, a);
+    putStreamsFirst(page, before);
+  }
+  newDrawing(page);
   // highlights first so later marks sit on top of them, like on screen
   for (const a of kept) if (tints(a)) await writer.draw(page, a);
   // then watermark, page numbers, header and footer, under everything else
-  for (const t of decor) await writer.draw(page, t);
+  for (const a of decor.front) await writer.draw(page, a);
   for (const a of kept) if (!tints(a)) await writer.draw(page, a);
-  if (kept.length || decor.length) {
+  if (kept.length || decor.front.length || decor.behind.length) {
     const pictures = new Map<string, PDFRef>();
-    for (const a of kept) {
+    // the pictures of the marks, and of a watermark that is a picture
+    for (const a of [...kept, ...decor.behind, ...decor.front]) {
       if (a.type !== 'image') continue;
       const image = await writer.image(a.asset);
       if (image) pictures.set(a.asset, image.ref);
     }
-    describeMarks(page, before, kept, decor.length ? doc.decor : null, pictures);
+    describeMarks(page, before, kept, decor.front.length || decor.behind.length ? doc.decor : null, pictures);
     writer.markedPages++;
   }
   newDrawing(page);

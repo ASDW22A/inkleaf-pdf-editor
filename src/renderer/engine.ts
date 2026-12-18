@@ -10,7 +10,7 @@
 import type { RecentFile } from '../shared/api';
 import type { EditorDoc } from './document';
 import type { Editor } from './editor';
-import { decorTexts } from './decor';
+import { decorMarks } from './decor';
 import { AnnotationMode, pageViewport } from './pdf';
 import { drawAnnots, type Transform } from './render';
 import type { ToolStyles } from './styles';
@@ -135,10 +135,16 @@ async function pageImage(index: number, width: number): Promise<string> {
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
   const ctx = canvas.getContext('2d')!;
+  const decor = decorMarks(doc, ref);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas, canvasContext: ctx, viewport, annotationMode: AnnotationMode.ENABLE }).promise;
-  drawAnnots(ctx, viewport.transform as Transform, [...decorTexts(doc, ref), ...doc.annots(ref.id)], doc.images);
+  // a background goes under the page, so the page is drawn see-through over it
+  if (decor.behind.length) drawAnnots(ctx, viewport.transform as Transform, decor.behind, doc.images);
+  await page.render({
+    canvas, canvasContext: ctx, viewport, annotationMode: AnnotationMode.ENABLE,
+    ...(decor.behind.length ? { background: 'rgba(0,0,0,0)' } : {}),
+  } as unknown as Parameters<typeof page.render>[0]).promise;
+  drawAnnots(ctx, viewport.transform as Transform, [...decor.front, ...doc.annots(ref.id)], doc.images);
   const url = canvas.toDataURL('image/jpeg', 0.8);
   canvas.width = canvas.height = 0;
   return url;
