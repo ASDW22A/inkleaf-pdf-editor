@@ -522,11 +522,6 @@ exists at all.
 - **A narrow window folds what does not fit** instead of cutting it: the command
   bar gathers the overflow behind a "…", the rail scrolls with a fade and keeps
   its show-names button, the ribbon gets a chevron.
-- **A picked thumbnail is a cursor, not a selection.** After a plain click and a
-  move to another page, Rotate and Extract acted on the stale pick and two rings
-  stayed lit. A lone pick now follows the current page; a Shift range or two or
-  more pages still stays put. The page mark and the box hold the page you asked
-  for while a jump travels.
 - **A new text box follows its words.** In an Arabic document a new box used to
   open flush left and stay left; it now takes the edge of its first strong letter
   and the bar shows that edge. Alignment is not sticky on the pen.
@@ -550,6 +545,13 @@ be retyped. Form fields were never affected.
 `dialog-frame`, which had suites that nothing ran. `tests/arabic-textlayer.mjs`
 is the one that closes the hole the ligature suite left: 42 words covering the
 shared glyph body of ب ت ث ن ي.
+
+**Held back after CI caught it:** a picked thumbnail following the current page,
+and the page mark holding the destination during a jump, are reverted out of this
+build. The smoke section "The page you were on, after closing a tab" came back
+with the restored place as -1 instead of 1 - opening a document and landing
+nowhere - and that is worse than the stale pick it fixed. The reading-place
+restore needs a direct test before this change returns.
 
 **Held back after CI caught it:** keeping a reply note that sits outside every
 redaction box is a real fix and it is not in this build. On the smoke suite's own
