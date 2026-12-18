@@ -4,6 +4,7 @@ import type { EditorDoc } from './document';
 import { boxLines, cssFont, LINE_HEIGHT, measureText } from './fonts';
 import { roomAlong, userToFrame } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
+import { editorAlign } from './text-align';
 import type { PageView, Viewer } from './viewer';
 
 type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
@@ -13,6 +14,7 @@ type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
  * the text will be drawn. While it's open the canvas skips that annotation,
  * so you only ever see one copy of the words.
  */
+
 export class TextEditor {
   private area: HTMLTextAreaElement | null = null;
   private view: PageView | null = null;
@@ -80,11 +82,15 @@ export class TextEditor {
     area.spellcheck = true;
     area.value = annot.text;
     area.setAttribute('aria-label', t('Text'));
-    // each line takes its own direction (Arabic right to left, English left
-    // to right), but stays left-aligned to match how it's drawn on the page
+    // each line takes its own direction (Arabic right to left, English left to
+    // right), and the box opens on the paragraph's own edge: an Arabic
+    // paragraph sits at the right, a centred one in the middle, and only a
+    // left-aligned one starts at the left. The box is where the words are
+    // edited; how they are drawn on the page is the page's business and does
+    // not change here.
     area.dir = 'auto';
     area.style.unicodeBidi = 'plaintext';
-    area.style.textAlign = 'left';
+    area.style.textAlign = editorAlign(annot);
     this.undo = [];
     this.redo = [];
     this.lastValue = area.value;
