@@ -3,6 +3,7 @@ import type { EditorDoc } from './document';
 import { decorMarks } from './decor';
 import { AnnotationMode, OPS, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
 import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
+import type { HandleSet } from './render';
 import type { ObjectSelection } from './object-tool';
 import { annotBounds, tints } from './geometry';
 import type { Annot, PageRef } from './types';
@@ -335,8 +336,8 @@ export interface ViewerHooks {
   selected(): string | null;
   /** Every selected mark on the page: one box each, the primary one with handles. */
   selectedIds?(): string[];
-  /** Whether the selected mark's resize handles are drawn: they belong to the tool that resizes. */
-  handlesShown(): boolean;
+  /** Which resize handles the selected mark is drawn with: they belong to the tool that resizes. */
+  handleSet(): HandleSet;
   /** The native PDF object the Edit object tool picked, if it is on this page. */
   objectSelection(): ObjectSelection | null;
   /** Lets forms.ts lay out its fields after a page renders. */
@@ -1131,7 +1132,7 @@ export class Viewer extends EventTarget {
       skip: this.hooks.hidden(),
       coverOnly: this.hooks.coverOnly(),
     });
-    if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio, this.hooks.handlesShown());
+    if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio, this.hooks.handleSet());
     for (const id of alsoChosen) {
       const a = doc.annots(view.ref.id).find((x) => x.id === id);
       if (a) drawSelection(marks, transform, a, view.pixelRatio, false);
@@ -1203,7 +1204,7 @@ export class Viewer extends EventTarget {
     ctx.setTransform(...transform);
     drawAnnot(ctx, annot, doc.images);
     ctx.restore();
-    if (this.hooks.selected() === annot.id) drawSelection(ctx, transform, annot, view.pixelRatio, this.hooks.handlesShown());
+    if (this.hooks.selected() === annot.id) drawSelection(ctx, transform, annot, view.pixelRatio, this.hooks.handleSet());
     view.liveDirty = this.deviceBox(view, annot);
   }
 

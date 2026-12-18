@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineTarget, lineWidth, measureText, needsShaping, boxLines } from './fonts';
-import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, pictureHandles, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -514,9 +514,16 @@ export const turnGuide = { active: false, pointer: [0, 0] as Point, snapped: fal
 /** While the Link tool is in hand, every link box is tinted so it can be found. */
 export const linkLook = { tool: false, tint: 'rgba(26, 115, 232, 0.14)' };
 
+/**
+ * Which handles a selection shows, and so which tool's gesture they promise:
+ * `annot` is the Edit object tool's (four corners, and a picture's turning
+ * knob), `picture` is Select's (four corners and four sides, and no turning),
+ * and `false` is the box on its own.
+ */
+export type HandleSet = 'annot' | 'picture' | false;
+
 /** Dashed outline and grab handles for the selected annotation, in device pixels. */
-/** The selection box, with the handles that resize it only when the tool can use them. */
-export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transform, a: Annot, dpr: number, withHandles = true) {
+export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transform, a: Annot, dpr: number, handles: HandleSet = 'annot') {
   const b = annotBounds(a);
   const corners = [
     apply(transform, b.x, b.y),
@@ -539,19 +546,22 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.setLineDash([]);
 
   const size = 8 * dpr;
-  if (withHandles) {
+  // Select gives a placed picture eight handles and no turning knob: resizing
+  // is what that tool does with a picture, and turning stays Edit object's.
+  const shown = handles === 'picture' ? (a.type === 'image' ? pictureHandles(b) : []) : handles === 'annot' ? handlesFor(a) : [];
+  if (shown.length) {
     ctx.fillStyle = '#fff';
     // a text box is widened by its two ends, so they are drawn as bars down the
     // side of the box: a thing to grab, not a dot to find
     const bar = a.type === 'text' ? size * 2.5 : size;
-    for (const [hx, hy] of handlesFor(a)) {
+    for (const [hx, hy] of shown) {
       const [px, py] = apply(transform, hx, hy);
       ctx.beginPath();
       ctx.rect(px - size / 2, py - bar / 2, size, bar);
       ctx.fill();
       ctx.stroke();
     }
-    if (a.type === 'image') drawTurnHandle(ctx, transform, a, corners, dpr, accent);
+    if (handles === 'annot' && a.type === 'image') drawTurnHandle(ctx, transform, a, corners, dpr, accent);
   }
   ctx.restore();
 }

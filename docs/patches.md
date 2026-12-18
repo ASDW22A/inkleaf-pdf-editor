@@ -35,6 +35,30 @@ rather than a diff to apply; this is the record of what was actually done.
 - **Not covered here:** Check signatures on a signed original - the fixture in
   this suite is unsigned, so that case still needs a signed file.
 
+## Resizing a placed picture with Select - v3.4.74
+
+- **Behaviour:** a placed picture can be resized with the Select tool: eight
+  handles, a corner keeps the shape unless Shift is held, a side stretches one
+  axis with the opposite side held, the cursor follows the handle, and there is
+  no turning knob in Select. Edit object keeps exactly what it had - four
+  corners and the knob - and a picture the PDF itself drew still belongs to it.
+  The two paths coexist; nothing was replaced.
+- **Adaptation:** the viewer hook became `handleSet()` ('annot' | 'picture' |
+  false) instead of a boolean, so each tool asks for the set it wants.
+- **Tests prove:** `tests/picture-select-resize.mjs`, 46 checks: eight handles
+  with their cursors; a corner drag keeps the ratio at 2.000; Shift frees it to
+  7.000; a side stretch leaves the height at 32.00; the saved PDF's matrix
+  matches the screen box exactly and matches again after reopening; and the
+  same picture resized with Edit object in the same build, matrix exact too.
+- **Known gap:** a *turned* picture (angle other than 0) resized by a Select
+  side handle is not covered. The suite's matrix helper reads the `cm` of an
+  unturned picture, and composing the rotation into the expectation was not
+  something to invent here. The code path is the same one that handles the
+  turned picture's corners, but that is an argument, not a check.
+- **Pre-existing, not this change:** `tests/object-text-lift.mjs` fails one
+  check, "and the box that removes them covers the place they came from", and
+  fails identically on a clean tree.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -46,6 +70,8 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.68 | Bookmarks from the document's own headings | shipped |
 | 3.4.70 | Arabic find, replace and shaped text | shipped |
 | 3.4.71 | Copying a shaped line in reading order | shipped |
+| 3.4.73 | Prepare to send | shipped |
+| 3.4.74 | Resizing a placed picture with Select | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

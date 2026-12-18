@@ -848,6 +848,16 @@ button:disabled { cursor: default; }
 .viewport[data-tool="select"][data-hover="side"] .page,
 .viewport[data-tool="select"][data-hover="side"],
 .viewport[data-tool="text"][data-hover="side"] .page { cursor: ew-resize; }
+/* Select's picture handles say which way they stretch it: a corner runs both
+   ways at once, a side only the one it is on. */
+.viewport[data-tool="select"][data-hover="handle-nwse"] .page,
+.viewport[data-tool="select"][data-hover="handle-nwse"] { cursor: nwse-resize; }
+.viewport[data-tool="select"][data-hover="handle-nesw"] .page,
+.viewport[data-tool="select"][data-hover="handle-nesw"] { cursor: nesw-resize; }
+.viewport[data-tool="select"][data-hover="handle-ns"] .page,
+.viewport[data-tool="select"][data-hover="handle-ns"] { cursor: ns-resize; }
+.viewport[data-tool="select"][data-hover="handle-ew"] .page,
+.viewport[data-tool="select"][data-hover="handle-ew"] { cursor: ew-resize; }
 .viewport[data-tool="select"][data-hover="turn"] .page,
 .viewport[data-tool="select"][data-hover="turn"],
 .viewport[data-tool="object"][data-hover="turn"] .page,
@@ -924,6 +934,7 @@ button:disabled { cursor: default; }
 /* over something you've added, the cursor says it can be moved instead */
 .viewport[data-hover="annot"] .page-text-layer :is(span, br),
 .viewport[data-hover="handle"] .page-text-layer :is(span, br),
+.viewport[data-hover^="handle-"] .page-text-layer :is(span, br),
 .viewport[data-hover="side"] .page-text-layer :is(span, br) { cursor: inherit; }
 
 .form-field {

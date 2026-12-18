@@ -467,6 +467,43 @@ export function handlesFor(a: Annot): Point[] {
   }
 }
 
+/** In pictureHandles the four corners come first; this is where the sides start. */
+export const PICTURE_SIDE_START = 4;
+
+/**
+ * The eight handles a placed picture shows with the Select tool: the four
+ * corners, in the same order as handlesFor, then the middle of each side. A
+ * corner keeps the picture's shape unless Shift is held; a side stretches the
+ * one axis it runs across.
+ */
+export function pictureHandles(b: Box): Point[] {
+  const mx = b.x + b.w / 2, my = b.y + b.h / 2;
+  return [
+    [b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h],
+    [mx, b.y], [b.x + b.w, my], [mx, b.y + b.h], [b.x, my],
+  ];
+}
+
+/**
+ * Drags one of a picture's four sides (index PICTURE_SIDE_START and up, from
+ * pictureHandles) to (x, y). The side under the pointer moves and the side
+ * opposite it stays put; the other axis is left exactly as it was, so the
+ * picture stretches one way instead of changing its shape.
+ */
+export function dragPictureSide<T extends Annot>(a: T, index: number, x: number, y: number): T {
+  if (!('w' in a)) return a;
+  const b = annotBounds(a);
+  let box: Box;
+  switch (index - PICTURE_SIDE_START) {
+    case 0: box = normBox(b.x, b.y + b.h, b.x + b.w, y); break; // the low side, the high one held
+    case 1: box = normBox(b.x, b.y, x, b.y + b.h); break; // the right side, the left one held
+    case 2: box = normBox(b.x, b.y, b.x + b.w, y); break; // the high side, the low one held
+    default: box = normBox(b.x + b.w, b.y, x, b.y + b.h); break; // the left side, the right one held
+  }
+  const min = 2;
+  return { ...a, ...box, w: Math.max(box.w, min), h: Math.max(box.h, min) };
+}
+
 /** Drags handle `index` (from handlesFor) to (x, y). */
 export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: number, keepRatio: boolean): T {
   if (a.type === 'line' || a.type === 'arrow') {

@@ -98,9 +98,10 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   coverOnly: () => editor.coverOnly(),
   selected: () => editor.selectedId(),
   selectedIds: () => editor.selectedIds(),
-  // moving and resizing a picture belong to the Edit object tool, so Select
-  // shows the box without the handles that would promise a resize
-  handlesShown: () => editor.tool === 'object',
+  // The Edit object tool draws the handles that resize a page picture and turn
+  // it; Select draws a picture of his own with eight handles and no turning
+  // knob, because that is what it does with a placed picture (editor.ts).
+  handleSet: () => (editor.tool === 'object' ? 'annot' : editor.tool === 'select' ? 'picture' : false),
   objectSelection: () => editor.objectSelection,
   afterRender: (view) => {
     forms.layout(view);

@@ -4,7 +4,7 @@ import { DragComposite } from './drag-composite';
 import type { AutoScroll } from './auto-scroll';
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
-import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
+import { annotBounds, clockwiseDegrees, dragHandle, dragPictureSide, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, PICTURE_SIDE_START, pictureHandles, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
 import { linkLook, turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
@@ -1505,11 +1505,15 @@ export class Editor extends EventTarget {
   private handleAt(view: PageView, clientX: number, clientY: number): number {
     const a = this.selectedAnnot();
     if (!a || this.selection!.pageId !== view.ref.id) return -1;
-    // a picture is resized with the Edit object tool; a text box's ends belong
-    // to the text tools that made it
-    if (a.type === 'image' && this.tool !== 'object') return -1;
+    // A picture the page itself drew is the Edit object tool's alone: four
+    // corners and a turning knob. A picture placed in the document is resized
+    // with either tool, and Select draws it eight handles and no turning knob,
+    // because resizing is what Select does with a picture he placed. A text
+    // box's ends belong to the text tools that made it.
+    const placed = a.type === 'image' && !a.native;
+    if (a.type === 'image' && this.tool !== 'object' && !(this.tool === 'select' && placed)) return -1;
     const [px, py] = this.viewer.local(view, clientX, clientY);
-    const handles = handlesFor(a);
+    const handles = placed && this.tool === 'select' ? pictureHandles(annotBounds(a)) : handlesFor(a);
     // A text box is widened by its ends, and the whole side of the box grabs
     // them: the ends of a short line sit a few pixels apart, so a dot in the
     // middle of the line is a target you have to hunt for. The words wrap to
@@ -1590,9 +1594,12 @@ export class Editor extends EventTarget {
           e.preventDefault();
           return;
         }
-        // Select is for selecting: a picture is moved and resized with the Edit
-        // object tool (see the 'object' case below). A text box keeps the ends
-        // that make it wider or narrower, because that belongs to its text.
+        // Select picks a mark up and moves it; a picture he placed shows its
+        // eight handles here too, so it can be resized with the tool already in
+        // hand (see handleAt). A picture the page itself drew, and its turning
+        // knob, stay the Edit object tool's (the 'object' case below). A text
+        // box keeps the ends that make it wider or narrower, because that
+        // belongs to its text.
         const handle = this.handleAt(view, e.clientX, e.clientY);
         if (handle >= 0) {
           const original = this.selectedAnnot()!;
@@ -2220,10 +2227,17 @@ export class Editor extends EventTarget {
         doc.updateAnnot(pageId, turnImage(drag.original, -shown));
         break;
       }
-      case 'handle':
-        // pictures and handwriting keep their shape unless Shift is held; boxes the other way round
-        doc.updateAnnot(pageId, dragHandle(drag.original, drag.index, ux, uy, drag.original.type === 'image' || drag.original.type === 'ink' ? !e.shiftKey : e.shiftKey));
+      case 'handle': {
+        const original = drag.original;
+        // pictures and handwriting keep their shape unless Shift is held; boxes the other way round.
+        // The middle of a picture's side is the one handle that stretches a
+        // single axis, so it never keeps the shape whatever the modifier says.
+        const keepRatio = original.type === 'image' || original.type === 'ink' ? !e.shiftKey : e.shiftKey;
+        doc.updateAnnot(pageId, drag.index >= PICTURE_SIDE_START
+          ? dragPictureSide(original, drag.index, ux, uy)
+          : dragHandle(original, drag.index, ux, uy, keepRatio));
         break;
+      }
       case 'ink': {
         // every sample since the last event (fast writing has many), so letters stay joined and curves stay round
         const events = e.getCoalescedEvents?.() ?? [e];
@@ -2499,6 +2513,26 @@ export class Editor extends EventTarget {
 
   // --- hover feedback -------------------------------------------------------------
 
+  /**
+   * What the pointer is over, on the selected picture: which of Select's eight
+   * handles, and so which way it would stretch the picture. Read off the screen
+   * rather than off the page's own coordinates, so a page turned on its side
+   * still points the right way. The object tool's four corners keep the plain
+   * diagonal arrow they have always had.
+   */
+  private gripCursor(view: PageView, handle: number): string {
+    const a = this.selectedAnnot();
+    if (handle < 0 || this.tool !== 'select' || a?.type !== 'image') return 'handle';
+    const b = annotBounds(a);
+    const [hx, hy] = this.viewer.toLocal(view, ...pictureHandles(b)[handle]);
+    const [cx, cy] = this.viewer.toLocal(view, b.x + b.w / 2, b.y + b.h / 2);
+    const dx = hx - cx, dy = hy - cy;
+    // a side of the box runs one way only; a corner runs both
+    if (Math.abs(dx) < 1) return 'handle-ns';
+    if (Math.abs(dy) < 1) return 'handle-ew';
+    return dx * dy > 0 ? 'handle-nwse' : 'handle-nesw';
+  }
+
   private clearHover() {
     this.hoverOutline?.remove();
     this.hoverOutline = null;
@@ -2523,11 +2557,15 @@ export class Editor extends EventTarget {
       // the picture a press is heading for is read on the way, not on the press
       this.warmImageScan(view);
       const onTurn = !!this.turnHandleAt(view, e.clientX, e.clientY);
-      const onHandle = !onTurn && this.handleAt(view, e.clientX, e.clientY) >= 0;
+      const handle = onTurn ? -1 : this.handleAt(view, e.clientX, e.clientY);
+      const onHandle = handle >= 0;
       const onAnnot = !onTurn && !onHandle && !!this.topmostAt(view, ux, uy);
       // a text box's handles only make it wider or narrower
       const sideways = onHandle && this.selectedAnnot()?.type === 'text';
-      container.dataset.hover = onTurn ? 'turn' : sideways ? 'side' : onHandle ? 'handle' : onAnnot ? 'annot' : '';
+      // a picture's eight handles each say which way they stretch it; the
+      // object tool's four corners keep the one diagonal arrow
+      const grip = this.gripCursor(view, handle);
+      container.dataset.hover = onTurn ? 'turn' : sideways ? 'side' : onHandle ? grip : onAnnot ? 'annot' : '';
       return;
     }
 
