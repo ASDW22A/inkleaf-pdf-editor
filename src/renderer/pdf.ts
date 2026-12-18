@@ -98,6 +98,16 @@ function contains(bytes: Uint8Array, needle: Uint8Array, from: number, to: numbe
  * Quick check for encryption. The /Encrypt entry lives in the trailer, which
  * is at the end of the file (and near the start too in "fast web view"
  * files), so there's no need to read the middle of a big PDF.
+ *
+ * Looking at the file's bytes rather than at its objects is safe here, and
+ * stays safe for files InkLeaf writes itself: a trailer - or the dictionary of
+ * an xref stream standing in for one - is never packed into an object stream,
+ * so "/Encrypt" is always written out plainly. That is the test for this kind
+ * of gate: the needle has to be somewhere the writer can't compress. The one
+ * that failed it was mayHaveSignatures (digital-signatures.ts), whose
+ * "/ByteRange" lives in an ordinary object, which is exactly where a file
+ * InkLeaf saves keeps it - so it said "no signatures" for every signed PDF the
+ * app had written. Do not trade this check for a full parse on every open.
  */
 export function mightBeEncrypted(bytes: Uint8Array): boolean {
   const window = 1 << 20;

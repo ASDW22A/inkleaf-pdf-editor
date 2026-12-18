@@ -40,6 +40,12 @@ export interface AutosaveHost {
   busy(): boolean;
   /** Writes the document to its file and marks what was saved. */
   write(doc: EditorDoc): Promise<void>;
+  /**
+   * True when writing this document's file would break something the person
+   * has to decide about: a signature, say, which a rewritten file no longer
+   * holds. Those are saved when the person saves them, not in the background.
+   */
+  keepForPerson?(doc: EditorDoc): boolean;
   /** Called whenever any document's save state may have changed. */
   changed(): void;
 }
@@ -95,7 +101,9 @@ export class AutoSave {
   private eligible(doc: EditorDoc): boolean {
     // a protected original would be saved without its protection: that
     // should be a decision, not something that happens in the background
-    return this.enabled && !!doc.path && !doc.wasProtected;
+    if (!this.enabled || !doc.path || doc.wasProtected) return false;
+    // nor should a signed PDF lose its signature while nobody is looking
+    return !this.host.keepForPerson?.(doc);
   }
 
   state(doc: EditorDoc): SaveState {

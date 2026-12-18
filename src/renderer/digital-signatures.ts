@@ -287,6 +287,12 @@ export interface SignatureCheck {
   timestamped: boolean;
   /** It covers the whole file; otherwise more was added after it (more signatures, filled-in fields…). */
   coversWholeFile: boolean;
+  /**
+   * The part of the file it covers isn't there any more: the file was written
+   * out again after it was signed, so what it signed is gone rather than
+   * added to.
+   */
+  changedSinceSigned: boolean;
   /** The certificate leads to one the system or the person trusts. */
   trusted: boolean;
   /** The certificate wasn't valid when it signed (expired, or not yet valid). */
@@ -378,6 +384,27 @@ async function checkTimestamp(token: pkijs.ContentInfo, data: Uint8Array): Promi
 }
 
 /**
+ * The certificate that made a signature, read from the signature itself: it
+ * says which one signed, even when what it covers is no longer in the file.
+ */
+async function signerInCms(info: SignatureInfo): Promise<CertificateDetails | null> {
+  try {
+    const content = parseDer(fromHex(info.contents), (s) => new pkijs.ContentInfo({ schema: s }));
+    const signed = new pkijs.SignedData({ schema: content.content });
+    const certs = (signed.certificates ?? []).filter((c): c is pkijs.Certificate => c instanceof pkijs.Certificate);
+    if (!certs.length) return null;
+    const sid = signed.signerInfos[0]?.sid;
+    const wanted = sid instanceof pkijs.IssuerAndSerialNumber ? hex(sid.serialNumber.valueBlock.valueHexView) : null;
+    const signer = (wanted && certs.find((c) => hex(c.serialNumber.valueBlock.valueHexView) === wanted))
+      || certs.find((c) => !isCa(c))
+      || certs[0];
+    return await detailsOf(signer);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Checks one signature against the file it's in. `systemRoots` gives the
  * system's trusted root certificates (PEM), asked for only the first time.
  */
@@ -391,11 +418,22 @@ export async function checkSignature(file: Uint8Array, info: SignatureInfo, syst
     signedAt: pdfDate(info.date),
     timestamped: false,
     coversWholeFile: range.length === 4 && range[2] + range[3] === file.length,
+    changedSinceSigned: false,
     trusted: false,
     certificateOutOfDate: false,
   };
-  if (range.length !== 4 || range[0] !== 0 || range[2] + range[3] > file.length || !info.contents) {
+  if (range.length !== 4 || range[0] !== 0 || !info.contents) {
     result.problem = t('The signature is damaged: it doesn’t say which part of the file it covers.');
+    return result;
+  }
+  if (range[2] + range[3] > file.length) {
+    // what it covers runs past the end of the file: it was written out again
+    // after it was signed (as InkLeaf does when a signed PDF is saved with
+    // changes), so the bytes it signed are not the ones it's in any more
+    result.status = 'invalid';
+    result.changedSinceSigned = true;
+    result.problem = t('The document has changed since it was signed.');
+    result.signer = await signerInCms(info);
     return result;
   }
   const known = ['adbe.pkcs7.detached', 'ETSI.CAdES.detached', 'ETSI.RFC3161', 'adbe.pkcs7.sha1'];
@@ -490,12 +528,22 @@ export async function checkSignature(file: Uint8Array, info: SignatureInfo, syst
   return result;
 }
 
-/** A quick look for signatures before reading the file properly: "/ByteRange" somewhere in it. */
-export function mayHaveSignatures(file: Uint8Array): boolean {
-  const needle = [0x2f, 0x42, 0x79, 0x74, 0x65, 0x52, 0x61, 0x6e, 0x67, 0x65]; // "/ByteRange"
-  outer: for (let i = file.indexOf(0x2f); i !== -1 && i <= file.length - needle.length; i = file.indexOf(0x2f, i + 1)) {
-    for (let j = 1; j < needle.length; j++) if (file[i + j] !== needle[j]) continue outer;
+/** Whether `text` appears in `bytes`, as it would be written in the file. */
+function hasText(bytes: Uint8Array, text: string): boolean {
+  const needle = Array.from(text, (c) => c.charCodeAt(0));
+  outer: for (let i = bytes.indexOf(needle[0]); i !== -1 && i <= bytes.length - needle.length; i = bytes.indexOf(needle[0], i + 1)) {
+    for (let j = 1; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
     return true;
   }
   return false;
+}
+
+/**
+ * A quick look for signatures before reading the file properly: "/ByteRange"
+ * somewhere in it. A file whose objects are packed into object streams (every
+ * file InkLeaf writes, for one) has no plain "/ByteRange" to find, so there
+ * only reading the file can say: this says maybe, and the core's list decides.
+ */
+export function mayHaveSignatures(file: Uint8Array): boolean {
+  return hasText(file, '/ObjStm') || hasText(file, '/ByteRange');
 }

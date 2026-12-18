@@ -25,6 +25,8 @@ export interface SignatureState {
   /** Every signature field: signed ones, checked, and empty ones. */
   checks: SignatureCheck[];
   empty: SignatureInfo[];
+  /** The signatures couldn't be read at all, so nothing can be said about them. */
+  failed?: boolean;
 }
 
 const NONE: SignatureState = { checks: [], empty: [] };
@@ -51,12 +53,18 @@ export function signatureState(doc: EditorDoc, roots: () => Promise<string[]>): 
       if (!bytes) return NONE;
       const m = await sigs();
       if (!m.mayHaveSignatures(bytes)) return NONE;
-      const list = await core.signatures(bytes).catch(() => [] as SignatureInfo[]);
+      // the list is the core's to read: a file it can't read may still hold
+      // signatures, so that is said, not answered with "none"
+      const list = await core.signatures(bytes).catch((err) => {
+        console.warn('Couldn’t read the signatures:', err);
+        return null;
+      });
+      if (!list) return { ...NONE, failed: true };
       const checks = await Promise.all(list.filter((s) => s.signed).map((s) => m.checkSignature(bytes, s, roots)));
       return { checks, empty: list.filter((s) => !s.signed) };
     })().catch((err) => {
       console.warn('Couldn’t check the signatures:', err);
-      return NONE;
+      return { ...NONE, failed: true };
     });
     states.set(doc, state);
   }
@@ -73,11 +81,20 @@ export function recheckSignatures(doc: EditorDoc) {
 type Tone = 'good' | 'warn' | 'bad';
 
 /** One sentence for the whole document, and how it should look. */
-function summary(checks: SignatureCheck[]): { text: string; tone: Tone } {
+function summary(checks: SignatureCheck[], changed: boolean): { text: string; tone: Tone } {
   const people = checks.filter((c) => !c.timestampOnly);
   const shown = people.length ? people : checks;
+  const untrusted = shown.some((c) => !c.trusted);
+  const who = shown.length === 1
+    ? t('Signed by {name}.', { name: shown[0].signer?.name ?? t('an unnamed signer') })
+    : t('{count} signatures, all valid.', { count: shown.length });
+  const changedText = t('The document has changed since it was signed.');
+  const trust = untrusted ? ` ${t('InkLeaf can’t confirm who issued the certificate.')}` : '';
   const bad = checks.filter((c) => c.status !== 'valid');
   if (bad.length) {
+    // the one signature no longer covers the file, and we know whose it was:
+    // who signed, and that the document changed, says more than a fault list
+    if (checks.length === 1 && bad[0].changedSinceSigned) return { text: `${who} ${changedText}${trust}`, tone: 'bad' };
     return {
       text: checks.length === 1
         ? t('This PDF’s signature isn’t valid: the document was changed after it was signed, or the signature is damaged.')
@@ -85,13 +102,11 @@ function summary(checks: SignatureCheck[]): { text: string; tone: Tone } {
       tone: 'bad',
     };
   }
+  // nothing was added to the file, but the document here has been changed
+  // since: the signature doesn’t cover what's on the page any more
+  if (changed) return { text: `${who} ${changedText}${trust}`, tone: 'bad' };
   const last = checks.reduce((a, b) => (b.info.byteRange[1] > a.info.byteRange[1] ? b : a));
-  const untrusted = shown.some((c) => !c.trusted);
-  const who = shown.length === 1
-    ? t('Signed by {name}.', { name: shown[0].signer?.name ?? t('an unnamed signer') })
-    : t('{count} signatures, all valid.', { count: shown.length });
   const since = last.coversWholeFile ? t('Nothing has changed since.') : t('More was added to the file after the last signature.');
-  const trust = untrusted ? ` ${t('InkLeaf can’t confirm who issued the certificate.')}` : '';
   return { text: `${who} ${since}${trust}`, tone: untrusted || !last.coversWholeFile ? 'warn' : 'good' };
 }
 
@@ -123,7 +138,7 @@ export class SignatureBar {
     if (!doc || this.dismissed.has(doc)) return;
     const state = await signatureState(doc, this.roots);
     if (this.doc !== doc || !state.checks.length) return;
-    const { text, tone } = summary(state.checks);
+    const { text, tone } = summary(state.checks, !doc.untouched);
     this.text.textContent = text;
     this.mark.replaceChildren(icon(tone === 'good' ? 'badge-check' : tone === 'warn' ? 'shield-alert' : 'shield-x'));
     this.el.dataset.tone = tone;
@@ -188,6 +203,8 @@ export async function showSignatureDetails(doc: EditorDoc, roots: () => Promise<
         facts.push(c.coversWholeFile
           ? { tone: 'good', text: t('Nothing was added to the file after it.') }
           : { tone: 'warn', text: t('More was added to the file after it: later signatures, filled-in fields or other changes.') });
+        // the file still holds it, but this copy has been changed since it was opened
+        if (!doc.untouched) facts.push({ tone: 'warn', text: t('This document has changes that aren’t saved yet, and saving them will break this signature.') });
       } else {
         facts.push({ tone: 'bad', text: c.problem ?? t('This signature isn’t valid.') });
       }

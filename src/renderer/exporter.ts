@@ -15,6 +15,7 @@ import {
   PDFName,
   PDFArray,
   PDFDict,
+  PDFNumber,
   PDFHexString,
   PDFString,
   PDFRef,
@@ -1039,6 +1040,14 @@ function stampVersion(bytes: Uint8Array, [major, minor]: [number, number]) {
 
 export interface ExportOptions {
   /**
+   * Hides the boxes of the signatures in the file. A signature's box is drawn
+   * by the file, saying who signed and when; a file written out again after it
+   * was signed no longer holds that signature, so the box would claim
+   * something the file can't back up. Set this when the export is a save that
+   * breaks the signatures (see keepSignatures in app.ts).
+   */
+  dropSignatureBoxes?: boolean;
+  /**
    * When pages were dropped, a final clean-up pass removes their content from
    * the file. If that pass fails, the default is to carry on with the
    * un-cleaned bytes, which still hold the deleted pages' text. Set this to
@@ -1061,8 +1070,50 @@ export interface ExportOptions {
   beforeWrite?: () => void;
 }
 
+/**
+ * Takes the signature boxes off the pages, keeping the signatures themselves.
+ *
+ * A signature's box is an appearance stream the file draws, saying who signed
+ * and when. Once the file is written out again the signature no longer covers
+ * it, so a box that still says "digitally signed" would claim a signature the
+ * file can't back up. The field and its signature stay in the file (so Check
+ * signatures can still say who signed, and that the document has changed);
+ * only the box on the page is hidden.
+ */
+function hideSignatureBoxes(out: PDFDocument) {
+  const { context } = out;
+  const acro = out.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+  const fields = acro?.lookupMaybe(PDFName.of('Fields'), PDFArray);
+  if (!fields) return;
+  const dictOf = (object: unknown) => (object instanceof PDFRef
+    ? context.lookupMaybe(object, PDFDict)
+    : object instanceof PDFDict ? object : undefined);
+  const hide = (box: PDFDict) => {
+    const flags = box.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber() ?? 0;
+    box.set(PDFName.of('F'), PDFNumber.of(flags | 2)); // Hidden
+    box.delete(PDFName.of('AP'));
+  };
+  const walk = (node: unknown, inheritedSig: boolean) => {
+    const field = dictOf(node);
+    if (!field) return;
+    const kind = field.get(PDFName.of('FT'))?.toString();
+    const isSig = kind ? kind === '/Sig' : inheritedSig;
+    const kids = field.lookupMaybe(PDFName.of('Kids'), PDFArray)?.asArray() ?? [];
+    for (const kid of kids) walk(kid, isSig);
+    if (!isSig || !field.get(PDFName.of('V'))) return;
+    // a signature field is often its own widget, and sometimes has one as a kid
+    if (field.get(PDFName.of('Rect'))) hide(field);
+    for (const kid of kids) {
+      const widget = dictOf(kid);
+      if (widget?.get(PDFName.of('Rect'))) hide(widget);
+    }
+  };
+  for (const field of fields.asArray()) walk(field, false);
+}
+
 async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
+  if (options.dropSignatureBoxes) hideSignatureBoxes(out);
   out.setProducer('InkLeaf PDF');
   out.setModificationDate(new Date());
   const saved = await out.save({ useObjectStreams: true, updateFieldAppearances: false, objectsPerTick: PDF_LIB_STEP });

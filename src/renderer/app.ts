@@ -118,6 +118,36 @@ const xfaBar = new XfaBar($('#workspace'), () => void run('save-regular'));
 /** The system's trusted roots, for checking who signed a PDF (read once, when a signed PDF is first checked). */
 const trustedRoots = () => api.trustedRoots();
 const sigBar = new SignatureBar($('#workspace'), trustedRoots, (d) => void showSignatureDetails(d, trustedRoots, () => void sigBar.update(doc)));
+let sigBarTimer = 0;
+/**
+ * Brings the note over the pages up to date once a change has landed in the
+ * document's history: whether anything has changed since it was signed is read
+ * from there, so it can't be known until the change is committed.
+ */
+function refreshSignatureBar() {
+  clearTimeout(sigBarTimer);
+  sigBarTimer = window.setTimeout(() => void sigBar.update(doc), 100);
+}
+/**
+ * Documents whose file would lose a signature if it were written out again.
+ * Auto-save leaves those alone: breaking a signature is the person's decision,
+ * asked for when they save (see keepSignatures).
+ */
+const signedFiles = new WeakMap<EditorDoc, boolean>();
+function wouldBreakSignature(target: EditorDoc): boolean {
+  return signedFiles.get(target) === true;
+}
+
+/** Reads the file once, to know whether saving it would break a signature. */
+function noteSignatures(target: EditorDoc) {
+  void signatureState(target, trustedRoots).then((state) => {
+    // an XFA form's answers are added after its bytes, which keeps its signatures
+    const breaks = state.checks.length > 0 && !xfaOf(target);
+    if (signedFiles.get(target) === breaks) return;
+    signedFiles.set(target, breaks);
+    if (target === doc) updateSaveState();
+  }).catch(() => {});
+}
 // an XFA form can only keep what's typed into it: the other tools work on a regular copy
 editor.canUseTool = (tool) => !xfaOf(doc) || tool === 'select' || tool === 'hand';
 editor.addEventListener('locked', () => {
@@ -235,6 +265,8 @@ const autosave = new AutoSave({
     }
     target.markSaved(target.name, target.path, at);
   },
+  // a signed PDF saved in the background would lose its signature unasked
+  keepForPerson: wouldBreakSignature,
   changed: () => updateSaveState(),
 });
 
@@ -304,7 +336,8 @@ function updateSaveState() {
   el.title = state === 'error' ? t('Auto-save failed: {message}', { message: autosave.error(doc) ?? '' })
     : state === 'new' ? (isMobile() ? t('Save this document once and InkLeaf PDF will keep saving it for you') : t('Save this document once (Ctrl+S) and InkLeaf PDF will keep saving it for you'))
       : doc.wasProtected && autosave.enabled ? t('Auto-save is paused for protected PDFs: saving would remove the protection')
-        : autosave.enabled ? t('Changes are saved automatically') : t('Auto-save is off');
+        : wouldBreakSignature(doc) && autosave.enabled ? t('Auto-save is paused for signed PDFs: saving would break the signature')
+          : autosave.enabled ? t('Changes are saved automatically') : t('Auto-save is off');
   el.replaceChildren(icon(iconName), h('span', {}, t(label)));
 }
 
@@ -429,6 +462,10 @@ function onDocChange(event: Event) {
 
   // undo can remove the thing that was selected
   if (editor.selection && !editor.selectedAnnot()) editor.select(null);
+  // a change to a signed PDF means its signatures no longer cover it: the note
+  // over the pages must stop saying nothing has changed (read once the change
+  // is in the history, which is when that becomes visible)
+  refreshSignatureBar();
 }
 
 /**
@@ -704,12 +741,14 @@ function goToPendingPage(tab: Tab) {
 /** Listens to a document the way every tab's document is listened to. */
 function watchDoc(next: EditorDoc) {
   next.addEventListener('change', onDocChange);
+  noteSignatures(next);
   next.addEventListener('history', () => {
     autosave.schedule(next);
     updateChrome();
     if (next === doc) {
       inspector.render();
       textToolbar.update(); // undo can bring back or take away a text box
+      refreshSignatureBar();
     }
   });
 }
@@ -1095,9 +1134,14 @@ async function save(saveAs = false): Promise<boolean> {
   try {
     const kept = await keepSignatures(current);
     if (kept === false) return false;
+    // written out again, a signed PDF no longer holds its signatures, and the
+    // boxes on its pages would still say who signed it. An XFA form is the
+    // exception: its answers are added after the original bytes, which keeps
+    // its signatures (see keepSignatures)
+    const brokeSignatures = !kept && !xfaOf(current) && (await signatureState(current, trustedRoots)).checks.length > 0;
     const { bytes, warnings } = kept
       ? { bytes: kept, warnings: [] as string[] }
-      : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); } }));
+      : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
     let path = current.path;
     if (!saveAs && path) {
       try {
@@ -1143,6 +1187,7 @@ async function save(saveAs = false): Promise<boolean> {
     void api.info().then((info) => countSave(!!info.store, (url) => api.openExternal(url)));
     suggestCompressing(current, bytes.length);
     await showWarnings(warnings);
+    if (brokeSignatures) await reopenSaved(current, bytes, path);
     return true;
   } catch (err) {
     showError(t('Couldn’t save'), err);
@@ -1171,11 +1216,28 @@ async function keepSignatures(target: EditorDoc): Promise<Uint8Array | null | fa
 /** The signatures in the document, or a note that there are none. */
 async function signatureDetails(target: EditorDoc) {
   const state = await withBusy(t('Checking the signatures…'), () => signatureState(target, trustedRoots));
+  if (!state.checks.length && state.failed) {
+    toast(t('InkLeaf couldn’t read the signatures in this PDF, so it can’t say whether there are any.'), 'info');
+    return;
+  }
   if (!state.checks.length) {
     toast(t('This PDF has no digital signatures.'), 'info');
     return;
   }
   await showSignatureDetails(target, trustedRoots, () => void sigBar.update(doc));
+}
+
+/**
+ * Shows the file that was just saved, in place of the document it was made
+ * from. A signed PDF saved with changes is a different file: its signatures no
+ * longer hold and the boxes that showed them are gone, so the tab reads the
+ * file on disk rather than the document as it was opened.
+ */
+async function reopenSaved(target: EditorDoc, bytes: Uint8Array, path: string) {
+  const next = await EditorDoc.open(bytes, fileName(path), path);
+  await next.adoptExistingNotes();
+  await next.adoptExistingMarks();
+  replaceTabDoc(target, next);
 }
 
 /**
