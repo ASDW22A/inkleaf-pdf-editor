@@ -323,7 +323,7 @@ async function formPackets(bytes: Uint8Array): Promise<FormPackets> {
  * imported, say), the file as it is already has every answer, and pdf.js
  * can't save a form nobody has touched, so it's returned unchanged.
  */
-export async function saveXfa(pdf: PDFDocumentProxy, original: Uint8Array): Promise<Uint8Array> {
+export async function saveXfa(pdf: PDFDocumentProxy, original: Uint8Array, beforeWrite?: () => void): Promise<Uint8Array> {
   // with its scripts running, the engine has every answer, and whatever the
   // scripts keep in the data too: that's what goes in
   const scripts = scriptsOf(pdf);
@@ -337,12 +337,16 @@ export async function saveXfa(pdf: PDFDocumentProxy, original: Uint8Array): Prom
       await scripts.before('preSave');
     });
     if (stopped) throw new Error(t('The form stopped the save. {message}', { message: stopped }));
+    // the form has finished its checks and is about to be written: this is the
+    // last moment the document's state and the bytes are the same thing
+    beforeWrite?.();
     const datasets = await scripts.datasets();
     if (datasets) {
       const { core } = await import('./core');
       return core.xfaSetData(original, datasets);
     }
   }
+  beforeWrite?.();
   if (!pdf.annotationStorage.size) return original.slice();
   return pdf.saveDocument();
 }

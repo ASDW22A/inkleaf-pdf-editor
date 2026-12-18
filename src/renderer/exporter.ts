@@ -1051,6 +1051,14 @@ export interface ExportOptions {
    * because its page order is unchanged.
    */
   requireCleanUp?: boolean;
+  /**
+   * Called once the export has finished waiting for the document - an XFA
+   * form's own scripts have started and run their preSave - and is about to
+   * serialise. The caller takes its saved-state snapshot here, so the state it
+   * records is the one the bytes are made from, not the one from before the
+   * wait.
+   */
+  beforeWrite?: () => void;
 }
 
 async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions): Promise<ExportResult> {
@@ -1097,7 +1105,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
   if (xfa) {
     if (groups.some((g) => g)) throw new Error(t('Pages can’t be taken out of an XFA form. Use File › Save as a Regular PDF first, then work on that copy.'));
     if (xfaUnsaveable(doc)) throw new Error(t('Comments, drawings and page changes can’t be kept in an XFA form. Use File › Save as a Regular PDF to keep them.'));
-    const bytes = await saveXfa(xfa, doc.xfaSaveBase ?? doc.sources.get(doc.mainSource)!.bytes);
+    const bytes = await saveXfa(xfa, doc.xfaSaveBase ?? doc.sources.get(doc.mainSource)!.bytes, options.beforeWrite);
     return groups.map(() => ({ bytes, warnings: [] }));
   }
   await loadFontMetrics();

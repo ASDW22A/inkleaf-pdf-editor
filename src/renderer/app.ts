@@ -1072,13 +1072,16 @@ async function save(saveAs = false): Promise<boolean> {
   if (!doc) return false;
   if (editor.text.active) editor.text.finish();
   const current = doc;
-  const at = current.version();
+  // the snapshot a save records is taken again just before the bytes are made
+  // (beforeWrite), so it is the state the file is written from. This one stands
+  // for every path that does not tell us when that is.
+  let at = current.version();
   try {
     const kept = await keepSignatures(current);
     if (kept === false) return false;
     const { bytes, warnings } = kept
       ? { bytes: kept, warnings: [] as string[] }
-      : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true }));
+      : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); } }));
     let path = current.path;
     if (!saveAs && path) {
       try {
