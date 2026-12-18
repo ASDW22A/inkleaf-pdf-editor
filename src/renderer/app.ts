@@ -453,16 +453,16 @@ async function runMacroCommand(): Promise<void> {
   let done = 0;
   const rows = h('div', { class: 'macro-rows' });
   const line = h('p', { class: 'modal-text' }, t('Starting…'));
-  const close = await new Promise<() => void>((resolve) => {
+  let closePanel = () => undefined as void;
+  const panelDone = new Promise<void>((resolve) => {
     modal({
       title: built.macro.name,
       body: h('div', {}, line, rows),
       buttons: [{ label: t('Stop'), value: 'stop', primary: true }],
       dismissValue: 'stop',
-      onOpen: (closeModal) => resolve(() => closeModal('stop')),
-    }).then(() => resolve(() => undefined));
+      onOpen: (closeModal) => { closePanel = () => closeModal('stop'); },
+    }).then(() => resolve());
   });
-  void close;
 
   const result = await runMacro(built.macro, listed.folder, listed.files, {
     read: async (path) => new Uint8Array(await (await fetch(`app://inkleaf/@open?path=${encodeURIComponent(path)}`)).arrayBuffer()),
@@ -506,6 +506,11 @@ async function runMacroCommand(): Promise<void> {
     },
   });
 
+  // the panel has done its work: close it before the report, so the person is
+  // never looking at a run that has already finished
+  closePanel();
+  await panelDone;
+  await new Promise((r) => setTimeout(r, 200));
   const { report } = result;
   await modal({
     title: t('Finished'),

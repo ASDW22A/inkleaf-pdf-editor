@@ -3917,3 +3917,55 @@ html.mobile .wm-preview { position: static; }
    sidebar takes its own column instead of being hidden with the rest. */
 #app.no-doc.folder-search #workspace { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "sidebar viewport"; }
 #app.no-doc.folder-search #sidebar { display: flex !important; visibility: visible; }
+
+/* --- a macro run ------------------------------------------------------- */
+
+.macro-builder .field,
+.macro-builder .macro-folder {
+  margin-bottom: 10px;
+}
+
+.macro-builder .macro-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 12px;
+}
+
+.macro-builder .macro-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.macro-builder .macro-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* the list scrolls, so Stop stays where it can be reached */
+.macro-rows {
+  max-height: 45vh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.macro-row {
+  margin: 2px 0;
+  font-size: 13px;
+}
+
+.macro-row.failed {
+  color: var(--danger);
+}
+
+.macro-row.skipped {
+  color: var(--muted);
+}

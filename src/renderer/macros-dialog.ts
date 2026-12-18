@@ -202,8 +202,13 @@ export async function macroBuilderDialog(
           root?.addEventListener('add', ((e: CustomEvent) => closeModal(`add:${e.detail}`)) as EventListener);
         },
         validate: (value) => {
-          if (value === 'cancel') return true;
+          // whatever the person typed is kept before anything else happens: the
+          // window is rebuilt after every step, and a name that lived only in
+          // the field would be gone by the time Save was pressed
           macro = { ...macro, name: nameInput.value.trim() };
+          // only Save and Run need a name and a step: adding one is how the
+          // person gets there, so it must never be refused by the check
+          if (value !== 'save' && value !== 'run') return true;
           if (!macro.name) { complaint = t('Give the macro a name.'); return false; }
           if (!macro.steps.length) { complaint = t('Add at least one step.'); return false; }
           return true;
