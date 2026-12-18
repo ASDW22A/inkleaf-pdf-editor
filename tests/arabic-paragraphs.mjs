@@ -75,6 +75,10 @@ const fixtures = [
   { name: 'right', mode: 'right', lines: [RTL_WORDS.slice(0, 6).join(' '), RTL_WORDS.slice(6, 12).join(' '), RTL_WORDS.slice(12).join(' ')], expect: 'right', add: ' ونص إضافي طويل يدفع السطر إلى سطر جديد' },
   { name: 'justified', mode: 'justified', lines: [RTL_WORDS.slice(0, 6).join(' '), RTL_WORDS.slice(6, 12).join(' '), RTL_WORDS.slice(12).join(' ')], expect: 'justify', add: ' ونص إضافي طويل يدفع السطر إلى سطر جديد' },
   { name: 'mixed', mode: 'right', lines: [MIXED.slice(0, 6).join(' '), MIXED.slice(6).join(' ')], expect: 'right', add: ' ونص إضافي طويل يدفع السطر إلى سطر جديد' },
+  // the append case: a word added at the end of the last line and nothing
+  // else, so the paragraph keeps its own line breaks - and must still report
+  // the width of the block it occupies, or nothing downstream can see it
+  { name: 'append', mode: 'right', lines: [RTL_WORDS.slice(0, 6).join(' '), RTL_WORDS.slice(6, 12).join(' '), RTL_WORDS.slice(12).join(' ')], expect: 'right', add: ' والآن', keepBreaks: true },
 ];
 for (const f of fixtures) f.file = await build(f.name, f.lines, f.mode);
 
@@ -190,6 +194,14 @@ for (const f of fixtures) {
     const rightEdge = mark.x + mark.wrap;
     check('the mark spans the paragraph\'s own block', Math.abs(rightEdge - RIGHT) < 6, `right edge ${rightEdge.toFixed(1)} against ${RIGHT}`);
     check('and the edited words are all there', mark.text.includes(f.add.trim().split(' ')[0]), mark.text.slice(0, 120));
+    if (f.keepBreaks) {
+      // words appended at the end of a line keep the page's own breaks...
+      const breaks = (mark.text.match(/\n/g) ?? []).length;
+      check('appended words keep the page\'s own line breaks', breaks === f.lines.length - 1, `${breaks} breaks for ${f.lines.length} lines`);
+      // ...and the box still says how wide the block is, because a mark with
+      // no width is invisible to hit-testing, to the panel and to crop
+      check('and the mark still reports the block\'s width', typeof mark.wrap === 'number' && Math.abs(mark.x + mark.wrap - RIGHT) < 6, `wrap ${mark.wrap}, x ${mark.x}`);
+    }
     const lines = await win.evaluate((m) => {
       const a = window.__inkleaf.getDoc().annots(window.__inkleaf.getDoc().pages[0].id).find((x) => x.type === 'replace');
       return { lines: window.__inkleaf.debug.textLines(a), widths: window.__inkleaf.debug.lineWidths(a) };

@@ -80,6 +80,38 @@ rather than a diff to apply; this is the record of what was actually done.
   file and shown as a tree, one undo taking them away, no page errors, and a
   document with no headings opening no sheet and writing nothing.
 
+## Arabic: find, replace, shaped text and redrawn lines - v3.4.69
+
+- **Behaviour:** Find and Replace work on Arabic text the way a reader sees it.
+  The search folds what makes two spellings of one word differ - alef with a
+  hamza above, below or a madda, alef maqsura, a Persian yeh, heh doachashmee,
+  keheh, teh marbuta, harakat and tatweel, presentation forms, Arabic-Indic
+  digits - and maps a hit back to the word on the page. Replacing keeps the
+  page's own characters where the person typed the plain letter, and keeps the
+  mark the person typed where they typed one. A line written back says what the
+  page draws, letter for letter: ش is not read as س, and a lam-alef keeps its
+  variant. The find bar, the tool hints and the dialogs speak Arabic.
+- **Adaptation:** the batch arrived as four patches; the redrawn-Arabic one
+  applied cleanly, the shaped-text and find ones left rejected hunks in
+  text-finder.ts, viewer.ts, the two catalogues, the stylesheet and
+  package.json/scripts/test-unit.mjs, all placed by hand. Two defects were
+  fixed that the patches did not: `preserve()` walked fold positions, so a mark
+  the person typed was dropped and every lam-alef flattened to لا (it now walks
+  the typed text's own characters); and a paragraph mark that kept its line
+  breaks was left with no width at all, invisible to hit-testing, the panel and
+  crop (the two jobs are now separate: the breaks stay, the width stays).
+  A guard was added: a mark whose box is not a number is refused, not written.
+- **Tests prove:** `tests/arabic-fold.mjs` (22, the folding and the replacement
+  rules), `tests/arabic-ligatures.mjs` (17, eight sequences that reach one
+  glyph from more than one letter, each through pdftotext and pdf.js),
+  `tests/arabic-replace.mjs`, `tests/arabic-paragraphs.mjs` (including the
+  append case: breaks kept and block width reported), `tests/arabic-sentences.mjs`,
+  `tests/arabic-window-shots.mjs`, and `tests/mark-box.mjs` (6, the box guard).
+- **Size:** the same page with twenty lam-alef variants saves at 11,045 bytes
+  here against 9,341 in 3.4.68 - the code table is one code per
+  glyph-and-letters pair, so it grows with distinct pairs rather than with
+  occurrences.
+
 ## Links - v3.4.67
 
 - **Behaviour:** the Link tool draws a box and Create Link opens on it with four
