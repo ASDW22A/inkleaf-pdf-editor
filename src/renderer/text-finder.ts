@@ -8,7 +8,7 @@ import { newId, rotateVec, unionBox } from './geometry';
 import { pageFontFacts } from './pdf-fonts';
 import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
 import type { PDFPageProxy } from './pdf';
-import { decodeRun } from './shaped-text';
+import { decodeRun, isShaped } from './shaped-text';
 import type { PageView, Viewer } from './viewer';
 
 export interface TextRun {
@@ -96,8 +96,10 @@ async function readRuns(page: PDFPageProxy): Promise<TextRun[]> {
     if (font?.missing) lost = true;
     const name = font?.name ?? '';
     runs.push({
-      // a shaped font maps its glyphs to joined forms: back to the letters
-      str: decodeRun(item.str),
+      // a shaped font maps its glyphs to joined forms: back to the letters.
+      // Only for text that really is shaped - a run of ordinary letters is
+      // left exactly as pdf.js gave it, or its offsets stop matching the page
+      str: isShaped(item.str) ? decodeRun(item.str) : item.str,
       x: e,
       y: f,
       width: item.width,
