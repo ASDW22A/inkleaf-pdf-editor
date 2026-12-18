@@ -1897,7 +1897,17 @@ async function run(command: Command) {
     case 'ocr': return tool(t('Text recognition didn’t work'), () => runOcr(doc!));
     case 'compare': return tool(t('Couldn’t compare'), () => compareWith(doc!));
     case 'form-builder': return editor.setTool('field');
-    case 'crop': return editor.setTool('crop');
+    // Foxit's other way in: drag a box on the page, and the window opens on it
+    case 'crop-drag': return editor.setTool('crop');
+    case 'crop': {
+      const pageId = viewer.currentPageId ?? undefined;
+      return tool(t('Couldn’t open the crop window'), async () => {
+        const { openCropWindow } = await import('./crop-window');
+        const pickedIds = thumbs.selectedPages();
+        const picked = pickedIds.map((id) => doc!.pages.findIndex((p) => p.id === id) + 1).filter((n) => n > 0).sort((x, y) => x - y);
+        await openCropWindow(doc!, { pageId, picked });
+      });
+    }
     case 'uncrop-page':
       if (viewer.currentPageId) doc!.setCrop([viewer.currentPageId], null);
       return;
@@ -2374,24 +2384,15 @@ function waitFor(test: () => boolean, ms: number): Promise<void> {
 
 editor.addEventListener('crop', async (event) => {
   const { pageId, box, el } = (event as CustomEvent<{ pageId: string; box: Box; el: HTMLElement }>).detail;
-  // pages picked in the thumbnails can take the same crop, when this page is one of them
-  const picked = thumbs.selectedPages();
-  const several = picked.length > 1 && picked.includes(pageId);
-  const choice = await modal({
-    title: t('Crop pages'),
-    body: t('Keep just the area you marked. Nothing is deleted: you can remove the crop again from the Organize menu.'),
-    buttons: [
-      { label: t('Cancel'), value: 'cancel' },
-      ...(several ? [{ label: t('The {count} pages picked', { count: picked.length }), value: 'picked' }] : []),
-      { label: t('All pages'), value: 'all' },
-      { label: t('This page'), value: 'one', primary: true },
-    ],
-  });
+  // the box dragged on the page is the crop: the window opens on it, with the
+  // pages picked in the thumbnails already offered as the pages to crop
   el.remove();
-  if (!doc || choice === 'cancel') return;
-  doc.setCrop(choice === 'all' ? doc.pages.map((p) => p.id) : choice === 'picked' ? picked : [pageId], box);
+  if (!doc) return;
+  const pickedIds = thumbs.selectedPages();
+  const picked = pickedIds.map((id) => doc!.pages.findIndex((p) => p.id === id) + 1).filter((n) => n > 0).sort((x, y) => x - y);
   editor.setTool('select');
-  requestAnimationFrame(() => viewer.scrollToPage(pageId, false));
+  const { openCropWindow } = await import('./crop-window');
+  await openCropWindow(doc, { pageId, box, picked });
 });
 
 // --- sidebar: pages, bookmarks, comments ---------------------------------------------------------

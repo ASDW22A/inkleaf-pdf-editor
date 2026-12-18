@@ -668,14 +668,16 @@ w.write(sys.argv[2])
   await win.evaluate(() => { void window.__inkleaf.run('mode-continuous'); });
   await win.waitForTimeout(300);
 
-  // crop page 3
-  await win.evaluate(() => { void window.__inkleaf.run('crop'); });
+  // crop page 3: the crop tool is armed, the box is dragged, and the crop
+  // window opens on that box (3.4.61 replaced the old choose-the-pages modal)
+  await win.evaluate(() => { void window.__inkleaf.run('crop-drag'); });
   await at(win, 2, 230, 560);
   const c1 = await pos(win, 2, 60, 700), c2 = await pos(win, 2, 400, 420);
   await drag(win, c1, c2);
-  await win.waitForSelector('.modal');
-  await modalButton(win, 'This page');
-  await win.waitForTimeout(300);
+  await win.waitForSelector('.crop-window');
+  await win.waitForTimeout(400);
+  await modalButton(win, 'Apply');
+  await win.waitForTimeout(500);
   const crop = await win.evaluate(() => window.__inkleaf.getDoc().pages[2].crop);
   check('crop applied to the page', !!crop && crop.w > 300 && crop.w < 360, JSON.stringify(crop));
 

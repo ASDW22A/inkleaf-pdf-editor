@@ -10,7 +10,7 @@
 // thousands separator ٬ separate ranges beside the Western comma and semicolon.
 // Nothing here touches the page: it says which pages the choice means.
 
-import { isRtl, num, t } from './i18n';
+import { isRtl, pageNum, t } from './i18n';
 
 /** Where the pages come from: the page on screen, a typed range, all of them, or the pages picked in the document. */
 export type PageRangeMode = 'current' | 'range' | 'all' | 'selected';
@@ -166,7 +166,7 @@ export function describePages(pages: number[]): string {
     if (step === 1 || step === -1) {
       while (j + 1 < pages.length && pages[j + 1] - pages[j] === step) j++;
     }
-    parts.push(j > i ? `${num(pages[i] + 1)}-${num(pages[j] + 1)}` : num(pages[i] + 1));
+    parts.push(j > i ? `${pageNum(pages[i] + 1)}-${pageNum(pages[j] + 1)}` : pageNum(pages[i] + 1));
     i = j;
   }
   const separator = isRtl() ? '، ' : ', ';

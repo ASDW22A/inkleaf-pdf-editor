@@ -48,7 +48,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   note: { title: msg('Comment'), icon: 'message-square', hint: msg('Click on the page to add a sticky note. Saved as a standard PDF comment that any reader can open.') },
   stamp: { title: msg('Stamp'), icon: 'stamp', hint: msg('Pick a stamp, then click on the page to place it.') },
   field: { title: msg('Form field'), icon: 'text-cursor', hint: msg('Drag a box on the page (or just click) to add a fillable field.') },
-  crop: { title: msg('Crop'), icon: 'crop', hint: msg('Drag around the part of the page to keep. You’ll be asked whether to crop just this page or all of them.') },
+  crop: { title: msg('Crop'), icon: 'crop', hint: msg('Drag around the part of the page to keep, and the crop window opens with that box already set.') },
 };
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {

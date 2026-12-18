@@ -21,5 +21,9 @@ Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
   bottom of page one with its last words at the top of page two. Made by
   `typing_limits()` in `tests/make_fixtures.py`.
 
+- `mixed.pdf`: the crop window's six pages (portrait, landscape, a small one, a
+  turned one, one carrying ArtBox/TrimBox/BleedBox, one already cropped in the
+  file). `node tests/fixtures-src/crop-pages.mjs` writes it.
+
 - `paragraph.pdf`, `column.pdf`: written by hand as the smallest possible PDFs,
   one wrapped paragraph and one column of short entries.

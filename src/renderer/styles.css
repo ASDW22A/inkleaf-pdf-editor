@@ -3428,3 +3428,73 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .page-range-error.page-range-note { color: var(--ink-3); }
 /* a range, a size, a percentage: isolated so the bidi algorithm cannot turn 1-31 into 31-1 */
 .ltr-run { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+
+/* --- Set Page Dimensions (crop-window.ts) ------------------------------------------------ */
+/* Foxit's crop window: the page with the box on it on one side, the numbers on
+   the other. In Arabic the grid turns itself round, so the numbers sit on the
+   right and the page on the left; the page picture never mirrors. */
+.modal:has(.crop-window) { width: min(940px, 100%); max-height: calc(100vh - 16px); }
+/* the columns scroll, the note below them never shrinks: the window must not
+   cut off the sentence that says what a crop does */
+.crop-window { grid-template-rows: auto auto; }
+.crop-note { flex: none; }
+.crop-window { display: grid; grid-template-columns: 336px minmax(0, 1fr); gap: 18px; align-items: start; }
+.crop-controls { display: grid; gap: 10px; max-height: min(70vh, 700px); overflow: auto; padding-inline-end: 4px; }
+.crop-group { display: grid; gap: 7px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.crop-heading { margin: 0; font-size: 13px; font-weight: 650; color: var(--ink); }
+.crop-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.crop-row-label { white-space: nowrap; }
+.crop-row .field-input { width: 100%; min-width: 0; height: 32px; }
+.crop-margins { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.crop-field { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.crop-input-row { display: flex; align-items: center; gap: 6px; }
+.crop-num { width: 100%; min-width: 0; height: 32px; padding: 0 8px; text-align: center; font-variant-numeric: tabular-nums; }
+.crop-range-row .crop-num { width: 4.6em; }
+.crop-unit { min-width: 2.6em; font-size: 12px; color: var(--ink-3); }
+.crop-check, .crop-radio { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.crop-check input, .crop-radio input { margin: 0; accent-color: var(--accent); flex: none; }
+.crop-radios { display: grid; gap: 6px; }
+.crop-radio > span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.crop-range-row { display: flex; align-items: center; gap: 6px; }
+.crop-range-row[hidden] { display: none; }
+.crop-dash { color: var(--ink-3); }
+.crop-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.crop-note { margin: 0; line-height: 1.45; grid-column: 1 / -1; }
+.crop-preview { display: grid; gap: 10px; justify-items: center; min-width: 0; }
+.crop-stage {
+  position: relative; overflow: hidden; background: #fff; touch-action: none;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.2); border-radius: 2px;
+}
+.crop-canvas { display: block; }
+.crop-boxes { position: absolute; inset: 0; pointer-events: none; }
+.crop-frame {
+  position: absolute; box-sizing: border-box; border: 2px solid var(--accent);
+  /* everything outside the box is dimmed, so what's about to be cut is obvious */
+  box-shadow: 0 0 0 9999px rgba(12, 26, 20, 0.42);
+  cursor: move;
+}
+.crop-frame.is-dragging { border-color: var(--leaf); }
+.crop-grip { position: absolute; width: 12px; height: 12px; background: #fff; border: 2px solid var(--accent); border-radius: 2px; }
+.crop-grip-nw { inset-inline-start: -7px; top: -7px; cursor: nwse-resize; }
+.crop-grip-n { left: 50%; margin-left: -6px; top: -7px; cursor: ns-resize; }
+.crop-grip-ne { inset-inline-end: -7px; top: -7px; cursor: nesw-resize; }
+.crop-grip-w { inset-inline-start: -7px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+.crop-grip-e { inset-inline-end: -7px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+.crop-grip-sw { inset-inline-start: -7px; bottom: -7px; cursor: nesw-resize; }
+.crop-grip-s { left: 50%; margin-left: -6px; bottom: -7px; cursor: ns-resize; }
+.crop-grip-se { inset-inline-end: -7px; bottom: -7px; cursor: nwse-resize; }
+.crop-nav { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); width: 100%; }
+.crop-counter { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.crop-digit { font-variant-numeric: tabular-nums; }
+.crop-step { min-width: 30px; padding: 0 8px; height: 28px; font-size: 15px; line-height: 1; }
+.crop-scrub { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.crop-strip { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
+.crop-thumb { position: relative; padding: 0; line-height: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+.crop-thumb.is-shown { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.crop-thumb-canvas { display: block; }
+.crop-thumb-frame { position: absolute; box-sizing: border-box; border: 1.5px solid var(--accent); background: rgba(43, 115, 86, 0.14); pointer-events: none; }
+.crop-strip-note { margin: 0; }
+@media (max-width: 820px) {
+  .crop-window { grid-template-columns: 1fr; }
+  .crop-controls { max-height: none; }
+}

@@ -34,9 +34,8 @@ let strings: Record<string, string> = {};
 let locale = 'en';
 let plurals = new Intl.PluralRules('en');
 let numbers = new Intl.NumberFormat('en');
-/** Page numbers, sizes and counts: the locale's own digits, and no thousands separator, so a range stays a range. */
+/** Page numbers and counts: the locale's own digits, no thousands separator, so a range stays a range. */
 let bare = new Intl.NumberFormat('en', { useGrouping: false });
-
 /** Switches language. `catalog` is the language file's "strings". */
 export function setLocale(code: string, catalog: Record<string, string>) {
   locale = code;
@@ -54,9 +53,6 @@ export function setLocale(code: string, catalog: Record<string, string>) {
 
 export const currentLocale = () => locale;
 export const isRtl = () => RTL_LANGUAGES.has(locale);
-
-/** A number in the interface's digits (١٢ in Arabic), without a thousands separator: for page numbers and ranges. */
-export const num = (value: number): string => bare.format(value);
 
 type Vars = Record<string, string | number>;
 
@@ -121,6 +117,61 @@ export function format(message: string, vars: Vars = {}): string {
 /** The interface text in the current language. */
 export function t(english: string, vars?: Vars): string {
   return format(strings[key(english)] ?? english, vars);
+}
+
+// --- numbers -------------------------------------------------------------------
+
+const formatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * A number as the interface language writes it: Arabic-Indic digits (١٢٣) in
+ * Arabic, Persian ones in Persian, Western ones elsewhere. Every number on
+ * screen goes through this, so a page counter and a margin field always agree
+ * on which digits they're in.
+ */
+export function num(value: number, decimals = 0): string {
+  const id = `${locale}:${decimals}`;
+  let f = formatters.get(id);
+  if (!f) {
+    const options = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
+    try {
+      f = new Intl.NumberFormat(locale, options);
+    } catch {
+      f = new Intl.NumberFormat('en', options);
+    }
+    formatters.set(id, f);
+  }
+  return f.format(Number.isFinite(value) ? value : 0);
+}
+
+/**
+ * A page number: the interface's digits, and never a thousands separator, so a
+ * range stays a range and a page count reads 1240 rather than 1,240.
+ */
+export const pageNum = (value: number): string => bare.format(Number.isFinite(value) ? value : 0);
+
+/** ٠-٩ and ۰-۹ as the Western digit they stand for. */
+function asciiDigit(ch: string): string {
+  const code = ch.codePointAt(0)!;
+  if (code >= 0x0660 && code <= 0x0669) return String(code - 0x0660);
+  if (code >= 0x06f0 && code <= 0x06f9) return String(code - 0x06f0);
+  return ch;
+}
+
+/**
+ * A number typed into a field, in whatever digits the keyboard gave: ١٢٫٥,
+ * ۱۲.۵, 12,5 and 12.5 all read the same. null when it isn't a number at all,
+ * so a field being cleared doesn't jump to zero.
+ */
+export function parseNumber(text: string): number | null {
+  const ascii = [...text.trim()]
+    .map(asciiDigit)
+    .join('')
+    .replace(/[٫،,]/g, '.')
+    .replace(/[٬\u00a0\s]/g, '');
+  if (!/^[-+]?\d*\.?\d*$/.test(ascii) || !/\d/.test(ascii)) return null;
+  const value = Number(ascii);
+  return Number.isFinite(value) ? value : null;
 }
 
 /** Marks text for translation where it's defined; t() translates it where it's shown. */

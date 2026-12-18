@@ -1,7 +1,7 @@
 {
   "name": "inkleaf",
   "productName": "Inkleaf",
-  "version": "3.4.60",
+  "version": "3.4.61",
   "description": "A free, open-source, offline PDF editor: edit text, annotate, sign, fill and build forms, OCR, compress, compare and convert.",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/priyanshdas/inkleaf",
@@ -120,7 +120,7 @@
   "build": {
     "appId": "io.github.priyanshdas.inkleaf",
     "productName": "Inkleaf",
-    "copyright": "Copyright © 2026 Priyansh Das",
+    "copyright": "Copyright \u00a9 2026 Priyansh Das",
     "directories": {
       "buildResources": "build",
       "output": "dist"

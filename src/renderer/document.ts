@@ -542,6 +542,32 @@ export class EditorDoc extends EventTarget {
     this.commit();
   }
 
+  /**
+   * Crops pages each to its own box, in one undo step (the crop window). A
+   * null box takes that page's crop away, showing the page as the file has it.
+   * Boxes are the caller's: the crop window works them out from each page's
+   * own edges and keeps them inside the page, and nothing here second-guesses
+   * that. A box too thin to be a page is ignored rather than saved.
+   */
+  setCrops(entries: { pageId: string; box: Box | null }[]) {
+    const wanted = new Map(entries.map((e) => [e.pageId, e.box]));
+    const pages = this.state.pages.map((p) => {
+      if (!wanted.has(p.id)) return p;
+      const box = wanted.get(p.id) ?? null;
+      if (!box) {
+        if (!p.crop) return p;
+        const { crop: _, ...rest } = p;
+        return rest;
+      }
+      if (box.w < 10 || box.h < 10) return p;
+      return { ...p, crop: { x: box.x, y: box.y, w: box.w, h: box.h } };
+    });
+    if (pages.every((p, i) => p === this.state.pages[i])) return; // nothing changed
+    this.state.pages = pages;
+    this.emit({ kind: 'pages' });
+    this.commit();
+  }
+
   // --- page edits (each is its own undo step) ---------------------------------
 
   /** Adds pages; `notes` are comments already in those pages, by source index. */

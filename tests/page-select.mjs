@@ -159,10 +159,12 @@ const doc10 = await manyPages(10, path.join(out, 'ten-pages.pdf'));
   await win.waitForTimeout(400);
 
   // crop offers the pages picked, as well as this page or all of them
+  // 3.4.61: the crop tool is armed and the box is dragged on the page; the
+  // window opens on that box, with the pages picked offered as its own mode
   await win.evaluate(() => {
     const { viewer, getDoc } = window.__inkleaf;
     viewer.scrollToPage(getDoc().pages[3].id);
-    void window.__inkleaf.run('crop');
+    void window.__inkleaf.run('crop-drag');
   });
   await win.waitForTimeout(600);
   const box = await win.evaluate(() => {
@@ -174,11 +176,19 @@ const doc10 = await manyPages(10, path.join(out, 'ten-pages.pdf'));
   await win.mouse.down();
   await win.mouse.move(box.x + box.w * 0.75, box.y + box.h * 0.75, { steps: 10 });
   await win.mouse.up();
-  await win.waitForSelector('.modal', { timeout: 5000 });
-  const cropButtons = await win.evaluate(() => [...document.querySelectorAll('.modal button')].map((b) => (b.textContent ?? '').trim()));
-  check('the crop offers the pages picked', cropButtons.includes('الصفحات المحددة (3)'), JSON.stringify(cropButtons));
-  await win.evaluate(() => { [...document.querySelectorAll('.modal button')].find((b) => (b.textContent ?? '').trim() === 'الصفحات المحددة (3)')?.click(); });
+  // 3.4.61: the crop window itself opens on the dragged box, with the pages
+  // picked offered as its own mode and already chosen
+  await win.waitForSelector('.crop-window', { timeout: 10000 });
   await win.waitForTimeout(500);
+  const cropOffer = await win.evaluate(() => ({
+    labels: [...document.querySelectorAll('.crop-radio')].map((l) => (l.textContent ?? '').trim()),
+    chosen: document.querySelector('.crop-radio input[value="selected"]')?.checked === true,
+  }));
+  check('the crop offers the pages picked', cropOffer.labels.includes('الصفحات المحددة (3)') && cropOffer.chosen, JSON.stringify(cropOffer));
+  const footer = await win.evaluate(() => [...document.querySelectorAll('.modal button')].map((b) => (b.textContent ?? '').trim()));
+  console.log('      footer buttons:', JSON.stringify(footer));
+  await win.evaluate(() => { [...document.querySelectorAll('.modal button')].find((b) => /تطبيق/.test(b.textContent ?? ''))?.click(); });
+  await win.waitForTimeout(3000);
   const cropped = await win.evaluate(() => window.__inkleaf.getDoc().pages.map((p) => !!p.crop));
   check('and crops exactly those pages', JSON.stringify(cropped) === '[false,true,true,true,false,false,false,false,false,false]', JSON.stringify(cropped));
 
