@@ -10,7 +10,7 @@
 // groups, collapsing it to just the tab names (Ctrl+F1, or double-click a
 // tab) and peeking at a tab while it's collapsed.
 
-import { msg, t } from '../shared/i18n';
+import { isRtl, msg, t } from '../shared/i18n';
 import { h, icon } from './ui';
 import { TIPS } from './rail';
 import { commandKey, showKey, toolKey } from './shortcuts';
@@ -416,6 +416,38 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
   let isCollapsed = read(COLLAPSED_KEY) === '1';
   let peeking = false;
 
+  // At a narrow window the panel scrolls sideways, and a group used to end at the
+  // window's edge with nothing to say the rest of it was there. An edge that has
+  // groups behind it now fades and carries a chevron that goes to them.
+  const scrollTo = (towards: 'start' | 'end') => {
+    const step = Math.max(120, Math.round(panel.clientWidth * 0.6));
+    // in Arabic the panel's end is its left edge, so the way to it is the other one
+    const forward = (towards === 'end') === !isRtl();
+    panel.scrollBy({ left: (forward ? 1 : -1) * step, behavior: 'smooth' });
+  };
+  const scrollStart = h('button', {
+    class: 'rb-scroll rb-scroll-start', type: 'button', title: t('More'), 'aria-label': t('More'), hidden: true,
+  }, icon('chevron-left'));
+  const scrollEnd = h('button', {
+    class: 'rb-scroll rb-scroll-end', type: 'button', title: t('More'), 'aria-label': t('More'), hidden: true,
+  }, icon('chevron-right'));
+  scrollStart.addEventListener('click', () => scrollTo('start'));
+  scrollEnd.addEventListener('click', () => scrollTo('end'));
+  el.append(scrollStart, scrollEnd);
+
+  const scrollHints = () => {
+    const max = panel.scrollWidth - panel.clientWidth;
+    const at = Math.abs(panel.scrollLeft);
+    const moreStart = at > 1;
+    const moreEnd = max > 1 && at < max - 1;
+    panel.classList.toggle('more-start', moreStart);
+    panel.classList.toggle('more-end', moreEnd);
+    scrollStart.hidden = !moreStart || isCollapsed || !panel.offsetParent;
+    scrollEnd.hidden = !moreEnd || isCollapsed || !panel.offsetParent;
+  };
+  panel.addEventListener('scroll', scrollHints, { passive: true });
+  window.addEventListener('resize', scrollHints);
+
   const keep = (b: Button) => (!b.command || supported(b.command));
 
   const drawPanel = () => {
@@ -432,6 +464,7 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
       return h('section', { class: 'rb-group', 'aria-label': t(g.label) }, body, h('div', { class: 'rb-group-label' }, t(g.label)));
     }).filter((g): g is HTMLElement => !!g));
     panel.setAttribute('aria-label', t(tab.label));
+    requestAnimationFrame(scrollHints);
   };
 
   const drawTabs = () => {
@@ -455,6 +488,7 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
     el.classList.toggle('peek', isCollapsed && peeking);
     drawTabs();
     drawPanel();
+    requestAnimationFrame(scrollHints);
   };
 
   function choose(id: string) {

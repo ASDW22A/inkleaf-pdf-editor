@@ -3114,6 +3114,9 @@ function setLayout(useRibbon: boolean, remember: boolean) {
   updateChrome();
   updateToolButtons();
   renderQat($('#qat'));
+  // the bar's buttons may have gone to the status bar and come back
+  watchCommandBar();
+  updateCommandBar();
   if (doc) requestAnimationFrame(() => viewer.layout());
 }
 
@@ -3247,6 +3250,101 @@ function showMenu(anchor: HTMLElement | null, items: (MenuItem | 'separator')[],
   menu.querySelector<HTMLElement>('.menu-item')?.focus();
 }
 
+// --- the command bar at a narrow window ------------------------------------------------
+// Its three groups stop fitting somewhere under 1100px. Left alone, the far end
+// simply slides off the window, and in Arabic the far end is the left edge: that
+// is where Organize and Tools went, with nothing on screen to say they existed.
+// So the buttons that no longer fit fold into one » at that end, and the same
+// commands wait inside it.
+
+/** The buttons that give up their place, first to last. */
+const FOLD_ORDER = [
+  'tools', 'pages', 'find', 'send-to-device', 'print', 'undo', 'redo',
+  'toggle-pages', 'toggle-inspector', 'save', 'open',
+];
+const FOLDED = 'is-folded';
+let cmdMore: HTMLButtonElement | null = null;
+let foldFrame = 0;
+let watchingBar = false;
+
+/** The bar's foldable buttons, in the order they fold. */
+function foldable(): HTMLElement[] {
+  const bar = document.getElementById('commandbar');
+  if (!bar) return [];
+  return FOLD_ORDER
+    .map((key) => bar.querySelector<HTMLElement>(`#${CSS.escape(key)}, [data-command="${key}"], [data-menu="${key}"]`))
+    .filter((el): el is HTMLElement => !!el && !el.classList.contains('cmd-more'));
+}
+
+/** Folds what doesn't fit into the », or unfolds everything when it does. */
+function updateCommandBar(): void {
+  cancelAnimationFrame(foldFrame);
+  // a frame's wait: at boot the window is still settling, and a width measured
+  // now would fold buttons that fit a moment later
+  foldFrame = requestAnimationFrame(() => {
+    const bar = document.getElementById('commandbar');
+    const end = bar?.querySelector<HTMLElement>('.cmd-right');
+    if (!bar || !end) return;
+    const buttons = foldable();
+    for (const b of buttons) b.classList.remove(FOLDED);
+    if (cmdMore) cmdMore.hidden = true;
+    // the ribbon takes the bar out of the page; there is nothing to measure
+    if (!bar.offsetParent) return;
+    if (bar.scrollWidth <= bar.clientWidth) return;
+    if (!cmdMore) {
+      cmdMore = h('button', {
+        class: 'cmd cmd-more', type: 'button', id: 'cmd-more',
+        'data-menu': 'folded', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+        title: t('More'), 'aria-label': t('More'),
+      }, icon('ellipsis'));
+    }
+    // the far end of the bar, whichever side the mirror puts it on
+    end.append(cmdMore);
+    cmdMore.hidden = false;
+    for (const b of buttons) {
+      if (bar.scrollWidth <= bar.clientWidth) break;
+      b.classList.add(FOLDED);
+    }
+  });
+}
+
+/** The » menu: what the bar put away, with the same commands in the same words. */
+function foldedMenu(): MenuItems {
+  const items: MenuItems = [];
+  for (const b of foldable()) {
+    if (!b.classList.contains(FOLDED)) continue;
+    const words = (b.querySelector('span')?.textContent ?? b.title ?? '').trim();
+    const named = /^(.*?)\s*\(([^()]{1,24})\)$/.exec(words);
+    const label = (named ? named[1] : words) || t('More');
+    const common = {
+      label,
+      icon: b.querySelector('svg.icon')?.getAttribute('data-icon') ?? undefined,
+      hint: named ? named[2] : undefined,
+      disabled: (b as HTMLButtonElement).disabled,
+    };
+    const menu = b.dataset.menu;
+    const command = b.dataset.command;
+    // a menu button keeps its own menu; a command button runs its command
+    const list = menu ? menus[menu]() : null;
+    if (list && !Array.isArray(list)) {
+      items.push({ ...common, action: () => { void (list as Promise<MenuItems>).then((later) => cmdMore && showMenu(cmdMore, later)); } });
+    } else if (list) {
+      items.push({ ...common, submenu: () => list as MenuItems });
+    } else {
+      items.push({ ...common, command, action: () => { if (command) run(command as Command); } });
+    }
+  }
+  return items;
+}
+
+function watchCommandBar(): void {
+  if (watchingBar) return;
+  watchingBar = true;
+  window.addEventListener('resize', updateCommandBar);
+  const bar = document.getElementById('commandbar');
+  if (bar && typeof ResizeObserver !== 'undefined') new ResizeObserver(updateCommandBar).observe(bar);
+}
+
 document.addEventListener('pointerdown', (e) => {
   const target = e.target as HTMLElement;
   if (openMenus.length && !target.closest('.menu') && !target.closest('[data-menu]')) closeMenu();
@@ -3319,6 +3417,7 @@ async function openMenu(): Promise<MenuItems> {
 
 const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
   open: openMenu,
+  folded: foldedMenu,
   autosave: () => [
     { label: t('Auto-save'), icon: 'refresh-cw', checked: autosave.enabled, command: 'toggle-autosave', action: () => run('toggle-autosave') },
     { label: t('Save now'), icon: 'save', hint: displayShortcut('Mod+S', isMac), command: 'save', action: () => run('save') },

@@ -138,3 +138,7 @@ jobs:
       # the scanner's two doors say different things, in both languages
       - name: The scanner's two doors
         run: npm run test:scan-routes
+
+      # a narrow window folds what does not fit instead of cutting it
+      - name: A narrow window keeps its buttons
+        run: npm run test:layout-narrow

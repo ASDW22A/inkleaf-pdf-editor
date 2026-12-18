@@ -62,7 +62,23 @@ export function setupRail() {
     hide();
     setWide(!app.classList.contains('rail-wide'));
   });
-  rail.append(h('span', { class: 'rail-fill' }), toggle);
+  // The tools scroll inside the rail; the button that shows their names stays at
+  // the foot of it. Before, all of it was one scrolling column, so a window 900
+  // tall cut the last tool and that button in half and left them cut.
+  const scroller = h('div', { class: 'rail-scroll' });
+  for (const child of [...rail.children]) scroller.append(child);
+  rail.append(scroller, toggle);
+  // a fade at an edge that has more behind it, so a cut tool reads as "more
+  // below" rather than as the end of the rail
+  const scrollHints = () => {
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    scroller.classList.toggle('more-above', scroller.scrollTop > 1);
+    scroller.classList.toggle('more-below', max > 1 && scroller.scrollTop < max - 1);
+  };
+  scroller.addEventListener('scroll', scrollHints, { passive: true });
+  window.addEventListener('resize', scrollHints);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(scrollHints).observe(scroller);
+  requestAnimationFrame(scrollHints);
   let saved = false;
   try { saved = localStorage.getItem(STORE) === '1'; } catch { /* fine */ }
   setWide(saved, false);

@@ -62,7 +62,8 @@
     "test:dialogs": "node scripts/build.mjs && xvfb-run -a node tests/dialog-frame.mjs",
     "test:prepare-signed": "node scripts/build.mjs && xvfb-run -a node tests/prepare-signed.mjs",
     "test:drag-feel": "node scripts/build.mjs && xvfb-run -a node tests/drag-feel.mjs",
-    "test:scan-routes": "node scripts/build.mjs && xvfb-run -a node tests/scan-dialog-routes.mjs"
+    "test:scan-routes": "node scripts/build.mjs && xvfb-run -a node tests/scan-dialog-routes.mjs",
+    "test:layout-narrow": "node scripts/build.mjs && xvfb-run -a node tests/layout-narrow.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

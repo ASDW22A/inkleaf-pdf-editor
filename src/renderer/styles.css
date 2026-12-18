@@ -423,6 +423,9 @@ button:disabled { cursor: default; }
 .cmd-text .icon:last-child { width: 14px; height: 14px; opacity: 0.6; }
 .cmd-open { gap: 1px; padding: 0 4px 0 7px; }
 .cmd-open .icon:last-child { width: 12px; height: 12px; opacity: 0.6; }
+/* what no longer fits in the bar waits behind this one */
+.cmd-more[aria-expanded="true"] { background: var(--panel-2); color: var(--ink); }
+.cmd.is-folded { display: none !important; }
 
 .pager { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .page-input {
@@ -515,14 +518,32 @@ button:disabled { cursor: default; }
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 8px 0 12px;
-  overflow-y: auto;
-  scrollbar-width: none;
+  padding: 0 0 6px;
+  overflow: hidden;
   background: var(--frame);
   border-top: 1px solid var(--frame-line);
   border-inline-end: 1px solid var(--frame-line);
 }
-.rail::-webkit-scrollbar { display: none; }
+/* The tools, in a scroller of their own: the button at the foot of the rail is
+   then never the thing a short window cuts. */
+.rail-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 8px 0 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rail-scroll::-webkit-scrollbar { display: none; }
+/* a fade where there is more of the rail behind the edge, so a tool that does
+   not fit reads as one more below rather than as the end */
+.rail-scroll.more-below { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+.rail-scroll.more-above { mask-image: linear-gradient(to bottom, transparent, #000 22px); }
+.rail-scroll.more-above.more-below { mask-image: linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
 
 .rail-tool {
   position: relative;
@@ -553,7 +574,6 @@ button:disabled { cursor: default; }
 .rail-tool[aria-pressed="true"] .icon { color: var(--accent); }
 .rail-tool:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 /* the button at the foot of the rail that shows or hides the tools' names */
-.rail-fill { flex: 1 0 8px; }
 .rail-expand {
   display: flex;
   flex-direction: column;
@@ -561,9 +581,12 @@ button:disabled { cursor: default; }
   justify-content: center;
   gap: 3px;
   flex: none;
-  width: 62px;
-  height: 44px;
-  padding: 0;
+  /* the rail's own width: "إظهار الأسماء" is 67px at this size, and a 62px slot
+     left the last three of them hanging outside the button */
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 4px 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -571,22 +594,34 @@ button:disabled { cursor: default; }
   opacity: 0.85;
 }
 .rail-expand .icon { width: 18px; height: 18px; }
-.rail-expand span { font-size: 10px; font-weight: 560; white-space: nowrap; }
+.rail-expand span {
+  font-size: 10px;
+  font-weight: 560;
+  line-height: 1.15;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rail-expand:hover { background: var(--frame-hi); color: var(--frame-ink); opacity: 1; }
 .rail-expand:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 
-.rail-wide .rail { align-items: stretch; padding-inline: 8px; }
+.rail-wide .rail { align-items: stretch; }
+.rail-wide .rail-scroll { align-items: stretch; padding-inline: 8px; }
 .rail-wide .rail-tool,
 .rail-wide .rail-expand {
   flex-direction: row;
   justify-content: flex-start;
   gap: 12px;
   width: auto;
+  min-height: 40px;
   height: 40px;
   padding: 0 12px;
 }
+.rail-wide .rail-expand { max-width: none; margin-inline: 8px; }
 .rail-wide .rail-tool span { display: inline; font-size: 13px; font-weight: 550; letter-spacing: var(--track, 0); }
-.rail-wide .rail-expand span { font-size: 12.5px; }
+.rail-wide .rail-expand span { font-size: 12.5px; white-space: nowrap; }
 .rail-wide .rail-sep { width: auto; margin: 5px 6px; }
 
 /* the card beside a tool when you rest the pointer on it */
@@ -2168,11 +2203,17 @@ kbd {
 
 /* the rail has 16 tools: tighten it on shorter windows so they all fit */
 @media (max-height: 1010px) {
-  .rail { gap: 1px; padding-top: 6px; }
+  .rail, .rail-scroll { gap: 1px; }
+  .rail-scroll { padding-top: 6px; }
   .rail-tool { height: 45px; gap: 2px; }
   .rail-tool .icon { width: 18px; height: 18px; }
   .rail-tool span { font-size: 10px; }
   .rail-sep { margin: 3px 0; }
+}
+/* 45px a tool needs about 975px of window; at 40px they all fit down to about
+   890px, which is the height the audit found the last one cut at */
+@media (max-height: 975px) {
+  .rail-tool { height: 40px; }
 }
 @media (max-height: 820px) {
   .rail-tool { height: 38px; }
@@ -3098,6 +3139,37 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   border-top: 1px solid var(--line);
   scrollbar-width: thin;
 }
+/* More groups than the window holds: the panel scrolls sideways, and the edge
+   that has something behind it fades, so a group that stops at the window's edge
+   reads as one more over there. In Arabic that edge is the left one. */
+.rb-panel.more-end { mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }
+.rb-panel.more-start { mask-image: linear-gradient(to left, #000 calc(100% - 26px), transparent); }
+[dir="rtl"] .rb-panel.more-end { mask-image: linear-gradient(to left, #000 calc(100% - 26px), transparent); }
+[dir="rtl"] .rb-panel.more-start { mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }
+.rb-panel.more-start.more-end { mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
+/* and a chevron over that edge, which takes you to the groups behind it */
+.rb-scroll {
+  position: absolute;
+  z-index: 2;
+  top: 36px;
+  bottom: 8px;
+  width: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.rb-scroll[hidden] { display: none; }
+.rb-scroll .icon { width: 16px; height: 16px; }
+.rb-scroll:hover { color: var(--ink); }
+.rb-scroll-start { inset-inline-start: 0; background: linear-gradient(to right, var(--panel) 60%, transparent); }
+.rb-scroll-end { inset-inline-end: 0; background: linear-gradient(to left, var(--panel) 60%, transparent); }
+[dir="rtl"] .rb-scroll-start { background: linear-gradient(to left, var(--panel) 60%, transparent); }
+[dir="rtl"] .rb-scroll-end { background: linear-gradient(to right, var(--panel) 60%, transparent); }
+[dir="rtl"] .rb-scroll .icon { transform: scaleX(-1); }
 .ribbon.collapsed .rb-panel { display: none; }
 /* a collapsed ribbon opens over the page while a tab is clicked */
 .ribbon.collapsed.peek .rb-panel {
