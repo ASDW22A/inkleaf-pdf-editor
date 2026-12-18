@@ -2,6 +2,11 @@
 
 Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
 
+- `arabic-fold.pdf`: one Arabic line whose own text layer says what it shows
+  (إيجار with U+0625, شقة with U+0634), an English line and a drawing, for the
+  replace-and-save test. `tests/fixtures-src/arabic-fold.mjs` writes it
+  (`node tests/fixtures-src/arabic-fold.mjs`).
+
 - `objects.pdf`: one page with a line of text, an embedded picture, a filled
   rectangle and a shading fill, for the Edit object tests. `tests/fixtures-src/objects.mjs`
   writes it without any dependency (`node tests/fixtures-src/objects.mjs`);

@@ -26,6 +26,7 @@ import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, showKe
 import { SHAPES, SHAPE_TOOLS, paintShapeButton, rememberShape } from './shape-menu';
 import type { ExportOptions, ExportResult } from './exporter';
 import { boxLines, lineWidth, loadFontMetrics } from './fonts';
+import { readableItems } from './shaped-text';
 import { FormLayer, SignFieldRequest } from './forms';
 import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
@@ -203,7 +204,8 @@ onWholePageText(async (pageId) => {
   const pdf = ref && doc!.sources.get(ref.src)?.pdf;
   if (!ref || !pdf) return '';
   const content = await (await pdf.getPage(ref.index + 1)).getTextContent();
-  return content.items.map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : '')).join('');
+  // a shaped line is drawn back to front: read it the way it's meant
+  return readableItems(content.items).map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : '')).join('');
 });
 let userName = '';
 const comments = new CommentsPanel($('#comments'), editor, viewer, getDoc, () => userName);

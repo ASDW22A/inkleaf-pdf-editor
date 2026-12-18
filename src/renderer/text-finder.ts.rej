@@ -1,0 +1,27 @@
+diff a/src/renderer/text-finder.ts b/src/renderer/text-finder.ts	(rejected hunks)
+@@ -6,6 +6,7 @@ import { BASELINE, measureText } from './fonts';
+ import { newId, rotateVec, unionBox } from './geometry';
+ import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
+ import type { PDFPageProxy } from './pdf';
++import { decodeRun } from './shaped-text';
+ import type { PageView, Viewer } from './viewer';
+ 
+ export interface TextRun {
+@@ -82,7 +83,8 @@ export function pageRuns(page: PDFPageProxy): Promise<TextRun[]> {
+           // fonts load lazily; if it isn't here yet we'll go by family alone
+         }
+         runs.push({
+-          str: item.str,
++          // a shaped font maps its glyphs to joined forms: back to the letters
++          str: decodeRun(item.str),
+           x: e,
+           y: f,
+           width: item.width,
+@@ -94,6 +96,7 @@ export function pageRuns(page: PDFPageProxy): Promise<TextRun[]> {
+           fontName: name,
+         });
+       }
++      // letters the PDF drew one at a time are one word to read and to find
+       return runs;
+     });
+     cache.set(page, pending);

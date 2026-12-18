@@ -5,6 +5,7 @@
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { matchQuads, pageText, PageText, placeQuad, Quad, replacementFor, TextRun } from './text-finder';
+import { fold, findRanges, preserve } from './text-search';
 import { h, icon, toast } from './ui';
 import type { PageView, Viewer } from './viewer';
 import { xfaCount, xfaHitBoxes, xfaOf } from './xfa';
@@ -198,6 +199,9 @@ export class FindBar {
       return;
     }
     const needle = this.matchCase ? query : query.toLowerCase();
+    // the same folding on both sides of the comparison (text-search.ts), so an
+    // alef typed one way finds the alef the file stored the other way
+    const needleFold = fold(needle, !this.matchCase);
     this.needle = needle;
     this.needleCase = this.matchCase;
     this.count.textContent = t('Searching…');
@@ -221,17 +225,20 @@ export class FindBar {
       if (!pending) continue;
       const pt = await pending;
       if (id !== this.searchId) return; // a newer search took over
-      const hay = this.matchCase ? pt.text : pt.text.toLowerCase();
-      for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + Math.max(1, needle.length))) {
+      for (const [a, b] of findRanges(pt.norm, needleFold)) {
+        // back to where the hit sits in the page's own characters, so it can be
+        // drawn on the page and, when it is inside one line, replaced
+        const from = pt.normMap[a], to = pt.normMap[b - 1] + 1;
+        if (to <= from) continue;
         if (firstAfter < 0 && k >= startAt) firstAfter = this.matches.length;
         // which line of the page's own text it sits in, when the whole match is
         // inside one line: that is the line replace would retype
-        const line = lineAt(pt, at);
-        const whole = line !== null && at + needle.length <= pt.starts[line] + pt.runs[line].str.length;
+        const line = lineAt(pt, from);
+        const whole = line !== null && to <= pt.starts[line] + pt.runs[line].str.length;
         this.matches.push({
           pageId: ref.id,
-          quads: matchQuads(pt, at, at + needle.length),
-          ...(whole ? { run: pt.runs[line], from: at - pt.starts[line], to: at - pt.starts[line] + needle.length } : {}),
+          quads: matchQuads(pt, from, to),
+          ...(whole ? { run: pt.runs[line], from: from - pt.starts[line], to: to - pt.starts[line] } : {}),
         });
       }
       // show progress on long documents without redrawing on every page
@@ -339,8 +346,13 @@ export class FindBar {
     const view = this.viewer.views.get(pageId);
     if (!view) return 0;
     let next = run.str;
-    // right to left, so an earlier hit's offsets still line up
-    for (const hit of [...hits].sort((a, b) => b.from - a.from)) next = next.slice(0, hit.from) + text + next.slice(hit.to);
+    // right to left, so an earlier hit's offsets still line up. Only the
+    // characters that differ are written: a letter the page already has in
+    // another equivalent form keeps its own form (text-search.ts preserve)
+    for (const hit of [...hits].sort((a, b) => b.from - a.from)) {
+      const kept = preserve(run.str.slice(hit.from, hit.to), text);
+      next = next.slice(0, hit.from) + kept + next.slice(hit.to);
+    }
     const annot = replacementFor(this.viewer, view, run);
     annot.text = next;
     doc.addAnnot(pageId, annot);

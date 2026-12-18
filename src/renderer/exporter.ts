@@ -46,7 +46,7 @@ import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
   activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText,
-  needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
+  needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, GlyphPath, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
@@ -168,12 +168,130 @@ type ShapedEmbedder = {
   used: Map<number, { id: number }>;
   glyphCache: { access(): unknown[]; invalidate(): void };
   serializeFont(): Promise<Uint8Array>;
+  embedIntoContext(context: PDFContext, ref?: PDFRef): Promise<PDFRef>;
 };
+
+/**
+ * The codes a shaped font's text is written with. A font's text map holds one
+ * line per glyph, but one glyph can draw more than one letter: Arabic letters
+ * share a dotless shape and differ by the dots drawn over it, so س and ش reach
+ * the same glyph. Each distinct glyph-and-letters pair therefore gets a code of
+ * its own, and the font is told which glyph each code draws (CIDToGIDMap) and
+ * which letters it stands for (ToUnicode). Both are written by shapedFont()
+ * once the text is drawn, in place of the one-to-one map pdf-lib would write.
+ */
+type ShapedCodes = {
+  /** `${glyph id}|${letters}` -> code */
+  codes: Map<string, number>;
+  /** By code, counting from one: the glyph it draws and its width in thousandths. */
+  glyphs: { id: number; width: number }[];
+  /** By code, counting from one: the letters it stands for, empty for a dot or a mark. */
+  letters: number[][];
+};
+
+const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, '0');
+
+/**
+ * Replaces the text map and the code-to-glyph table of an embedded shaped
+ * font with the ones its codes were handed out by. Without this the map has
+ * one line per glyph, so a letter whose glyph is shared with another (س, drawn
+ * with the same dotless shape as ش) would be read back as whichever of the two
+ * came first, and the text layer would no longer say what the page shows.
+ */
+function shapedFont(context: PDFContext, fontRef: PDFRef, table: ShapedCodes) {
+  const font = context.lookup(fontRef);
+  if (!(font instanceof PDFDict)) return;
+  const descendants = context.lookup(font.get(PDFName.of('DescendantFonts')) as PDFRef);
+  if (!(descendants instanceof PDFArray)) return;
+  const cidFont = context.lookup(descendants.get(0) as PDFRef);
+  if (!(cidFont instanceof PDFDict)) return;
+
+  // two bytes per code, the glyph it draws: code 0 is unused, so it maps to
+  // the empty glyph and nothing else does
+  const map = new Uint8Array((table.glyphs.length + 1) * 2);
+  table.glyphs.forEach((glyph, i) => {
+    const at = (i + 1) * 2;
+    map[at] = (glyph.id >> 8) & 0xff;
+    map[at + 1] = glyph.id & 0xff;
+  });
+  cidFont.set(PDFName.of('CIDToGIDMap'), context.register(context.flateStream(map)));
+
+  // every code is used, and they run from one without a gap, so one run of
+  // widths covers them all
+  const widths = table.glyphs.map((glyph) => Math.round(glyph.width * 1000) / 1000);
+  cidFont.set(PDFName.of('W'), context.obj([1, widths]));
+
+  const lines = table.letters.flatMap((letters, i) => (letters.length ? [`<${hex4(i + 1)}> <${letters.map(hex4).join('')}>`] : []));
+  const cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <<\n  /Registry (Adobe)\n  /Ordering (UCS)\n  /Supplement 0\n>> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000><FFFF>\nendcodespacerange\n'
+    + `${lines.length} beginbfchar\n${lines.join('\n')}\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
+  const stream = context.flateStream(cmap);
+  const existing = font.get(PDFName.of('ToUnicode'));
+  // the map pdf-lib wrote is replaced where it stands, so nothing is left over
+  if (existing instanceof PDFRef) context.assign(existing, stream);
+  else font.set(PDFName.of('ToUnicode'), context.register(stream));
+}
+
+/**
+ * The code one glyph is drawn with, made the first time that glyph is reached
+ * with those letters. A glyph reached with a different letter (س beside ش)
+ * gets a code of its own, which is what keeps the two apart in the text layer.
+ */
+function codeFor(table: ShapedCodes, glyph: { id: number; advanceWidth: number; codePoints: number[] }, k: number): number {
+  const letters = glyph.codePoints ?? [];
+  const key = `${glyph.id}|${letters.join(',')}`;
+  let code = table.codes.get(key);
+  if (!code) {
+    code = table.glyphs.length + 1;
+    table.codes.set(key, code);
+    table.glyphs.push({ id: glyph.id, width: glyph.advanceWidth * k });
+    table.letters.push([...letters]);
+  }
+  return code;
+}
+
+/**
+ * A glyph that draws no letter of its own, filled as a shape instead of shown
+ * as text. Arabic letters share their dotless bodies and differ by the dots
+ * drawn over them, so the dots are glyphs apart from the letter they belong
+ * to; written as text they would need a character each in the text layer, and
+ * a reader that finds none there makes one up from the code. Filled as a
+ * shape they are ink on the page, and the text layer is the letters alone.
+ *
+ * `matrix` takes font units to the page, so the dots land exactly where the
+ * glyph would have been drawn.
+ */
+function shapeOperators(glyph: { path?: GlyphPath }, matrix: number[], bold: boolean): PDFOperator | null {
+  const [a, b, c, d, e, f] = matrix.map((v) => Math.round(v * 1000) / 1000);
+  const parts: string[] = [];
+  let [cx, cy] = [0, 0];
+  for (const { command, args } of glyph.path?.commands ?? []) {
+    if (command === 'moveTo' || command === 'lineTo') {
+      parts.push(`${n3(args[0])} ${n3(args[1])} ${command === 'moveTo' ? 'm' : 'l'}`);
+      [cx, cy] = [args[0], args[1]];
+    } else if (command === 'quadraticCurveTo') {
+      // the cubic that draws the same curve: control points 2/3 of the way
+      const [qx, qy, x, y] = args;
+      const c1 = [cx + (2 / 3) * (qx - cx), cy + (2 / 3) * (qy - cy)];
+      const c2 = [x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y)];
+      parts.push(`${n3(c1[0])} ${n3(c1[1])} ${n3(c2[0])} ${n3(c2[1])} ${n3(x)} ${n3(y)} c`);
+      [cx, cy] = [x, y];
+    } else if (command === 'bezierCurveTo') {
+      parts.push(`${n3(args[0])} ${n3(args[1])} ${n3(args[2])} ${n3(args[3])} ${n3(args[4])} ${n3(args[5])} c`);
+      [cx, cy] = [args[4], args[5]];
+    } else if (command === 'closePath') parts.push('h');
+  }
+  if (!parts.length) return null;
+  // filled, and outlined as well when bold is being imitated, in the colour,
+  // opacity and line width already set for the run
+  return rawOperators(`q ${n3(a)} ${n3(b)} ${n3(c)} ${n3(d)} ${n3(e)} ${n3(f)} cm ${parts.join(' ')} ${bold ? 'B' : 'f'} Q`);
+}
 
 /** Everything that needs per-file caching while one PDF is being written. */
 class Writer {
   private fonts = new Map<string, PDFFont>();
   private custom = new Map<string, PDFFont>();
+  /** The codes each shaped face's text is written with, by face. */
+  private shaped = new Map<string, ShapedCodes>();
   private unicode: PDFFont | null = null;
   private images = new Map<string, PDFImage>();
   readonly warnings = new Set<string>();
@@ -286,20 +404,40 @@ class Writer {
     const embedder = (font as unknown as { embedder: ShapedEmbedder }).embedder;
     const fk = embedder.font;
     const shaped = shape(fk, run.text, run.rtl);
+    const table = this.shapedTable(run.face!);
     const k = 1000 / fk.unitsPerEm;
+    const s = o.size / fk.unitsPerEm;
     const context = this.out.context;
     const items: (PDFHexString | number)[] = [];
     const ops: PDFOperator[] = [];
+    const shapes: PDFOperator[] = [];
     const num = (n: number) => Math.round(n * 1000) / 1000;
     const flush = () => {
       if (items.length) ops.push(PDFOperator.of('TJ' as never, [context.obj(items.splice(0))]));
     };
+    const r = (o.angle * Math.PI) / 180;
+    const skew = o.fakeItalic ? Math.tan((12 * Math.PI) / 180) : 0;
+    const [cos, sin] = [Math.cos(r), Math.sin(r)];
+    const [across, down] = [-sin + skew * cos, cos + skew * sin];
+    // where the pen is along the baseline, in points, and the rise above it
+    let pen = 0;
     let rise = 0;
     shaped.glyphs.forEach((glyph, i) => {
       const p = shaped.positions[i];
       const id = glyph.id;
       if (!embedder.used.has(id)) embedder.used.set(id, glyph);
+      const at = pen + p.xOffset * s;
+      pen += p.xAdvance * s;
       const wantRise = p.yOffset * k * o.size / 1000;
+      if (!glyph.codePoints?.length) {
+        // a glyph that draws no letter (the dots over an Arabic letter are a
+        // glyph apart from it) goes down as a shape: the text layer then holds
+        // the letters and nothing else
+        const shape = shapeOperators(glyph, [s * cos, s * sin, s * across, s * down, at * cos + wantRise * across + o.x, at * sin + wantRise * down + o.y], o.fakeBold);
+        if (shape) shapes.push(shape);
+        return;
+      }
+      const code = codeFor(table, glyph, k);
       if (Math.abs(wantRise - rise) > 1e-4) {
         flush();
         ops.push(PDFOperator.of('Ts' as never, [context.obj(num(wantRise))]));
@@ -307,7 +445,7 @@ class Writer {
       }
       // TJ numbers move left by thousandths of the font size
       if (p.xOffset) items.push(num(-p.xOffset * k));
-      items.push(PDFHexString.of(id.toString(16).padStart(4, '0')));
+      items.push(PDFHexString.of(hex4(code)));
       const extra = p.xAdvance - p.xOffset - glyph.advanceWidth;
       if (Math.abs(extra) > 0.01) items.push(num(-extra * k));
     });
@@ -317,9 +455,6 @@ class Writer {
     const fontKey = (page as unknown as { node: { newFontDictionary(n: string, r: PDFRef): PDFName } }).node.newFontDictionary(font.name, font.ref);
     const gsKey = (page as unknown as { maybeEmbedGraphicsState(o: { opacity?: number; borderOpacity?: number }): string | undefined })
       .maybeEmbedGraphicsState({ opacity: o.opacity, borderOpacity: o.opacity });
-    const r = (o.angle * Math.PI) / 180;
-    const skew = o.fakeItalic ? Math.tan((12 * Math.PI) / 180) : 0;
-    const [cos, sin] = [Math.cos(r), Math.sin(r)];
     page.pushOperators(
       pushGraphicsState(),
       ...(gsKey ? [PDFOperator.of('gs' as never, [gsKey])] : []),
@@ -335,6 +470,7 @@ class Writer {
       PDFOperator.of('Tm' as never, [cos, sin, num(-sin + skew * cos), num(cos + skew * sin), num(o.x), num(o.y)].map((v) => context.obj(num(v)))),
       ...ops,
       PDFOperator.of('ET' as never),
+      ...shapes,
       popGraphicsState(),
     );
   }
@@ -381,6 +517,15 @@ class Writer {
    * pdf-lib writes the font dictionary, widths and text-extraction map for
    * just the glyphs used; HarfBuzz makes the font file itself (subset.ts).
    */
+  private shapedTable(face: Face): ShapedCodes {
+    let table = this.shaped.get(face.key);
+    if (!table) {
+      table = { codes: new Map(), glyphs: [], letters: [] };
+      this.shaped.set(face.key, table);
+    }
+    return table;
+  }
+
   private async faceFont(face: Face): Promise<PDFFont> {
     const key = `shaped:${face.key}`;
     let embedded = this.custom.get(key);
@@ -392,6 +537,15 @@ class Writer {
       embedder.glyphCache = { access: () => [...used.values()].sort((a, b) => a.id - b.id), invalidate: () => {} };
       const bytes = face.bytes!;
       embedder.serializeFont = async () => (await import('./subset')).subsetFont(bytes, used.keys());
+      // the font is written when the file is saved, after every page has drawn
+      // its text, so the map is made from the codes by then
+      const table = this.shapedTable(face);
+      const embed = embedder.embedIntoContext.bind(embedder);
+      embedder.embedIntoContext = async (context: PDFContext, ref?: PDFRef) => {
+        const fontRef = await embed(context, ref);
+        shapedFont(context, fontRef, table);
+        return fontRef;
+      };
       this.custom.set(key, embedded);
     }
     return embedded;

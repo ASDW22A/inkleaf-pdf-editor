@@ -247,14 +247,54 @@ export function lineRuns(style: StyleLike, line: string): TextRun[] {
 const widthCache = new Map<string, number>();
 
 type Fk = NonNullable<Face['fk']>;
+/** The outline a glyph draws, as fontkit hands it over: font units, y up. */
+export interface GlyphPath {
+  commands: { command: string; args: number[] }[];
+}
+
 export interface Shaped {
-  glyphs: { id: number; advanceWidth: number; codePoints: number[] }[];
+  glyphs: { id: number; advanceWidth: number; codePoints: number[]; path?: GlyphPath }[];
   positions: { xAdvance: number; yAdvance: number; xOffset: number; yOffset: number }[];
   advanceWidth: number;
 }
 
+/**
+ * fontkit keeps one Glyph per glyph id and hands that same object back for
+ * every character that reaches the glyph, carrying the letters it was first
+ * made for. Arabic letters share their dotless shapes and differ by the dots
+ * drawn over them, so س and ش are one glyph plus a mark, and the second letter
+ * to reach a glyph would answer with the first one's code points: the saved
+ * file would say س where the page draws ش.
+ *
+ * Each glyph-and-letters pair gets an object of its own instead. The glyph
+ * drawn, its width and its outline are the same either way; only the letters
+ * the glyph answers with are kept apart.
+ */
+const trusting = new WeakSet<object>();
+
+function trustCodePoints(fk: Fk) {
+  type Glyph = { codePoints?: number[] };
+  const font = fk as unknown as { _glyphs?: Record<number, Glyph | undefined>; getGlyph?(id: number, codePoints?: number[]): unknown };
+  const cache = font._glyphs;
+  if (!cache || trusting.has(fk) || typeof font.getGlyph !== 'function') return;
+  trusting.add(fk);
+  const getGlyph = font.getGlyph.bind(font);
+  const same = (a: number[] | undefined, b: number[]) => (a?.length ?? 0) === b.length && (a ?? []).every((c, i) => c === b[i]);
+  font.getGlyph = (id: number, codePoints: number[] = []) => {
+    const held = cache[id];
+    if (held && same(held.codePoints, codePoints)) return held;
+    // a different letter reaching the same glyph: an object of its own, while
+    // the font goes on answering later calls with the one it already had
+    delete cache[id];
+    const fresh = getGlyph(id, codePoints);
+    if (held) cache[id] = held;
+    return fresh;
+  };
+}
+
 /** Shapes text with fontkit (the typings leave out its script and direction arguments). */
 export function shape(fk: Fk, text: string, rtl: boolean): Shaped {
+  trustCodePoints(fk);
   const layout = fk.layout as unknown as (t: string, f?: unknown, s?: string, l?: string, d?: string) => Shaped;
   return layout.call(fk, text, undefined, undefined, undefined, rtl ? 'rtl' : 'ltr');
 }

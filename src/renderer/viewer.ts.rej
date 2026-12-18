@@ -1,0 +1,9 @@
+diff a/src/renderer/viewer.ts b/src/renderer/viewer.ts	(rejected hunks)
+@@ -2,6 +2,7 @@
+ import type { EditorDoc } from './document';
+ import { decorTexts } from './decor';
+ import { AnnotationMode, OPS, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
++import { readableStream } from './shaped-text';
+ import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
+ import type { ObjectSelection } from './object-tool';
+ import { annotBounds, tints } from './geometry';

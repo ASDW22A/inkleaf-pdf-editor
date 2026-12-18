@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { core } from './core';
+import { foldWithMap } from './text-search';
 import { documentFont, Family } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { BASELINE, measureText } from './fonts';
@@ -7,6 +8,7 @@ import { newId, rotateVec, unionBox } from './geometry';
 import { pageFontFacts } from './pdf-fonts';
 import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
 import type { PDFPageProxy } from './pdf';
+import { decodeRun } from './shaped-text';
 import type { PageView, Viewer } from './viewer';
 
 export interface TextRun {
@@ -94,7 +96,8 @@ async function readRuns(page: PDFPageProxy): Promise<TextRun[]> {
     if (font?.missing) lost = true;
     const name = font?.name ?? '';
     runs.push({
-      str: item.str,
+      // a shaped font maps its glyphs to joined forms: back to the letters
+      str: decodeRun(item.str),
       x: e,
       y: f,
       width: item.width,
@@ -516,13 +519,17 @@ export function spanQuad(run: TextRun, x0: number, x1: number): Quad {
 }
 
 /**
- * A page's text as one string, joining runs with spaces, plus where each run
- * starts in it, so a match can be traced back to the runs it covers.
+ * A page's text as one string, plus where each run starts in it, so a match
+ * can be traced back to the runs it covers. `norm` is the same text folded to
+ * the form a search compares (text-search.ts), and `normMap` says where each
+ * folded character came from in `text`.
  */
 export interface PageText {
   text: string;
   runs: TextRun[];
   starts: number[];
+  norm: string;
+  normMap: number[];
 }
 
 /**
@@ -531,20 +538,92 @@ export interface PageText {
  */
 const CJK = /^(?:[\u3000-\u303f\u3040-\u30ff\u3100-\u312f\u3130-\u318f\u31a0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[\ud840-\ud87f][\udc00-\udfff])$/;
 
+/** Letters that read right to left: Arabic, Hebrew, Syriac, Thaana, NKo. */
+const RTL = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u074f\u0750-\u077f\u0780-\u07bf\ufb1d-\ufdff\ufe70-\ufeff]/;
+const LETTER = /[\p{L}]/u;
+
+/** One line of a page: runs sharing a baseline, in the order the file drew them. */
+interface Line {
+  y: number;
+  size: number;
+  runs: TextRun[];
+}
+
+/**
+ * Runs grouped into lines, top to bottom, each line in the order the file drew
+ * it. A page whose text is turned is left in one line, in its own order: the
+ * grouping below is for upright text.
+ */
+function linesOf(runs: readonly TextRun[]): Line[] {
+  if (runs.some((r) => Math.abs(r.angle) > 0.5)) return [{ y: 0, size: 0, runs: [...runs] }];
+  const lines: Line[] = [];
+  for (const run of runs) {
+    const line = lines.find((l) => Math.abs(l.y - run.y) <= run.size * 0.5);
+    if (line) {
+      line.runs.push(run);
+      line.size = Math.max(line.size, run.size);
+    } else lines.push({ y: run.y, size: run.size, runs: [run] });
+  }
+  return lines.sort((a, b) => b.y - a.y);
+}
+
+/** Whether a line reads right to left: most of its letters are Arabic or Hebrew. */
+function readsRtl(line: Line): boolean {
+  let rtl = 0, ltr = 0;
+  for (const run of line.runs) {
+    for (const ch of run.str) {
+      if (!LETTER.test(ch)) continue;
+      if (RTL.test(ch)) rtl++;
+      else ltr++;
+    }
+  }
+  return rtl > ltr;
+}
+
+/**
+ * Whether a space belongs between two runs of a line. A gap wider than a fifth
+ * of the letter size is a word space; runs that touch were one word in the
+ * file, cut apart by the way it draws its glyphs, and joining them with a
+ * space would hide the word from a search.
+ */
+function gapIsSpace(prev: TextRun, run: TextRun, rtl: boolean): boolean {
+  if (/\s$/.test(prev.str) || /^\s/.test(run.str)) return false;
+  const [along] = rotateVec(run.x - prev.x, run.y - prev.y, -prev.angle);
+  const gap = rtl ? -along - run.width : along - prev.width;
+  return gap > run.size * 0.2;
+}
+
+/**
+ * A page's text, in the order a person reads it. Each line is read in its own
+ * direction, so a line the file stores right to left one glyph at a time comes
+ * out as the words on the page rather than backwards, and runs that touch are
+ * joined without a space.
+ */
 export async function pageText(page: PDFPageProxy): Promise<PageText> {
   const runs = await pageRuns(page);
+  const lines = linesOf(runs);
   let text = '';
   const starts: number[] = [];
-  runs.forEach((run, i) => {
-    starts.push(text.length);
-    text += run.str;
-    if (/\s$/.test(run.str)) return;
-    // no space between two CJK runs, or 上古 split into 上 and 古 could only be found as "上 古"
-    const last = [...run.str].pop() ?? '', first = [...(runs[i + 1]?.str ?? '')][0] ?? '';
-    if (CJK.test(last) && CJK.test(first)) return;
+  const ordered: TextRun[] = [];
+  for (const line of lines) {
+    const rtl = readsRtl(line);
+    const items = rtl ? [...line.runs].sort((a, b) => b.x - a.x) : line.runs;
+    items.forEach((run, i) => {
+      starts.push(text.length);
+      ordered.push(run);
+      text += run.str;
+      const next = items[i + 1];
+      if (!next) return;
+      if (/\s$/.test(run.str)) return;
+      // no space between two CJK runs, or 上古 split into 上 and 古 could only be found as "上 古"
+      const last = [...run.str].pop() ?? '', first = [...next.str][0] ?? '';
+      if (CJK.test(last) && CJK.test(first)) return;
+      if (gapIsSpace(run, next, rtl)) text += ' ';
+    });
     text += ' ';
-  });
-  return { text, runs, starts };
+  }
+  const folded = foldWithMap(text);
+  return { text, runs: ordered, starts, norm: folded.text, normMap: folded.map };
 }
 
 /** Shapes covering characters [from, to) of a page's joined text, turned with it. */

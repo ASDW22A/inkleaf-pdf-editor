@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 
 /** The scripts, in the order they run. */
 const suites = [
+  ['test:arabic-fold', 'the folding an Arabic search compares with'],
   ['test:formcalc', 'XFA form calculations'],
   ['test:pagerange', 'the page-range control’s reading of pages, in Arabic and English'],
   ['test:debuglog', 'the debug log and a settings write that fails'],
