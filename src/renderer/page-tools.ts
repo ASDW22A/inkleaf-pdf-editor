@@ -38,14 +38,18 @@ export function parseRanges(text: string, pageCount: number): number[][] | strin
   return groups.length ? groups : t('Enter at least one page.');
 }
 
-/** Turns [0,1,2,4] into "1-3, 5". */
-export function describePages(indices: number[]): string {
+/**
+ * Turns [0,1,2,4] into "1-3, 5". With `pad`, each page number is written to
+ * that many digits: "001-003, 005".
+ */
+export function describePages(indices: number[], pad = 0): string {
   const sorted = [...new Set(indices)].sort((a, b) => a - b);
+  const num = (n: number) => String(n).padStart(pad, '0');
   const parts: string[] = [];
   for (let i = 0; i < sorted.length; i++) {
     let j = i;
     while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
-    parts.push(i === j ? `${sorted[i] + 1}` : `${sorted[i] + 1}-${sorted[j] + 1}`);
+    parts.push(i === j ? num(sorted[i] + 1) : `${num(sorted[i] + 1)}-${num(sorted[j] + 1)}`);
     i = j;
   }
   return parts.join(', ');
@@ -271,7 +275,13 @@ export async function splitDocument(doc: EditorDoc) {
 
   const { exportBatch } = await import('./exporter');
   const outputs = await exportBatch(doc, groups.map((group) => group.map((i) => doc.pages[i].id)), { requireCleanUp: true });
-  const files = outputs.map((out, i) => ({ name: `${baseName(doc.name)} - ${describePages(groups[i])}`, data: out.bytes }));
+  // Several files out of one document: the page numbers are written to the
+  // width of the highest page in the split, so a file manager sorting by name
+  // reads 001, 002, 003 … 010 … 240 instead of 1, 10, 100, 2. One file needs
+  // no padding, and neither does a single page.
+  const highest = Math.max(...groups.flat().map((i) => i + 1));
+  const pad = groups.length > 1 ? String(highest).length : 0;
+  const files = outputs.map((out, i) => ({ name: `${baseName(doc.name)} - ${describePages(groups[i], pad)}`, data: out.bytes }));
   const warnings = outputs.flatMap((out) => out.warnings);
   const folder = await window.inkleaf.saveMany(files);
   if (folder) {
