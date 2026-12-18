@@ -17,6 +17,7 @@
 // Only pdf-lib here, no DOM: the format can be tested on its own
 // (tests/link-format.mjs).
 
+import { normalizeUrl } from './link-targets';
 import {
   PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFObject, PDFPage, PDFRef, PDFString,
 } from 'pdf-lib';
@@ -161,7 +162,11 @@ function linkDict(
   const target = link.target;
   if (target.kind === 'url') {
     if (!target.url) return null;
-    dict.set(PDFName.of('A'), ctx.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(asciiUri(target.url)) }));
+    // checked where it is written, not only where it was typed: a file that
+    // arrives carrying a javascript: or vbscript: link does not keep it
+    const safe = normalizeUrl(target.url);
+    if (!safe.ok) return null;
+    dict.set(PDFName.of('A'), ctx.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(asciiUri(safe.url)) }));
   } else if (target.kind === 'email') {
     if (!target.address) return null;
     dict.set(PDFName.of('A'), ctx.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(asciiUri(mailto(target))) }));

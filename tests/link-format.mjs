@@ -291,6 +291,7 @@ for (const adopted of [false, true]) {
   check('javascript: is refused', normalizeUrl('javascript:alert(1)').ok === false);
   check('file: is refused', normalizeUrl('file:///C:/secret.pdf').ok === false);
   check('data: is refused', normalizeUrl('data:text/html,hi').ok === false);
+  check('vbscript: is refused', normalizeUrl('vbscript:msgbox(1)').ok === false);
   check('an empty box is refused', normalizeUrl('   ').ok === false);
   check('a mailto round trip keeps subject and body', mailtoUri({ address: 'a@b.co', subject: 'Hi there', body: 'One & two' }) === 'mailto:a@b.co?subject=Hi%20there&body=One%20%26%20two');
   const mail = parseMailto('mailto:a@b.co?subject=Hi%20there&body=One%20%26%20two');

@@ -38,6 +38,9 @@ import {
 import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
 import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, putStreamsFirst } from './own-marks';
+import { namedDestinations, writeLinks } from './link-file';
+import type { LinkSpots } from './link-file';
+import { isLink } from './link-targets';
 import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';

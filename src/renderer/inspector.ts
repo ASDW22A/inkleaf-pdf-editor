@@ -51,6 +51,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   stamp: { title: msg('Stamp'), icon: 'stamp', hint: msg('Pick a stamp, then click on the page to place it.') },
   field: { title: msg('Form field'), icon: 'text-cursor', hint: msg('Drag a box on the page (or just click) to add a fillable field.') },
   crop: { title: msg('Crop'), icon: 'crop', hint: msg('Drag around the part of the page to keep, and the crop window opens with that box already set.') },
+  link: { title: msg('Link'), icon: 'link', hint: msg('Drag a box round words, a picture or empty space to make it open a page, a web address or an email. Click a link to change it.') },
 };
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {
