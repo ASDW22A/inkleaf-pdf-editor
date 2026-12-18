@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openHeaderFooter, setHeaderAndApply } from './hf-open.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
@@ -56,16 +57,12 @@ await app.close();
 
 // 2. the window adds one of its own
 ({ app, win } = await open());
-await win.evaluate(() => { void window.__inkleaf.run('header-footer'); });
-await win.waitForSelector('.hf-window, .hf-dialog', { timeout: 15000 });
-await win.waitForTimeout(700);
-await win.locator('.hf-group .hf-slots').nth(0).locator('input').nth(0).fill('NEW HEADER');
-await win.waitForTimeout(300);
-await win.click('.modal .btn-primary');
-await win.waitForTimeout(2500);
+await openHeaderFooter(win);
+await openHeaderFooter(win);
+await setHeaderAndApply(win, 'NEW HEADER');
 const after = await win.evaluate(() => {
   const d = window.__inkleaf.getDoc();
-  return { header: d.decor.header ?? null, hf: d.decor.hf?.header?.left ?? null };
+  return { header: d.decor.header ?? null, hf: d.decor.hf?.header?.[0] ?? null };
 });
 check('the window set its own header', (after.hf ?? '').includes('NEW HEADER'), JSON.stringify(after));
 check('and the older band stepped aside', after.header === null, JSON.stringify(after));
@@ -84,7 +81,7 @@ check('and it is the window’s', headers[0]?.includes('NEW HEADER') ?? false, J
 ({ app, win } = await open());
 const reopened = await win.evaluate(() => {
   const d = window.__inkleaf.getDoc();
-  return { header: d.decor.header ?? null, hf: d.decor.hf?.header?.left ?? null };
+  return { header: d.decor.header ?? null, hf: d.decor.hf?.header?.[0] ?? null };
 });
 check('reopened, the six slots are the header', (reopened.hf ?? '').includes('NEW HEADER') && reopened.header === null, JSON.stringify(reopened));
 await app.close();

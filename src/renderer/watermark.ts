@@ -22,7 +22,7 @@ import { readNumber, ltr } from './numerals';
 import { pageViewport } from './pdf';
 import { drawAnnots, type Transform } from './render';
 import { h, icon, imageFileToDataUrl, modal, promptDialog } from './ui';
-import type { Annot, Band, Decor, FontFamily, ImageAnnot, PageNumbers, PageRange, PageRef, TextAnnot, Watermark } from './types';
+import type { Annot, Band, Decor, FontFamily, HeaderFooter, ImageAnnot, PageNumbers, PageRange, PageRef, TextAnnot, Watermark } from './types';
 
 /** Which of the two the window is adding, or changing. */
 export type WatermarkLayer = 'watermark' | 'background';
@@ -191,7 +191,54 @@ export function normalizeDecor(raw: unknown): Decor | null {
   const numbers = isRecord(raw.numbers) ? (raw.numbers as unknown as PageNumbers) : null;
   const header = isRecord(raw.header) ? (raw.header as unknown as Band) : null;
   const footer = isRecord(raw.footer) ? (raw.footer as unknown as Band) : null;
-  return { watermark, background, numbers, header, footer };
+  const hf = normalizeHf(raw.hf);
+  return { watermark, background, numbers, header, footer, hf };
+}
+
+/**
+ * The Header and Footer window's six slots, in today's shape, from a file
+ * written by any build. Documented defaults for what an older writer could
+ * leave out:
+ *   - no block                 -> null
+ *   - a slot list shorter than three, or not strings -> padded with ''
+ *   - no font                  -> sans, 9pt, the dark grey the old bands used
+ *   - no margin                -> 12.7pt (half an inch) on every edge
+ *   - no numbers               -> 1, western digits
+ *   - no bates                 -> null; no date -> the locale's own
+ *   - no range, or an unknown mode -> every page
+ */
+function normalizeHf(raw: unknown): HeaderFooter | null {
+  if (!isRecord(raw)) return null;
+  const slots = (v: unknown): [string, string, string] => {
+    const list = Array.isArray(v) ? v : [];
+    return [0, 1, 2].map((i) => (typeof list[i] === 'string' ? list[i] : '')) as [string, string, string];
+  };
+  const font = isRecord(raw.font) ? raw.font : {};
+  const margin = isRecord(raw.margin) ? raw.margin : {};
+  const numbers = isRecord(raw.numbers) ? raw.numbers : {};
+  const range = isRecord(raw.range) ? raw.range : {};
+  const mode = range.mode === 'current' || range.mode === 'range' || range.mode === 'odd' || range.mode === 'even' ? range.mode : 'all';
+  const n = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  return {
+    header: slots(raw.header),
+    footer: slots(raw.footer),
+    font: {
+      font: (font.font === 'serif' || font.font === 'mono' ? font.font : 'sans') as FontFamily,
+      family: typeof font.family === 'string' ? font.family : undefined,
+      size: n(font.size, 9),
+      color: typeof font.color === 'string' ? font.color : '#444444',
+      bold: font.bold === true,
+      italic: font.italic === true,
+    },
+    margin: { top: n(margin.top, 12.7), bottom: n(margin.bottom, 12.7), left: n(margin.left, 12.7), right: n(margin.right, 12.7) },
+    numbers: {
+      start: n(numbers.start, 1),
+      format: (typeof numbers.format === 'string' ? numbers.format : 'western') as HeaderFooter['numbers']['format'],
+    },
+    bates: isRecord(raw.bates) ? (raw.bates as unknown as HeaderFooter['bates']) : null,
+    date: isRecord(raw.date) ? (raw.date as unknown as HeaderFooter['date']) : undefined,
+    range: { mode, from: n(range.from, 1), to: n(range.to, 1), reverse: range.reverse === true } as HeaderFooter['range'],
+  };
 }
 
 // --- the marks ---------------------------------------------------------------------------
