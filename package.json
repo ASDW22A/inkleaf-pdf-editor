@@ -59,7 +59,8 @@
     "test:update-policy": "esbuild tests/update-policy.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/update-policy.mjs && node .test-build/update-policy.mjs",
     "test:save-window": "node scripts/build.mjs && xvfb-run -a node tests/save-window.mjs",
     "test:print-refused": "node scripts/build.mjs && xvfb-run -a node tests/print-refused.mjs",
-    "test:prepare-signed": "node scripts/build.mjs && xvfb-run -a node tests/prepare-signed.mjs"
+    "test:prepare-signed": "node scripts/build.mjs && xvfb-run -a node tests/prepare-signed.mjs",
+    "test:drag-feel": "node scripts/build.mjs && xvfb-run -a node tests/drag-feel.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

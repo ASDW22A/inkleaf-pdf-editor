@@ -768,7 +768,16 @@ export class EditorDoc extends EventTarget {
     if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
     if (ka.length !== kb.length) return false;
-    return ka.every((k) => a.annots[k] === b.annots[k]);
+    // A page's list is compared mark by mark, not list by list: a change that
+    // is put back — a drag Escape cancelled, an edit undone the long way —
+    // leaves a new list holding the very same marks, and the file has none of
+    // that work. Only a mark that is a different object is a change.
+    return ka.every((k) => {
+      const was = a.annots[k], now = b.annots[k];
+      if (was === now) return true;
+      if (!was || !now || was.length !== now.length) return false;
+      return was.every((mark, i) => mark === now[i]);
+    });
   }
 
   private resetHistory() {

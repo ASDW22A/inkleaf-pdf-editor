@@ -340,7 +340,8 @@ const saved2 = path.join(out, 'object-resized.pdf');
     await win.waitForTimeout(90);
     cornerState.push(await hoverState(win));
   }
-  check('its four corners still resize', cornerState.every((s) => s === 'handle'), JSON.stringify(cornerState));
+  // Edit object's corners say their own diagonal now, the way Select's do
+  check('its four corners still resize', cornerState.every((s) => s.startsWith('handle')), JSON.stringify(cornerState));
   const knob = await pos(win, start.x + start.w / 2, start.y + start.h + 26 / (await zoom(win)));
   await win.mouse.move(knob.x, knob.y);
   await win.waitForTimeout(150);

@@ -1,3 +1,46 @@
+
+## The feel of selecting and dragging - unversioned
+
+- **Behaviour:** what a drag does is now said by the pointer, and what it
+  touches waits for the frame that shows it. Every handle points the way it
+  stretches: a corner along its own diagonal (nwse or nesw, whichever corner it
+  is), a side along the one axis it runs across, and Edit object's turning knob
+  a round arrow of its own instead of a grab hand. A handle is drawn as an 8px
+  block with a 2px border inside it, and can be grabbed from 16px away. A moved
+  or resized mark lands on whole screen pixels, so its edges are crisp at any
+  zoom; Shift puts it wherever the pointer is. A drag that changes the document
+  is applied at most once every 16ms, however fast the pointer reports. Escape
+  in the middle of a drag puts the object back exactly where it was, with no
+  undo step and nothing the file does not have. And a turned picture is now
+  resized on its own frame: its eight handles sit on the picture, not on the box
+  it covers, so a side handle stretches the picture instead of moving an edge of
+  empty box around it.
+- **Adaptation:** the hover state a handle reports is now `handle-nwse`,
+  `handle-nesw`, `handle-ns` or `handle-ew` for every tool that shows handles,
+  not only Select on a placed picture, so `tests/picture-select-resize.mjs` had
+  one expectation widened from `handle` to any of the four. The handles moved
+  from `pictureHandles(box)` to `pictureFrame(picture)` in geometry.ts, which
+  returns the same eight points for an unturned picture. `EditorDoc.same` now
+  compares a page's marks one by one rather than the list by identity: a change
+  that is put back — a cancelled drag — replaces the list while holding the very
+  same marks, and the file has none of that work.
+- **Tests prove:** `tests/drag-feel.mjs`, 63 checks in the app: each handle's
+  pointer and cursor (Select's eight on a picture, a drawn box's four corners,
+  Edit object's four and its knob); the handle's pixels read off the marks layer
+  (10px tall with 6px of white before, 8px with 2px of border and 4px of white
+  after); the grab square measured by walking the pointer out until the handle
+  stops answering (15px before, 17px after); a 40.4px move landing on
+  213.000, 296.000 before the change and on the grid after, and Shift leaving it
+  at 253.400; Escape putting a move and a resize back with no undo step and the
+  document still clean; a 30°-turned picture whose four sides and four corners
+  answer as handles and whose right side stretches it from 168.5 to 200.8 with
+  the opposite edge held still; and 240 pointer moves in 483ms costing 238
+  document updates before and 30 after, one per frame, on a small page and on a
+  2400x3200pt one, with no frame gap over 17ms.
+- **Not done:** a turned picture's *box* still stays axis-aligned, so what the
+  selection covers is what the picture covers; only the outline and the handles
+  follow the picture. Undoing a drag mid-gesture with Ctrl+Z is still not a way
+  out of it — Escape is.
 # What shipped, patch by patch
 
 One line per patch: what it changes for the person using it, what had to change

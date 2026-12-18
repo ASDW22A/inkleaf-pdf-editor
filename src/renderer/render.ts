@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineTarget, lineWidth, measureText, needsShaping, boxLines } from './fonts';
-import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, pictureHandles, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, HANDLE_BORDER, HANDLE_SIZE, imageLocalSize, inkStrokes, markupPath, nearestCorner, pictureFrame, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -542,22 +542,44 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1.25 * dpr;
   ctx.setLineDash([5 * dpr, 4 * dpr]);
-  if (a.type !== 'line' && a.type !== 'arrow') ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-  ctx.setLineDash([]);
-
-  const size = 8 * dpr;
   // Select gives a placed picture eight handles and no turning knob: resizing
   // is what that tool does with a picture, and turning stays Edit object's.
-  const shown = handles === 'picture' ? (a.type === 'image' ? pictureHandles(b) : []) : handles === 'annot' ? handlesFor(a) : [];
+  const shown = handles === 'picture' ? (a.type === 'image' ? pictureFrame(a) : []) : handles === 'annot' ? handlesFor(a) : [];
+  // a turned picture is outlined as the picture itself, not as the box it
+  // covers: the handles sit on that outline, so the outline has to be it
+  const turned = handles === 'picture' && a.type === 'image' && (a.angle || 0) % 360 !== 0;
+  if (a.type !== 'line' && a.type !== 'arrow') {
+    if (turned && shown.length === 8) {
+      ctx.beginPath();
+      for (const i of [0, 1, 3, 2]) {
+        const [px, py] = apply(transform, shown[i][0], shown[i][1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  }
+  ctx.setLineDash([]);
+
+  const size = HANDLE_SIZE * dpr;
   if (shown.length) {
     ctx.fillStyle = '#fff';
+    // the border is drawn inside the block, so the block stays 8px across
+    // however thick the border is, and the white left inside is what reads as
+    // a handle on a white page and on a dark picture alike
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = HANDLE_BORDER * dpr;
     // a text box is widened by its two ends, so they are drawn as bars down the
     // side of the box: a thing to grab, not a dot to find
     const bar = a.type === 'text' ? size * 2.5 : size;
+    const inset = (HANDLE_BORDER * dpr) / 2;
     for (const [hx, hy] of shown) {
       const [px, py] = apply(transform, hx, hy);
       ctx.beginPath();
-      ctx.rect(px - size / 2, py - bar / 2, size, bar);
+      ctx.rect(px - size / 2 + inset, py - bar / 2 + inset, size - inset * 2, bar - inset * 2);
       ctx.fill();
       ctx.stroke();
     }

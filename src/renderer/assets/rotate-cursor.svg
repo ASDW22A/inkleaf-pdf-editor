@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- A round arrow for turning a picture, its hotspot the centre (12,12).
+       A light halo under a dark line so it reads on white paper and on a
+       picture, the way the pen cursor does. -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5.29 15.13 A7.4 7.4 0 1 1 5.94 7.75" stroke="#ffffff" stroke-width="4.6"/>
+    <path d="M5.29 15.13 A7.4 7.4 0 1 1 5.94 7.75" stroke="#1b1b1b" stroke-width="2"/>
+    <path d="M3.04 9.1 L5.94 7.75 L5.66 10.94" stroke="#ffffff" stroke-width="4.6"/>
+    <path d="M3.04 9.1 L5.94 7.75 L5.66 10.94" stroke="#1b1b1b" stroke-width="2"/>
+  </g>
+</svg>

@@ -467,26 +467,79 @@ export function handlesFor(a: Annot): Point[] {
   }
 }
 
-/** In pictureHandles the four corners come first; this is where the sides start. */
+/** In pictureFrame the four corners come first; this is where the sides start. */
 export const PICTURE_SIDE_START = 4;
 
 /**
- * The eight handles a placed picture shows with the Select tool: the four
- * corners, in the same order as handlesFor, then the middle of each side. A
- * corner keeps the picture's shape unless Shift is held; a side stretches the
- * one axis it runs across.
+ * A grab handle, in CSS pixels: an 8px block with a 2px border drawn inside it,
+ * and a 16px square that can be grabbed. The block is what the pointer aims at;
+ * the square is bigger than the block on purpose, so the edge of the block is
+ * not the edge of the target, and a handle is easier to hit than it looks.
  */
-export function pictureHandles(b: Box): Point[] {
-  const mx = b.x + b.w / 2, my = b.y + b.h / 2;
-  return [
-    [b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h],
-    [mx, b.y], [b.x + b.w, my], [mx, b.y + b.h], [b.x, my],
-  ];
+export const HANDLE_SIZE = 8;
+export const HANDLE_BORDER = 2;
+export const HANDLE_HIT = 16;
+
+/** Where each of pictureFrame's handles sits in the picture's own frame: corners first, then sides. */
+const FRAME_LOCAL: Point[] = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/**
+ * The same eight handles, on the picture itself rather than on the box the
+ * mark carries. Unturned the two rectangles are the same one; a turned picture
+ * is drawn inside a box that is only what it covers, and the sides of that box
+ * are not the sides of the picture — so a side handle there would stretch an
+ * empty corner of the box instead of the picture.
+ */
+export function pictureFrame(a: ImageAnnot): Point[] {
+  const { lw, lh } = imageLocalSize(a);
+  const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
+  const rad = (a.angle || 0) * RAD, cos = Math.cos(rad), sin = Math.sin(rad);
+  return FRAME_LOCAL.map(([sx, sy]): Point => [
+    cx + ((sx * lw) / 2) * cos - ((sy * lh) / 2) * sin,
+    cy + ((sx * lw) / 2) * sin + ((sy * lh) / 2) * cos,
+  ]);
+}
+
+/**
+ * The picture's own rectangle, dragged by one of the handles pictureFrame
+ * shows (index 4 and up for a side) to (x, y): the edge or corner across from
+ * the one held stays exactly where it is, and the box the mark carries is
+ * worked out again from the size the drag gives. A turned picture is measured
+ * along its own two axes, so a side stretches the picture instead of moving an
+ * edge of the empty box around it.
+ */
+export function dragPictureFrame<T extends ImageAnnot>(a: T, index: number, x: number, y: number, keepRatio: boolean): T {
+  const { lw, lh } = imageLocalSize(a);
+  const rad = (a.angle || 0) * RAD, cos = Math.cos(rad), sin = Math.sin(rad);
+  const [sx, sy] = FRAME_LOCAL[index] ?? [0, 0];
+  const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
+  // where the held edge or corner is, and the pointer measured from it along
+  // the picture's own two axes
+  const fx = cx - ((sx * lw) / 2) * cos + ((sy * lh) / 2) * sin;
+  const fy = cy - ((sx * lw) / 2) * sin - ((sy * lh) / 2) * cos;
+  const dx = x - fx, dy = y - fy;
+  const along = dx * cos + dy * sin;
+  const across = -dx * sin + dy * cos;
+  const min = 2;
+  let w = sx === 0 ? lw : Math.max(min, along * sx);
+  let h = sy === 0 ? lh : Math.max(min, across * sy);
+  // a corner keeps the picture's shape unless Shift says otherwise; a side is
+  // the one handle that stretches a single axis, so it never keeps the shape
+  if (keepRatio && index < PICTURE_SIDE_START && lw > 0 && lh > 0) {
+    const k = Math.max(w / lw, h / lh);
+    w = lw * k;
+    h = lh * k;
+  }
+  const mx = fx + ((sx * w) / 2) * cos - ((sy * h) / 2) * sin;
+  const my = fy + ((sx * w) / 2) * sin + ((sy * h) / 2) * cos;
+  const bw = w * Math.abs(cos) + h * Math.abs(sin);
+  const bh = w * Math.abs(sin) + h * Math.abs(cos);
+  return { ...a, x: mx - bw / 2, y: my - bh / 2, w: bw, h: bh, ratio: w / h };
 }
 
 /**
  * Drags one of a picture's four sides (index PICTURE_SIDE_START and up, from
- * pictureHandles) to (x, y). The side under the pointer moves and the side
+ * pictureFrame) to (x, y). The side under the pointer moves and the side
  * opposite it stays put; the other axis is left exactly as it was, so the
  * picture stretches one way instead of changing its shape.
  */

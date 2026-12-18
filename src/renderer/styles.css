@@ -848,20 +848,22 @@ button:disabled { cursor: default; }
 .viewport[data-tool="select"][data-hover="side"] .page,
 .viewport[data-tool="select"][data-hover="side"],
 .viewport[data-tool="text"][data-hover="side"] .page { cursor: ew-resize; }
-/* Select's picture handles say which way they stretch it: a corner runs both
-   ways at once, a side only the one it is on. */
-.viewport[data-tool="select"][data-hover="handle-nwse"] .page,
-.viewport[data-tool="select"][data-hover="handle-nwse"] { cursor: nwse-resize; }
-.viewport[data-tool="select"][data-hover="handle-nesw"] .page,
-.viewport[data-tool="select"][data-hover="handle-nesw"] { cursor: nesw-resize; }
-.viewport[data-tool="select"][data-hover="handle-ns"] .page,
-.viewport[data-tool="select"][data-hover="handle-ns"] { cursor: ns-resize; }
-.viewport[data-tool="select"][data-hover="handle-ew"] .page,
-.viewport[data-tool="select"][data-hover="handle-ew"] { cursor: ew-resize; }
-.viewport[data-tool="select"][data-hover="turn"] .page,
-.viewport[data-tool="select"][data-hover="turn"],
-.viewport[data-tool="object"][data-hover="turn"] .page,
-.viewport[data-tool="object"][data-hover="turn"] { cursor: grab; }
+/* Each handle says which way it stretches what it is on, whichever tool drew
+   it: a corner runs both ways at once (one diagonal or the other), a side only
+   the one it is on. Read off the screen, so a page turned on its side still
+   points the right way. */
+.viewport[data-hover="handle-nwse"] .page,
+.viewport[data-hover="handle-nwse"] { cursor: nwse-resize; }
+.viewport[data-hover="handle-nesw"] .page,
+.viewport[data-hover="handle-nesw"] { cursor: nesw-resize; }
+.viewport[data-hover="handle-ns"] .page,
+.viewport[data-hover="handle-ns"] { cursor: ns-resize; }
+.viewport[data-hover="handle-ew"] .page,
+.viewport[data-hover="handle-ew"] { cursor: ew-resize; }
+/* the turning knob: a round arrow, so it reads as "turn this" rather than
+   "drag this" — the picture underneath is what a grab arrow already means */
+.viewport[data-hover="turn"] .page,
+.viewport[data-hover="turn"] { cursor: url("assets/rotate-cursor.svg") 12 12, grab; }
 .viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
 .viewport.panning, .viewport.panning .page { cursor: grabbing; }
 .viewport[data-tool="text"] .page { cursor: text; }

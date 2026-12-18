@@ -124,3 +124,8 @@ jobs:
 
       - name: Prepare to send on a signed original
         run: npm run test:prepare-signed
+
+      # the feel of selecting and dragging: the pointer over each handle, the
+      # block a handle is drawn as, whole pixels, the frame budget, Escape
+      - name: Selection and drag feel
+        run: npm run test:drag-feel

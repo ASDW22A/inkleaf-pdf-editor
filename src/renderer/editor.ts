@@ -4,7 +4,7 @@ import { DragComposite } from './drag-composite';
 import type { AutoScroll } from './auto-scroll';
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
-import { annotBounds, clockwiseDegrees, dragHandle, dragPictureSide, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, PICTURE_SIDE_START, pictureHandles, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
+import { annotBounds, clockwiseDegrees, dragHandle, dragPictureFrame, dragPictureSide, handlesFor, HANDLE_HIT, hitTest, inkStrokes, moveAnnot, newId, normBox, PICTURE_SIDE_START, pictureFrame, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
 import { linkLook, turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
@@ -100,6 +100,16 @@ export interface Selection {
  */
 const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, select, button)';
 
+/**
+ * A drag that changes the document waits for a frame between two updates: one
+ * frame at 60Hz, so a pointer that reports faster than the screen can show it
+ * cannot make the same page do the same work twice for one picture.
+ */
+const DRAG_FRAME_MS = 16;
+
+/** The drags that change the document as they go, and so go through a frame. */
+const FRAMED_DRAGS = new Set<Drag['kind']>(['move', 'move-many', 'handle', 'turn']);
+
 /** Which edge of the selection's own box the marks line up on. */
 export type AlignHow = 'left' | 'centre' | 'right' | 'top' | 'middle' | 'bottom';
 
@@ -182,6 +192,12 @@ export class Editor extends EventTarget {
   private lastPointerAt = 0;
   /** The last mouse position a mouse-only drag was given. */
   private lastMouse: [number, number] | null = null;
+  /** The newest movement of a framed drag, waiting for the frame that applies it. */
+  private queuedDrag: PointerEvent | null = null;
+  /** The timer that ends the wait for that frame, when the budget has not run out yet. */
+  private queuedDragTimer = 0;
+  /** When the last framed movement was applied, so the next one can wait its turn. */
+  private lastDragApply = 0;
   /** Scanned native objects for each page, cleared whenever a pick could change them. */
   private objectCache = new Map<string, PageObject[]>();
 
@@ -1058,6 +1074,45 @@ export class Editor extends EventTarget {
   }
 
   /**
+   * Escape in the middle of a drag: the object goes back exactly where it was
+   * and the gesture leaves nothing behind — no half-finished box, no undo step
+   * to clear away afterwards, no file that counts as changed. The marks that
+   * move are put back as they were found rather than the whole document being
+   * rolled back, so an edit made just before the drag is not lost with it.
+   *
+   * The drags that add something new (a box, a line, a marquee, a crop) are
+   * dropped the way an interrupted one is; a stroke already written is kept,
+   * as it is when the system interrupts the pen.
+   */
+  private cancelDragInProgress(): boolean {
+    const drag = this.drag;
+    if (!drag || drag.kind === 'pan') return false;
+    // a grip on a box being typed in is the text editor's to put back: it has a
+    // caret to restore too, and its own Escape (cancelGripDrag)
+    if (this.gripFrom) return false;
+    const doc = this.doc;
+    const pageId = drag.view.ref.id;
+    this.dropQueuedDrag();
+    if (drag.kind === 'move' || drag.kind === 'handle' || drag.kind === 'turn') {
+      doc?.updateAnnot(pageId, drag.original);
+      if (drag.kind === 'move' && drag.hidden) this.viewer.setHidden(pageId, null);
+    } else if (drag.kind === 'move-many') {
+      for (const original of drag.originals) doc?.updateAnnot(pageId, original);
+    } else {
+      this.cancelDrag();
+      return true;
+    }
+    this.drag = null;
+    this.pick = null;
+    this.liftOnMove = null;
+    this.dragComposite.stop();
+    turnGuide.active = false;
+    this.viewer.endLive();
+    this.viewer.container.classList.remove('panning');
+    return true;
+  }
+
+  /**
    * A dropped picture stays a layer where it was dropped: the page keeps
    * drawing itself without it and the mark keeps drawing it, the way a PDF
    * viewer keeps its content and its objects apart. Nothing waits for the page
@@ -1513,7 +1568,7 @@ export class Editor extends EventTarget {
     const placed = a.type === 'image' && !a.native;
     if (a.type === 'image' && this.tool !== 'object' && !(this.tool === 'select' && placed)) return -1;
     const [px, py] = this.viewer.local(view, clientX, clientY);
-    const handles = placed && this.tool === 'select' ? pictureHandles(annotBounds(a)) : handlesFor(a);
+    const handles = placed && this.tool === 'select' ? pictureFrame(a as ImageAnnot) : handlesFor(a);
     // A text box is widened by its ends, and the whole side of the box grabs
     // them: the ends of a short line sit a few pixels apart, so a dot in the
     // middle of the line is a target you have to hunt for. The words wrap to
@@ -1528,11 +1583,11 @@ export class Editor extends EventTarget {
     for (let i = 0; i < handles.length; i++) {
       if (edge) {
         const side = i === 0 ? edge.left : edge.right;
-        if (Math.abs(px - side) <= 7 && py >= edge.top && py <= edge.bottom) return i;
+        if (Math.abs(px - side) <= HANDLE_HIT / 2 && py >= edge.top && py <= edge.bottom) return i;
         continue;
       }
       const [hx, hy] = this.viewer.toLocal(view, ...handles[i]);
-      if (Math.abs(hx - px) <= 7 && Math.abs(hy - py) <= 7) return i;
+      if (Math.abs(hx - px) <= HANDLE_HIT / 2 && Math.abs(hy - py) <= HANDLE_HIT / 2) return i;
     }
     return -1;
   }
@@ -2117,6 +2172,31 @@ export class Editor extends EventTarget {
     return ux > b.x - reach && ux < b.x + b.w + reach && uy > b.y - reach && uy < b.y + b.h + reach ? a : null;
   }
 
+  /**
+   * A point on the page, moved onto the nearest whole screen pixel (unless
+   * Shift says to leave it where the pointer is). A mark whose edges sit on
+   * whole pixels has crisp edges at any zoom; one at 3.4px is drawn soft.
+   */
+  private snapPoint(view: PageView, ux: number, uy: number, free: boolean): Point {
+    if (free || !view.viewport) return [ux, uy];
+    const [lx, ly] = this.viewer.toLocal(view, ux, uy);
+    return view.viewport.convertToPdfPoint(Math.round(lx), Math.round(ly)) as Point;
+  }
+
+  /** How far a movement has to be nudged so the moved object's low corner sits on whole pixels. */
+  private snapShift(view: PageView, original: Annot | undefined, dx: number, dy: number): Point {
+    if (!original || !view.viewport) return [0, 0];
+    const b = annotBounds(moveAnnot(original, dx, dy));
+    const [sx, sy] = this.snapPoint(view, b.x, b.y + b.h, false);
+    return [sx - b.x, sy - (b.y + b.h)];
+  }
+
+  /** The same movement, with the object landing on whole pixels. */
+  private snapMove(view: PageView, original: Annot, dx: number, dy: number): Annot {
+    const [sx, sy] = this.snapShift(view, original, dx, dy);
+    return sx === 0 && sy === 0 ? moveAnnot(original, dx, dy) : moveAnnot(original, dx + sx, dy + sy);
+  }
+
   private onPointerMove(e: PointerEvent) {
     const doc = this.doc;
     if (!doc) return;
@@ -2155,6 +2235,55 @@ export class Editor extends EventTarget {
       return;
     }
 
+    // A drag that changes the document goes through one frame at a time. A
+    // pointer that sends more than one event between two frames would
+    // otherwise do the document work, and ask for the repaint, once per event:
+    // on a big page that is the stutter the drag is supposed to avoid.
+    if (FRAMED_DRAGS.has(drag.kind)) {
+      this.queueDragTo(e);
+      return;
+    }
+    this.dragTo(e);
+  }
+
+  /** Keeps the newest movement of a drag, to apply it when its frame comes. */
+  private queueDragTo(e: PointerEvent) {
+    this.queuedDrag = e;
+    if (this.queuedDragTimer) return;
+    const wait = DRAG_FRAME_MS - (performance.now() - this.lastDragApply);
+    if (wait > 0) {
+      this.queuedDragTimer = window.setTimeout(() => this.flushQueuedDrag(), wait);
+      return;
+    }
+    this.flushQueuedDrag();
+  }
+
+  /** Applies the newest movement now, and starts the next frame's budget. */
+  private flushQueuedDrag() {
+    if (this.queuedDragTimer) {
+      clearTimeout(this.queuedDragTimer);
+      this.queuedDragTimer = 0;
+    }
+    const e = this.queuedDrag;
+    this.queuedDrag = null;
+    if (!e) return;
+    this.lastDragApply = performance.now();
+    this.dragTo(e);
+  }
+
+  private dropQueuedDrag() {
+    if (this.queuedDragTimer) {
+      clearTimeout(this.queuedDragTimer);
+      this.queuedDragTimer = 0;
+    }
+    this.queuedDrag = null;
+  }
+
+  /** One movement of whatever drag is running. */
+  private dragTo(e: PointerEvent) {
+    const doc = this.doc;
+    const drag = this.drag;
+    if (!doc || !drag || drag.kind === 'pan') return;
     const view = drag.view;
     if (!view.viewport) return;
     const pageId = view.ref.id;
@@ -2177,8 +2306,11 @@ export class Editor extends EventTarget {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
         drag.moved = true;
-        // every mark moves by the same amount, each from where it was at the press
-        for (const original of drag.originals) doc.updateAnnot(pageId, moveAnnot(original, dx, dy));
+        // every mark moves by the same amount, each from where it was at the press,
+        // and the group lands on whole pixels together: one mark is snapped, and
+        // the rest keep the distance they had from it
+        const [sx, sy] = e.shiftKey ? [0, 0] : this.snapShift(view, drag.originals[0], dx, dy);
+        for (const original of drag.originals) doc.updateAnnot(pageId, moveAnnot(original, dx + sx, dy + sy));
         return;
       }
       case 'move': {
@@ -2201,7 +2333,7 @@ export class Editor extends EventTarget {
           }
         }
         drag.moved = true;
-        const moved = moveAnnot(drag.original, dx, dy);
+        const moved = e.shiftKey ? moveAnnot(drag.original, dx, dy) : this.snapMove(view, drag.original, dx, dy);
         doc.updateAnnot(pageId, moved);
         if (drag.composite) this.dragComposite.draw(annotBounds(moved));
         break;
@@ -2233,9 +2365,17 @@ export class Editor extends EventTarget {
         // The middle of a picture's side is the one handle that stretches a
         // single axis, so it never keeps the shape whatever the modifier says.
         const keepRatio = original.type === 'image' || original.type === 'ink' ? !e.shiftKey : e.shiftKey;
-        doc.updateAnnot(pageId, drag.index >= PICTURE_SIDE_START
-          ? dragPictureSide(original, drag.index, ux, uy)
-          : dragHandle(original, drag.index, ux, uy, keepRatio));
+        // the handle lands on whole pixels, so the edge it moves is crisp on
+        // screen; Shift puts it wherever the pointer is, to the pixel
+        const [hx, hy] = this.snapPoint(view, ux, uy, e.shiftKey);
+        // a turned picture is resized on its own frame: its box is only what it
+        // covers, so a side of that box is not a side of the picture
+        const turned = original.type === 'image' && !original.native && (original.angle || 0) % 360 !== 0;
+        doc.updateAnnot(pageId, turned
+          ? dragPictureFrame(original, drag.index, hx, hy, keepRatio)
+          : drag.index >= PICTURE_SIDE_START
+            ? dragPictureSide(original, drag.index, hx, hy)
+            : dragHandle(original, drag.index, hx, hy, keepRatio));
         break;
       }
       case 'ink': {
@@ -2307,6 +2447,12 @@ export class Editor extends EventTarget {
         this.autoScroll = startAutoScroll(this.viewer.container, e.clientX, e.clientY);
       }
       return;
+    }
+    // the last movement is the one the pointer lifts at, even when the frame it
+    // would have been applied in never came
+    if (this.drag && FRAMED_DRAGS.has(this.drag.kind)) {
+      this.queuedDrag = e;
+      this.flushQueuedDrag();
     }
     const doc = this.doc;
     const drag = this.drag;
@@ -2431,6 +2577,7 @@ export class Editor extends EventTarget {
   }
 
   cancelDrag() {
+    this.dropQueuedDrag();
     this.pick = null;
     this.liftOnMove = null;
     this.dragComposite.stop();
@@ -2522,14 +2669,26 @@ export class Editor extends EventTarget {
    */
   private gripCursor(view: PageView, handle: number): string {
     const a = this.selectedAnnot();
-    if (handle < 0 || this.tool !== 'select' || a?.type !== 'image') return 'handle';
+    if (handle < 0 || !a) return 'handle';
+    // a text box is widened by its two ends, never by a corner
+    if (a.type === 'text' || a.type === 'replace' || a.type === 'callout') return 'side';
     const b = annotBounds(a);
-    const [hx, hy] = this.viewer.toLocal(view, ...pictureHandles(b)[handle]);
+    // the handles the tool actually shows for this mark, so the pointer agrees
+    // with the block under it: Select's eight on a picture he placed, and the
+    // four corners every other box mark (and Edit object's picture) has
+    const points = this.tool === 'select' && a.type === 'image' && !a.native ? pictureFrame(a) : handlesFor(a);
+    const at = points[handle];
+    if (!at) return 'handle';
+    const [hx, hy] = this.viewer.toLocal(view, at[0], at[1]);
     const [cx, cy] = this.viewer.toLocal(view, b.x + b.w / 2, b.y + b.h / 2);
     const dx = hx - cx, dy = hy - cy;
-    // a side of the box runs one way only; a corner runs both
-    if (Math.abs(dx) < 1) return 'handle-ns';
-    if (Math.abs(dy) < 1) return 'handle-ew';
+    // the way out from the middle is the way this handle stretches: along one
+    // axis on a side, along a diagonal on a corner. The nearest of the four
+    // pointers the browser has is the one that says it, which is what a turned
+    // picture needs too (a side at 30° is nearer the diagonal than the axis)
+    const across = Math.abs(dx), down = Math.abs(dy);
+    if (down < across * 0.4) return 'handle-ew';
+    if (across < down * 0.4) return 'handle-ns';
     return dx * dy > 0 ? 'handle-nwse' : 'handle-nesw';
   }
 
@@ -2638,6 +2797,8 @@ export class Editor extends EventTarget {
     }
 
     if (e.key === 'Escape') {
+      // a drag under way is the first thing Escape is for: it goes back
+      if (this.cancelDragInProgress()) return;
       if (this.cancelGripDrag()) return;
       if (this.polygon) this.finishPolygon(false);
       else if (this.placement) this.setTool('select');
