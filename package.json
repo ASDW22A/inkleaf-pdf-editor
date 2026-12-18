@@ -66,7 +66,8 @@
     "test:layout-narrow": "node scripts/build.mjs && xvfb-run -a node tests/layout-narrow.mjs",
     "test:protect-arabic": "node scripts/build.mjs && xvfb-run -a node tests/protect-arabic.mjs",
     "test:arabic-textlayer": "node scripts/build.mjs && xvfb-run -a node tests/arabic-textlayer.mjs",
-    "test:two-windows": "node scripts/build.mjs && xvfb-run -a node tests/two-windows-same-file.mjs"
+    "test:two-windows": "node scripts/build.mjs && xvfb-run -a node tests/two-windows-same-file.mjs",
+    "test:page-cursor": "node scripts/build.mjs && xvfb-run -a node tests/page-cursor.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
