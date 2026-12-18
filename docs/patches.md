@@ -95,6 +95,7 @@ rather than a diff to apply; this is the record of what was actually done.
 
 | Version | What it added | State |
 | --- | --- | --- |
+| 3.4.52-3.4.60 | The earlier wave (crop, watermark, page numbers and the rest) | shipped |
 | 3.4.62 | Crop window | shipped |
 | 3.4.65 | Watermark and background window | shipped |
 | 3.4.66 | Header and footer window | shipped |
