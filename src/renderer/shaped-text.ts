@@ -201,13 +201,18 @@ export function readableStream<T>(source: ReadableStream<{ items: T[] }>): Reada
   // right once all of it is here: it is held until the page is done
   let held: { items: T[] } | null = null;
   let all: T[] = [];
+  // the chunk's other fields are pdf.js's too: `styles` arrives with the text
+  // and a layer that loses it has runs with no style at all
+  let extra: Record<string, unknown> = {};
   return source.pipeThrough(new TransformStream<{ items: T[] }, { items: T[] }>({
     transform(chunk) {
       held ??= chunk;
-      all = all.concat(chunk.items);
+      const { items, ...rest } = chunk as { items: T[] } & Record<string, unknown>;
+      extra = { ...extra, ...rest };
+      all = all.concat(items);
     },
     flush(controller) {
-      if (held) controller.enqueue({ ...held, items: readableItems(all) });
+      if (held) controller.enqueue({ ...held, ...extra, items: readableItems(all) } as { items: T[] });
     },
   }));
 }
