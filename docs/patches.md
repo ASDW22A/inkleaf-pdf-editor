@@ -157,6 +157,30 @@ rather than a diff to apply; this is the record of what was actually done.
   the icon set and are not the app icon; the file-type thumbnail in the Windows
   explorer comes from `build/thumbnails`, which still holds the old picture.
 
+## A paragraph is edited on its own edge - v3.4.79
+
+- **Behaviour:** the box a paragraph is typed in opens on the paragraph's own
+  alignment: an Arabic paragraph at the right, a centred one in the middle, a
+  left-aligned one at the left, and justify stays justify. A paragraph with no
+  alignment recorded takes the edge of its first letter, so "عقد إيجار — Invoice"
+  starts at the right and "Invoice — عقد إيجار" at the left. How the words are
+  drawn on the page does not change; only where they sit while they are typed.
+- **Why it was wrong:** the box hardcoded `textAlign: left`, with a comment
+  saying it matched how the page draws the text. That was true only for a
+  left-aligned paragraph, which is why an Arabic paragraph looked laid out
+  backwards the moment it was opened for editing.
+- **Adaptation:** the rule lives in its own file, `src/renderer/text-align.ts`,
+  with no imports, so it can be tested in bare node; `text-editor.ts` calls it.
+- **Tests prove:** `tests/text-align-rule.mjs` (7 checks: right, centre, left,
+  justify, an unaligned Arabic paragraph at the right, an unaligned English one
+  at the left, and mixed text taking the edge of its first letter) and
+  `tests/text-align-edit.mjs` (4 checks in the app: three paragraphs put on the
+  page and opened in the editor, right/centre/left read back from the box's own
+  computed style).
+- **Known gap:** a paragraph lifted from a page by double-clicking one of its
+  lines is not covered by the app test; it carries the page's own alignment, so
+  it follows the same rule, but the test makes the annots rather than clicking.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -175,6 +199,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.76 | Run a macro over a folder | shipped |
 | 3.4.77 | The macro builder's Save and Run | shipped |
 | 3.4.78 | The app icon | shipped |
+| 3.4.79 | A paragraph is edited on its own edge | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
