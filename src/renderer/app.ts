@@ -35,6 +35,7 @@ import { scriptsOf } from './xfa/scripting';
 import { countSave } from './store-prompt';
 import { askToSign, newFieldName, paintSignatureField, placeBox, recheckSignatures, SignatureBar, signatureLines, signaturePicture, signatureState, signBytes, signedFileBytes, showSignatureDetails } from './signatures-ui';
 import { handlesFor, newId } from './geometry';
+import { installCopyOrder } from './copy-order';
 import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
@@ -198,6 +199,8 @@ const textToolbar = new TextToolbar(editor, viewer, getDoc);
 const findBar = new FindBar(viewer, getDoc);
 
 onWordsWanted((pageId) => void viewer.layOutTextNow(pageId));
+// a copy of the page's words comes out in reading order, not the drawing order
+installCopyOrder();
 // copying words from pages that aren't laid out (picked by Ctrl+A, or in the middle of a long drag)
 onWholePageText(async (pageId) => {
   const ref = doc?.page(pageId);
