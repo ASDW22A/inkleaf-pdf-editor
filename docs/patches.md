@@ -80,6 +80,37 @@ rather than a diff to apply; this is the record of what was actually done.
   file and shown as a tree, one undo taking them away, no page errors, and a
   document with no headings opening no sheet and writing nothing.
 
+## Copying a shaped line in reading order - v3.4.71
+
+- **Behaviour:** a copy of a page's words comes out the way the page shows it.
+  When the selection is inside a page's text layer, the words are put back in
+  reading order: grouped into columns first (a gutter is several line heights, a
+  word space is a fraction of one), each column read in the page's own
+  direction, then each line from the right for right-to-left and from the left
+  otherwise, with a Latin word inside an Arabic line keeping its own order,
+  brackets and dashes taking no space, and the page's own spaces preserved once
+  each. Presentation forms are decoded on the way out, so the clipboard holds
+  the letters the page draws rather than the joined forms the file stores.
+- **Where it lives:** in the copy path (`src/renderer/copy-order.ts`, installed
+  from app.ts), not in the text stream. The patch's stream wrapper put pdf.js's
+  own text content into a shape it does not expect and crashed its annotation
+  editor manager with a TypeError reading `vertical`; the order belongs to what
+  is copied, not to how the page streams, and the reader's input is untouched.
+- **What the browser-made fixture exposed:** three faults our own fixture could
+  not produce - the clipboard held presentation forms, a mixed Arabic-Latin
+  line spelled its Latin backwards (direction was decided by counting letters,
+  and now by the first strong character), and spaces that Chromium writes as
+  their own pieces were dropped, running words together.
+- **Tests prove:** `tests/copy-order.mjs` (twelve geometric checks: a reversed
+  line, the same line in shuffled arrival order, a left-to-right line
+  untouched, two lines, touching runs, a selection across a column break, a
+  right-to-left page's columns, a line starting with a number, a line starting
+  with a bracket, the page's own spaces, no doubled spaces, an empty
+  selection), and `tests/copy-arabic-chrome.mjs` (five, on
+  `tests/fixtures/chrome-arabic.pdf`, which is printed by Chromium itself and
+  whose runs are asserted to arrive in visual rather than reading order before
+  anything else is checked).
+
 ## Arabic: find, replace, shaped text and redrawn lines - v3.4.69
 
 - **Behaviour:** Find and Replace work on Arabic text the way a reader sees it.
