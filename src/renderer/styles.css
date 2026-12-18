@@ -477,6 +477,17 @@ button:disabled { cursor: default; }
   color: var(--ink-3);
 }
 .btn-ghost:disabled { background: transparent; border-color: transparent; }
+
+/* On dark, the light palette's fill sits one step *above* the surface, where a
+   live button sits, so it does none of the work and the state is carried by the
+   ink alone. The disabled fill there is the desk colour instead: a well a step
+   below every dark surface (frame, panel, panel-2, panel-3), which reads as
+   dead whatever it is placed on. No opacity: dimming the whole control would
+   take the label with it. */
+html[data-theme='dark'] .btn:not(.btn-ghost):disabled { background: var(--desk); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .btn:not(.btn-ghost):disabled { background: var(--desk); }
+}
 .btn .icon { width: 17px; height: 17px; }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
 .btn-ghost:hover:not(:disabled) { color: var(--ink); }
