@@ -9,6 +9,11 @@ import type { Viewer } from './viewer';
 import { xfaOf, xfaThumbnail } from './xfa';
 
 const THUMB_WIDTH = 132;
+// The band at the top and bottom of the strip that scrolls it while a page is
+// dragged, in CSS pixels, and how far one frame of it moves: a wide band, so
+// the drag can be parked at the edge without hunting for the last few pixels.
+const EDGE_BAND = 56;
+const EDGE_SPEED = 18;
 
 interface Thumb {
   el: HTMLElement;
@@ -50,6 +55,13 @@ export class Thumbnails extends EventTarget {
   private observer: IntersectionObserver;
   private visible = new Set<string>();
   private dragging: string[] = [];
+  /** Where the pointer is during a page drag, from the last dragover it sent. */
+  private dragPointer: { x: number; y: number } | null = null;
+  /** Whether the drag that is ending was cancelled with Escape. */
+  private dragCancelled = false;
+  /** Whether the drag that is ending was delivered as a drop. */
+  private dropped = false;
+  private dragFrame = 0;
   private indicator = h('div', { class: 'thumb-drop-indicator' });
   private dropIndex = -1;
   private timer = 0;
@@ -70,6 +82,11 @@ export class Thumbnails extends EventTarget {
       if (!list.contains(e.relatedTarget as Node)) this.hideIndicator();
     });
     list.addEventListener('drop', (e) => this.onDrop(e));
+    // A drag the strip scrolls under a still pointer sends no dragover at all,
+    // so the scroll is what moves the indicator, not the pointer.
+    list.parentElement?.addEventListener('scroll', () => {
+      if (this.dragging.length) this.followPointer();
+    }, { passive: true });
     viewer.addEventListener('pagechange', () => this.markCurrent());
   }
 
@@ -155,14 +172,34 @@ export class Thumbnails extends EventTarget {
     });
     el.addEventListener('dragstart', (e) => {
       this.dragging = this.targets(id);
+      this.dragPointer = { x: e.clientX, y: e.clientY };
+      this.dragCancelled = false;
+      this.dropped = false;
       e.dataTransfer!.effectAllowed = 'move';
       e.dataTransfer!.setData('application/x-inkleaf-pages', this.dragging.join(','));
       el.classList.add('dragging');
+      this.startEdgeScroll();
     });
     el.addEventListener('dragend', () => {
       el.classList.remove('dragging');
-      this.dragging = [];
       this.hideIndicator();
+      this.stopEdgeScroll();
+      const moved = this.dragging;
+      const index = this.dropIndex;
+      // Chromium sends no dragover while it scrolls the strip by itself, and a
+      // drag released where it sent none is refused as a drop. So a drag that
+      // ends over the strip moves the pages to where the indicator is, whether
+      // or not the browser delivered a drop for it.
+      // released over the strip? dragleave arrives with no relatedTarget, so
+      // where the pointer last was is what says so, not the events that came before
+      const box = this.list.parentElement?.getBoundingClientRect();
+      const at = this.dragPointer;
+      const overStrip = !!at && !!box && at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
+      const landing = !this.dropped && !this.dragCancelled && overStrip && moved.length && index >= 0;
+      this.dragging = [];
+      this.dragPointer = null;
+      this.dropIndex = -1;
+      if (landing) this.dispatchEvent(new CustomEvent('move', { detail: { ids: moved, index } }));
     });
     return { el, canvas, label, rotation: -1, annots: null, decor: null, page: null, pageKey: '', rendering: false };
   }
@@ -328,12 +365,56 @@ export class Thumbnails extends EventTarget {
     if (!pages && !files) return;
     e.preventDefault();
     e.dataTransfer!.dropEffect = pages ? 'move' : 'copy';
-    this.dropIndex = this.indexAt(e.clientY);
+    this.dragPointer = { x: e.clientX, y: e.clientY };
+    this.followPointer();
+  }
+
+  /** Puts the drop indicator where the pointer is. */
+  private followPointer() {
+    if (!this.dragPointer) return;
+    this.dropIndex = this.indexAt(this.dragPointer.y);
     const items = this.list.querySelectorAll<HTMLElement>('.thumb');
     const ref = items[this.dropIndex];
     if (ref) this.list.insertBefore(this.indicator, ref);
     else this.list.append(this.indicator);
   }
+
+  /**
+   * Scrolls the strip while a page is dragged near the top or bottom of it, so
+   * a page can be taken from the top of a long document to the bottom without
+   * letting go. The browser does this too, but only in the last few pixels and
+   * without sending the dragover that would keep the indicator with it.
+   */
+  private startEdgeScroll() {
+    this.stopEdgeScroll();
+    window.addEventListener('keydown', this.onDragKey, true);
+    const step = () => {
+      this.dragFrame = requestAnimationFrame(step);
+      const scroller = this.list.parentElement;
+      if (!this.dragging.length || !this.dragPointer || !scroller) return;
+      const box = scroller.getBoundingClientRect();
+      const y = this.dragPointer.y;
+      const above = box.top + EDGE_BAND - y;
+      const below = y - (box.bottom - EDGE_BAND);
+      const depth = above > 0 ? -above : below > 0 ? below : 0;
+      if (!depth) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += Math.sign(depth) * Math.min(1, Math.abs(depth) / EDGE_BAND) * EDGE_SPEED;
+      if (scroller.scrollTop !== before) this.followPointer();
+    };
+    this.dragFrame = requestAnimationFrame(step);
+  }
+
+  private stopEdgeScroll() {
+    cancelAnimationFrame(this.dragFrame);
+    this.dragFrame = 0;
+    window.removeEventListener('keydown', this.onDragKey, true);
+  }
+
+  /** Escape during a drag drops nothing. */
+  private onDragKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') this.dragCancelled = true;
+  };
 
   private hideIndicator() {
     this.indicator.remove();
@@ -342,6 +423,7 @@ export class Thumbnails extends EventTarget {
   private onDrop(e: DragEvent) {
     e.preventDefault();
     e.stopPropagation();
+    this.dropped = true;
     this.hideIndicator();
     const doc = this.doc;
     if (!doc) return;
