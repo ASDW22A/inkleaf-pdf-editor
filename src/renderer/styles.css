@@ -3074,10 +3074,13 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   display: flex;
   align-items: stretch;
   gap: 0;
-  /* the same height on every tab, so the page doesn't jump when switching:
+  /* The same height on every tab, so the page doesn't jump when switching:
      the top gap, three rows of buttons and the group label, plus the hairline
-     above the panel */
-  height: calc(var(--rb-gap) + var(--rb-row) * 3 + var(--rb-gap) * 2 + 20px + 1px);
+     above the panel. It is a floor and not a cap, because at a narrow window
+     the panel scrolls sideways and a horizontal scrollbar is taken out of this
+     box's own height. Capping it there cost every group its bottom 10px, which
+     is the group label, on every tab that scrolls. */
+  min-height: calc(var(--rb-gap) + var(--rb-row) * 3 + var(--rb-gap) * 2 + 20px + 1px);
   padding: var(--rb-gap) var(--rb-pad) 0;
   overflow-x: auto;
   overflow-y: visible;
