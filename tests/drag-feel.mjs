@@ -18,8 +18,17 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const shots = process.env.INKLEAF_SHOTS ?? '/downloads';
-fs.mkdirSync(shots, { recursive: true });
+// the pictures are for whoever is looking at the run; a machine with no
+// /downloads (a CI runner) keeps them in a temporary folder instead of dying
+const shots = (() => {
+  const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
+  try {
+    fs.mkdirSync(wanted, { recursive: true });
+    return wanted;
+  } catch {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-drag-shots-'));
+  }
+})();
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-drag-feel-'));
 let failures = 0;
 const check = (label, ok, extra = '') => {
