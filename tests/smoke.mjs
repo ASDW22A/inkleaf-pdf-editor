@@ -6589,16 +6589,21 @@ async function pictureRedrawTest() {
   const spots = await win.evaluate(([nx, ny, nw, nh, mx, my]) => {
     const { viewer, getDoc } = window.__inkleaf;
     const view = viewer.views.get(getDoc().pages[0].id);
-    const canvas = view.el.querySelector('canvas');
+    // the page is drawn on layers now (a background goes under the page, marks
+    // over it), so read the layer the thing is drawn on, by its class
+    // the preview layer is the whole page as a person sees it, marks and all;
+    // the page now has a layer under it too, so it is named rather than "the
+    // first canvas"
+    const canvas = view.preview;
     const k = canvas.width / view.el.clientWidth;
-    const read = (x, y) => {
+    const read = (canvas, x, y) => {
       const [lx, ly] = viewer.toLocal(view, x, y);
       const d = canvas.getContext('2d').getImageData(Math.round(lx * k) - 3, Math.round(ly * k) - 3, 7, 7).data;
       let coloured = 0;
       for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 60) coloured++;
       return coloured;
     };
-    return { file: read(nx + nw / 2, ny + nh / 2), mark: read(mx, my) };
+    return { file: read(canvas, nx + nw / 2, ny + nh / 2), mark: read(canvas, mx, my) };
   }, [nudged.native.x, nudged.native.y, nudged.native.w, nudged.native.h, nudged.x + nudged.w / 2, nudged.y + nudged.h / 2]);
   check('the picture is drawn once, where the mark is', spots.mark > 0 && spots.file === 0,
     `at the mark ${spots.mark}, where the file has it ${spots.file}`);
