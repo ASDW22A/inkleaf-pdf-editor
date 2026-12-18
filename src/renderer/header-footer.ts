@@ -128,7 +128,6 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
       dir: 'auto',
       spellcheck: 'false',
       value: draft[where][index],
-      placeholder: align === 'left' ? t('Left') : align === 'center' ? t('Centre') : t('Right'),
       'aria-label': `${where === 'header' ? t('Header') : t('Footer')}, ${align === 'left' ? t('Left') : align === 'center' ? t('Centre') : t('Right')}`,
     }) as HTMLInputElement;
     input.addEventListener('focus', () => (active = input));
@@ -142,9 +141,16 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
 
   // the row of three boxes keeps the page's own order in every language: the
   // left box sits on the left, because that is where its text lands
-  const slotRow = (where: 'header' | 'footer') =>
-    h('div', { class: 'hf-slots', dir: 'ltr' },
-      slot(where, 'left', 0), slot(where, 'center', 1), slot(where, 'right', 2));
+  // a label above each box: a placeholder disappears the moment a field has
+  // text, and a row with one field filled then reads as a different shape
+  const slotRow = (where: 'header' | 'footer') => {
+    const label = (align: TextAlign) => h('span', { class: 'hf-slot-label' },
+      align === 'left' ? t('Left') : align === 'center' ? t('Centre') : t('Right'));
+    return h('div', { class: 'hf-slots', dir: 'ltr' },
+      h('label', { class: 'hf-slot-field' }, label('left'), slot(where, 'left', 0)),
+      h('label', { class: 'hf-slot-field' }, label('center'), slot(where, 'center', 1)),
+      h('label', { class: 'hf-slot-field' }, label('right'), slot(where, 'right', 2)));
+  };
 
   // --- the macros ----------------------------------------------------------
 
@@ -343,8 +349,8 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
     new Option(iso('200%'), '2')) as HTMLSelectElement;
   // 150% by default: at Fit a 9 pt slot line is 8 px on the screen, which
   // shows where it lands but not what it says
-  zoomSelect.value = '1.5';
-  let zoom: number | null = 1.5;
+  zoomSelect.value = 'fit';
+  let zoom: number | null = null;
   zoomSelect.addEventListener('change', () => {
     zoom = zoomSelect.value === 'fit' ? null : Number(zoomSelect.value);
     void drawPage();
