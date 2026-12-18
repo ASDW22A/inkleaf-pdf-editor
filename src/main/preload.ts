@@ -23,6 +23,10 @@ const api: InkleafApi = {
     }
   },
   pickPdfs: (title?: string) => ipcRenderer.invoke('file:pick-pdfs', title),
+  pickFolder: () => ipcRenderer.invoke('folder:list'),
+  scanFolder: (folder: string) => ipcRenderer.invoke('folder:scan', folder),
+  readSearchIndex: (folder: string) => ipcRenderer.invoke('search:index-read', folder),
+  writeSearchIndex: (folder: string, json: string) => ipcRenderer.invoke('search:index-write', folder, json),
   save: (path, data, overwrite) => ipcRenderer.invoke('file:save', path, data, !!overwrite),
   saveAs: (data, suggestedName) => ipcRenderer.invoke('file:save-as', data, suggestedName),
   saveMany: (files) => ipcRenderer.invoke('file:save-many', files),

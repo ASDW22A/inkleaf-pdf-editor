@@ -3886,3 +3886,34 @@ html.mobile .wm-preview { position: static; }
 .to-send-value { color: var(--ink-3); font-variant-numeric: tabular-nums; }
 /* a line about something this version leaves in the file */
 .to-send .field-hint.warn { color: var(--gold-ink); }
+/* Folder search (fork) */
+/* the pane itself does not scroll: the folder, the box and Stop stay where they
+   are, and only the list of files scrolls, so Stop can be reached while a long
+   folder is still being read */
+#sidebar[data-pane="search"] [data-for="search"] { display: flex; flex-direction: column; overflow: hidden; }
+.search-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; flex: 1; min-height: 0; }
+/* the folder name gets its own line: a truncated "No folder c…" reads as broken */
+.search-head { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.search-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: 0.8; direction: ltr; text-align: start; }
+.search-choose, .search-stop, .search-resume { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line, #d5d5d5); border-radius: 6px; background: transparent; cursor: pointer; }
+.search-input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line, #d5d5d5); border-radius: 6px; background: transparent; }
+.search-bar { height: 3px; border-radius: 2px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.search-bar-fill { height: 100%; width: 0; background: currentColor; opacity: 0.55; transition: width 120ms linear; }
+.search-progress-line { font-size: 12px; opacity: 0.75; min-height: 15px; }
+.search-results { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.search-row { padding: 6px; border-radius: 6px; cursor: default; }
+.search-row.found { cursor: pointer; }
+.search-row.found:hover, .search-row.found:focus-visible { background: color-mix(in srgb, currentColor 8%, transparent); outline: none; }
+.search-row-main { display: flex; gap: 8px; align-items: baseline; }
+.search-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.search-row-count { font-size: 11px; opacity: 0.8; white-space: nowrap; }
+.search-row-note { font-size: 11px; opacity: 0.6; }
+.search-row.failed .search-row-note { color: #b3261e; opacity: 1; }
+.search-row.notext .search-row-note { font-style: italic; }
+.search-footer { display: flex; flex-direction: column; gap: 6px; }
+.search-note { margin: 0; font-size: 11px; opacity: 0.75; }
+
+/* The folder search is usable before a file is open: in the empty window the
+   sidebar takes its own column instead of being hidden with the rest. */
+#app.no-doc.folder-search #workspace { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "sidebar viewport"; }
+#app.no-doc.folder-search #sidebar { display: flex !important; visibility: visible; }

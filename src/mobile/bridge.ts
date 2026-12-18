@@ -437,6 +437,10 @@ const api: InkleafApi & {
     throw new Error('Not available on this device.');
   },
   pathForFile: () => '',
+  pickFolder: async () => null,
+  scanFolder: async () => ({ folder: '', files: [] }),
+  readSearchIndex: async () => null,
+  writeSearchIndex: async () => undefined,
   pickPdfs: () => pick(['application/pdf'], true),
 
   async save(path, data) {

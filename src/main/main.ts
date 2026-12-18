@@ -5,6 +5,7 @@ import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { logDebug, setNoticeSink, useLogDirectory, writeJson } from './debug-log';
 import { safeLink } from './safe-link';
@@ -764,6 +765,94 @@ function registerIpc() {
       }
     }
     return { files, failed };
+  });
+
+  /**
+   * The PDFs in a folder, subfolders included, with their paths made readable so
+   * the page can stream each one itself through @open (see readableFiles).
+   */
+  const listFolder = async (folder: string) => {
+    const files: { path: string; name: string; size: number; mtime: number }[] = [];
+    const walk = async (dir: string, depth: number) => {
+      if (depth > 12 || files.length >= 5000) return;
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+      } catch {
+        return; // a folder it may not read is skipped, not fatal
+      }
+      for (const entry of entries) {
+        if (files.length >= 5000) return;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name.startsWith('.') || /^(node_modules|\$RECYCLE\.BIN|System Volume Information)$/i.test(entry.name)) continue;
+          await walk(full, depth + 1);
+        } else if (entry.isFile() && /\.pdf$/i.test(entry.name)) {
+          try {
+            const stat = await fs.stat(full);
+            readableFiles.add(full);
+            files.push({ path: full, name: entry.name, size: stat.size, mtime: Math.round(stat.mtimeMs) });
+          } catch {
+            // vanished between the listing and the stat
+          }
+        }
+      }
+    };
+    const exists = await fs.stat(folder).then((s) => s.isDirectory()).catch(() => false);
+    if (exists) await walk(folder, 0);
+    return { folder, files, exists };
+  };
+
+  ipcMain.handle('folder:list', async (event) => {
+    const ctx = contextFor(event.sender);
+    const picked = await dialog.showOpenDialog(ctx.win, {
+      title: t('Choose a folder to search'),
+      properties: ['openDirectory'],
+      defaultPath: openFolder(),
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    settingsWrite({ ...readJson(settingsFile(), {}), openFolder: picked.filePaths[0] });
+    return listFolder(picked.filePaths[0]);
+  });
+
+  // the same listing for a folder named by the page, with no dialog
+  ipcMain.handle('folder:scan', async (_event, folder: unknown) => listFolder(String(folder)));
+
+  /**
+   * The search index of a folder: the text of its pages, so a second search of
+   * the same folder does not read every file again. One file per folder, in the
+   * app's own data folder, kept to the newest 20 folders.
+   */
+  const searchIndexDir = () => path.join(app.getPath('userData'), 'Folder Index');
+  const searchIndexFile = (folder: string) => path.join(searchIndexDir(), `${createHash('sha1').update(folder).digest('hex').slice(0, 16)}.json`);
+  const pruneSearchIndex = async () => {
+    try {
+      const names = (await fs.readdir(searchIndexDir())).filter((n) => n.endsWith('.json'));
+      if (names.length <= 20) return;
+      const stats = await Promise.all(names.map(async (n) => ({ n, t: (await fs.stat(path.join(searchIndexDir(), n))).mtimeMs })));
+      stats.sort((a, b) => b.t - a.t);
+      for (const old of stats.slice(20)) await fs.rm(path.join(searchIndexDir(), old.n), { force: true });
+    } catch {
+      // a cache it cannot prune is still a cache it can read
+    }
+  };
+  ipcMain.handle('search:index-read', async (_event, folder: unknown) => {
+    try {
+      return await fs.readFile(searchIndexFile(String(folder)), 'utf8');
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('search:index-write', async (_event, folder: unknown, json: unknown) => {
+    const text = String(json);
+    if (text.length > 40 * 1024 * 1024) return; // a folder too big to keep, not an error
+    try {
+      await fs.mkdir(searchIndexDir(), { recursive: true });
+      await fs.writeFile(searchIndexFile(String(folder)), text);
+      await pruneSearchIndex();
+    } catch {
+      // the index is a shortcut; losing it costs time, not answers
+    }
   });
 
   ipcMain.handle('file:open-path', async (event, filePath: string) => {

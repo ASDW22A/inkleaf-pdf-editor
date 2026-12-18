@@ -59,6 +59,38 @@ rather than a diff to apply; this is the record of what was actually done.
   check, "and the box that removes them covers the place they came from", and
   fails identically on a clean tree.
 
+## Search a folder of PDFs - v3.4.75
+
+- **Behaviour:** the sidebar's search rail takes a folder and searches every
+  PDF in it, with the folder's path above the box, a result row per file showing
+  its pages ("p. 1, p. 4"), a click opening the file at that page with Find on
+  the hit, Stop while it runs, and Search again after a stop. A file with no
+  text says so (a scan), and a form, a damaged file, a file that moved, one that
+  needs a password and one that could not be read each say which they are. Only
+  the list scrolls, so Stop, Search again, the folder name and the box stay on
+  screen.
+- **Arabic:** the index stores the page's text in the same folded form the Find
+  bar compares with, and a typed word goes through the same fold - so the
+  spellings that differ by harakat or by an alef's form find each other in a
+  folder search exactly as they do in one document.
+- **On disk:** a folder's text is kept in one index file per folder, keyed by
+  size and modification time, so a second search is quick and a search after a
+  restart answers without opening a PDF at all. Measured on 20 two-page files:
+  first search 3,610 ms, second 135 ms, third 129 ms; after a restart with every
+  file made unreadable, 183 ms with all 20 still found.
+- **Adaptation:** the series arrived as six commits whose base was older than
+  today's tree and conflicted additively in eight of nine files; it was rebuilt
+  on today's blobs and merged file by file. The stylesheet block went in whole
+  with braces counted (1478/1478, 23 rules added). 28 Arabic strings were
+  written for the new labels, so i18n exits 0 with --missing ar {}.
+- **Tests prove:** `tests/folder-search.mjs`, 17 checks: a first search reads the
+  folder; a search after a restart uses the stored text and is quick; the index
+  is one file for the folder; the rail opens with no file open; and the Arabic
+  spellings all return the same files.
+- **Known gaps:** the index is keyed on size and modification time, so a file
+  edited in place while keeping both would serve stale text; and a deep folder
+  path truncates with an ellipsis rather than wrapping.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -72,6 +104,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.71 | Copying a shaped line in reading order | shipped |
 | 3.4.73 | Prepare to send | shipped |
 | 3.4.74 | Resizing a placed picture with Select | shipped |
+| 3.4.75 | Search a folder of PDFs | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
@@ -262,13 +295,55 @@ ride with it is on the branch.
   whose runs are asserted to arrive in visual rather than reading order before
   anything else is checked).
 
+## Folder search
+
+- **Behaviour:** the sidebar's search tab reads a whole folder of PDFs for a
+  word and lists the files that hold it, each with its match count and the pages
+  the word is on; a click opens that file at that page with Find already filled
+  in. Subfolders are walked, the folder's name sits on its own line above the
+  results, Stop keeps what was found and offers a fresh search, scans and forms
+  are named as having no text rather than counted as no matches, a file that
+  cannot be read becomes a row with a reason, and the tab opens with no file
+  open. The extracted text is kept on disk, one file per folder (the newest 20),
+  so a second search of the same folder does not read the PDFs again.
+- **Adaptation:** the six-commit series (`inkleaf-folder-search-ae5c8a72.patch`)
+  was written against an older tree and no longer applied. It was applied
+  cleanly to a synthetic base holding the patch's own pre-image blobs, then each
+  file was merged into today's tree. Every conflict was additive: the command
+  union in `shared/api.ts`, the File menu in `shared/commands.ts`, the sidebar
+  markup, the preload bridge's `save` signature, six blocks in `strings.json`,
+  and the tail of `styles.css`, where today's page-range, crop and watermark
+  blocks and the patch's search block all append at the end. The search block
+  went in whole, braces counted (1478 open, 1478 close).
+- **Changed for the proof to be true for a person:** a row now prints the pages
+  a hit is on (`p. 1, p. 4`) instead of only a count; the pane no longer scrolls
+  as a whole, only the list of files scrolls, so Stop and Search again stay on
+  screen while a long folder is read; and a stopped run stops saying "Reading…"
+  on the file it abandoned.
+- **Arabic:** the stored text is `pageText().norm`, the folded form Find
+  compares, and the typed word is folded by the same `fold()`, so a bare alef, a
+  hamza, harakat, a tatweel, a Persian yeh or a teh marbuta all find each other.
+  In the app, `إيجار`, `ايجار`, `إِيجَار` and `ایجار` return the same three files
+  out of five, and the index on disk holds the folded form.
+- **Measured (20 two-page files, same machine):** first search 3.8 s; second
+  search in the same session 130 ms; after a restart, with every PDF made
+  unreadable, 190 ms and all 20 still found, which is the stored text answering
+  without opening a file.
+- **Tests prove:** `tests/folder-search.mjs`, 17 checks in the app: the rail
+  ends in results, a file with the word reports matches, a file without it is
+  no-matches rather than a failure, a real click opens the file with Find filled
+  in, stopping says where it stopped and Search again finishes the folder, XFA
+  forms are named as no text, a folder that has gone says so, a second run in a
+  fresh app reads the stored text and is quick, the index is one file for the
+  folder, and the rail opens with no file open.
+- **Known gap:** the folder name is shown as the path it is; there is no short
+  name for a deep path, and no way to keep a folder from the last session.
+
 ## What is not in a build, and why
 
 - **Shaped-line copy order** was held out of 3.4.69 and 3.4.70: the patch's
   text-stream wrapper crashed pdf.js's annotation editor manager, so it was
   taken out and the order moved into the copy path. Shipped in 3.4.71.
-- **Folder search** (`inkleaf-folder-search-*.patch`, four variants on disk) is
-  not applied and not in any build.
 - **Picture resize from Select** is being built separately; the older
   `select-resizes-picture-3bf7c4f9.patch` is not being used.
 - **Prepare to send** waits on an approved spec; no code written.

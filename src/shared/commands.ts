@@ -77,6 +77,7 @@ export const MENU: MenuSection[] = [
       { label: msg('Find…'), command: 'find', key: 'Mod+F' },
       'separator',
       { label: msg('Add Link'), command: 'link' },
+      { label: msg('Search a Folder…'), command: 'search-folder', key: 'Mod+Shift+F' },
     ],
   },
   {

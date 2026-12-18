@@ -5,6 +5,7 @@ import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
 import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type UpdateState } from '../shared/api';
 import { FindBar } from './find';
+import { SearchPanel } from './search-panel';
 import { CommentsPanel, NotePopup } from './notes';
 import { OutlinePanel } from './outline';
 import { printDocument } from './print';
@@ -198,6 +199,42 @@ thumbs.addEventListener('selectionchange', () => updatePageSelection());
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));
 const textToolbar = new TextToolbar(editor, viewer, getDoc);
 const findBar = new FindBar(viewer, getDoc);
+
+/**
+ * Searching a whole folder (search-panel.ts). The files are listed by the main
+ * process and streamed here through @open, the same route an opened file takes;
+ * the reading itself is pageText, so a hit found in the panel is a hit Find
+ * finds again once the file opens.
+ */
+const searchPanel = new SearchPanel(
+  async (file) => {
+    const res = await fetch(`app://inkleaf/@open?path=${encodeURIComponent(file.path)}`);
+    if (!res.ok) throw new Error(`Couldn’t read “${file.name}” (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  },
+  () => api.pickFolder(),
+  (file, page) => void openFromSearch(file.path, page),
+  // the stored text of a folder, kept in the app's own data folder by main
+  {
+    read: (folder) => api.readSearchIndex(folder),
+    write: (folder, json) => api.writeSearchIndex(folder, json),
+  },
+);
+
+/** Opens a file a folder search found, on the page the hit is on. */
+async function openFromSearch(filePath: string, page: number) {
+  const opened = await api.openPath(filePath).catch(() => null);
+  if (!opened) {
+    toast(t('That file could not be opened.'), 'error');
+    return;
+  }
+  await openFileNow(opened);
+  const doc = getDoc();
+  const ref = doc?.pages[page];
+  if (ref) viewer.scrollToPage(ref.id);
+  const words = (document.querySelector('.search-input') as HTMLInputElement | null)?.value.trim();
+  if (words) findBar.open(words);
+}
 
 onWordsWanted((pageId) => void viewer.layOutTextNow(pageId));
 // a copy of the page's words comes out in reading order, not the drawing order
@@ -1639,6 +1676,8 @@ const NO_DOC_NEEDED = new Set<Command>([
   'theme-system', 'theme-light', 'theme-dark', 'images-to-pdf', 'convert-to-pdf', 'check-updates', 'default-app', 'receive-code', 'receive-file', 'toggle-autosave', 'open-backups', 'open-github', 'open-discord', 'open-reddit', 'report-problem', 'donate', 'get-started',
   'web-to-pdf', 'scan-to-pdf', 'repair', 'unlock', 'ai-settings', 'all-tools', 'language', 'terms', 'privacy', 'link-pair',
   'app-settings', 'combine-files', 'toggle-ribbon', 'select-all', 'gesture-log',
+  // a folder can be searched before any file is open
+  'search-folder',
 ]);
 
 /** Runs one of the bigger tools, turning failures into a readable dialog. */
@@ -1816,6 +1855,12 @@ async function run(command: Command) {
       return;
     }
 
+    case 'search-folder': {
+      // the rail keeps its own column even when no file is open (styles.css)
+      $('#app').classList.add('folder-search');
+      showSide('search');
+      return searchPanel.focus();
+    }
     case 'find': {
       // text picked on the page becomes the search; text in a box being typed into doesn't
       const picked = isTyping() ? '' : window.getSelection()?.toString().trim();
@@ -2468,7 +2513,7 @@ editor.addEventListener('link-open', (event) => {
 
 // --- sidebar: pages, bookmarks, comments ---------------------------------------------------------
 
-type SidePane = 'pages' | 'bookmarks' | 'comments';
+type SidePane = 'pages' | 'bookmarks' | 'comments' | 'search';
 let sidePane: SidePane = 'pages';
 
 function showSide(pane: SidePane) {
@@ -2486,6 +2531,10 @@ function showSide(pane: SidePane) {
 function renderSide() {
   $('#sidebar').dataset.pane = sidePane;
   document.querySelectorAll<HTMLElement>('.side-tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.side === sidePane)));
+  if (sidePane === 'search') {
+    const host = $('#search-pane');
+    if (host && searchPanel.el.parentElement !== host) host.replaceChildren(searchPanel.el);
+  }
   if (sidePane === 'bookmarks') bookmarks.render();
   if (sidePane === 'comments') comments.render();
   sideBadges();
@@ -3915,6 +3964,15 @@ async function start() {
     pageRuns: async (page: PDFPageProxy) => (await import('./text-finder')).pageRuns(page),
     /** Opens a PDF the way the app does, without showing it: a proxy whose pages were never drawn. */
     openPdf: async (bytes: Uint8Array) => (await import('./pdf')).loadPdf(bytes),
+    /** A folder search without the dialog, for tests: list it, show the pane, search. */
+    searchFolder: async (folder: string, words: string) => {
+      const listed = await api.scanFolder(folder);
+      showSide('search');
+      searchPanel.openFolder(listed.folder, listed.files, listed.exists !== false);
+      searchPanel.searchFor(words);
+      return listed.files.length;
+    },
+    searchState: () => searchPanel.description,
     debug: {
       /** The text pieces of a page, the way the Word, HTML, Markdown and Excel exports read them. */
       pieces: async (page: PDFPageProxy) => (await import('./pdf-structure')).pieces(page),

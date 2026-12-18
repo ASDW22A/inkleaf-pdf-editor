@@ -81,6 +81,21 @@ export interface DesktopSettingsState extends DesktopSettings {
   downloads: string;
 }
 
+/** One PDF found in a folder the person pointed at. */
+export interface FolderFile {
+  path: string;
+  name: string;
+  size: number;
+  mtime: number;
+}
+
+export interface FolderPick {
+  folder: string;
+  files: FolderFile[];
+  /** False when the folder itself is not there any more. */
+  exists?: boolean;
+}
+
 export interface PickedFile {
   name: string;
   data: Uint8Array;
@@ -93,7 +108,7 @@ export type MenuCommand =
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
   | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
-  | 'find' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
+  | 'find' | 'search-folder' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
   | 'watermark' | 'background' | 'remove-watermark' | 'remove-background'
   | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'crop-drag' | 'uncrop-page' | 'uncrop-all' | 'form-builder' | 'link'
   | 'combine-files' | 'object-filter-all' | 'object-filter-text' | 'object-filter-image' | 'object-filter-shape' | 'object-filter-shading'
@@ -214,6 +229,13 @@ export interface InkleafApi {
 
   /** Picks PDFs to merge in. Their paths stay private to the main process. */
   pickPdfs(title?: string): Promise<PickedFile[]>;
+  /** Asks for a folder and lists the PDFs in it, subfolders included. */
+  pickFolder(): Promise<FolderPick | null>;
+  /** Lists the PDFs in a folder by path, with no dialog. */
+  scanFolder(folder: string): Promise<FolderPick>;
+  /** The stored text of a folder's pages, or null when there is none yet. */
+  readSearchIndex(folder: string): Promise<string | null>;
+  writeSearchIndex(folder: string, json: string): Promise<void>;
 
   /**
    * Overwrites a file this window opened or saved earlier. Refuses, and says
