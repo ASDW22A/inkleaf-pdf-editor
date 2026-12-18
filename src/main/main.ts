@@ -155,6 +155,13 @@ interface WindowContext {
   pendingCombines: CombineRequest[];
   /** Menu commands to run once the page is listening ("Open a PDF…" from the taskbar). */
   pendingMenu: string[];
+  /**
+   * What each document looked like on disk when this window last read or wrote
+   * it. Per window, not per app: the same file open in two windows is two
+   * documents, and a save in one of them is, from the other, another program
+   * writing the file. A shared record would hide exactly that.
+   */
+  onDisk: Map<string, string>;
 }
 
 const windows = new Map<number, WindowContext>();
@@ -317,6 +324,7 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     pendingFiles: fileToOpen ? [fileToOpen] : [],
     pendingCombines: [],
     pendingMenu: [],
+    onDisk: new Map<string, string>(),
   };
   const id = win.webContents.id;
   windows.set(id, ctx);
@@ -426,6 +434,7 @@ async function restoreSession(): Promise<boolean> {
     }
     for (const file of files) {
       ctx.allowedPaths.add(file.path!);
+      ctx.onDisk.set(file.path!, await stampOf(file.path!));
       deliver(ctx, file);
     }
     // the tab that was in front comes to the front again (opening a file that's already open just switches to it)
@@ -497,7 +506,7 @@ async function readBytes(file: string): Promise<Uint8Array> {
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 }
 
-async function readPdf(filePath: string): Promise<OpenedFile> {
+async function readPdf(filePath: string, ctx?: WindowContext): Promise<OpenedFile> {
   const resolved = path.resolve(filePath);
   // A window can name any path with one of these extensions (a drop, the
   // command line, a recent file). The extension is the gate; this line is
@@ -513,7 +522,7 @@ async function readPdf(filePath: string): Promise<OpenedFile> {
     // and then into pdf.js as well
     readableFiles.add(resolved);
     rememberRecent(resolved);
-    onDisk.set(resolved, await stampOf(resolved));
+    ctx?.onDisk.set(resolved, await stampOf(resolved));
     return { path: resolved, name: path.basename(resolved), stream: true };
   }
   // converted files open as new, unsaved PDFs: the original is never written
@@ -541,7 +550,7 @@ async function openFromSystem(filePath: string, then?: 'print' | 'compress') {
   const target = targetWindow();
   let file: OpenedFile;
   try {
-    file = await readPdf(filePath);
+    file = await readPdf(filePath, target);
   } catch (err) {
     dialog.showErrorBox(t('Couldn’t open file'), `${filePath}\n\n${(err as Error).message}`);
     return;
@@ -634,13 +643,13 @@ const argStart = () => (app.isPackaged ? 1 : 2);
 const CHANGED_ON_DISK = 'inkleaf:changed-on-disk';
 
 /**
- * What each document looked like on disk when this app last read or wrote it.
- * A save compares it with what is there now: if another program has written
- * the file in between, the save stops and asks instead of replacing work that
- * isn't ours. One stat, once per save, is the whole cost.
+ * What a document looked like on disk: its size, its write time, its inode.
+ * A save compares the one its window recorded with what is there now: if
+ * another program has written the file in between - or another window of this
+ * app, which is the same thing to the document that is about to be replaced -
+ * the save stops and asks instead of replacing work that isn't ours. One stat,
+ * once per save, is the whole cost.
  */
-const onDisk = new Map<string, string>();
-
 async function stampOf(file: string): Promise<string> {
   try {
     const s = await fs.stat(file);
@@ -759,7 +768,7 @@ function registerIpc() {
     settingsWrite({ ...readJson(settingsFile(), {}), openFolder: path.dirname(result.filePaths[0]) });
     for (const filePath of result.filePaths) {
       try {
-        const file = await readPdf(filePath);
+        const file = await readPdf(filePath, ctx);
         if (file.path) ctx.allowedPaths.add(file.path);
         files.push(file);
       } catch (err) {
@@ -964,7 +973,7 @@ function registerIpc() {
 
   ipcMain.handle('file:open-path', async (event, filePath: string) => {
     const ctx = contextFor(event.sender);
-    const file = await readPdf(String(filePath));
+    const file = await readPdf(String(filePath), ctx);
     if (file.path) ctx.allowedPaths.add(file.path);
     return file;
   });
@@ -1100,14 +1109,14 @@ function registerIpc() {
     if (!ctx.allowedPaths.has(resolved)) {
       throw new Error(t('This window isn’t allowed to write to that location. Use Save As instead.'));
     }
-    // the file as this app last left it, against the file as it is now
-    const seen = onDisk.get(resolved);
+    // the file as this window last left it, against the file as it is now
+    const seen = ctx.onDisk.get(resolved);
     if (!overwrite && seen !== undefined && seen !== '') {
       const now = await stampOf(resolved);
       if (now !== '' && now !== seen) throw new Error(CHANGED_ON_DISK);
     }
     await writeFileSafely(resolved, data);
-    onDisk.set(resolved, await stampOf(resolved));
+    ctx.onDisk.set(resolved, await stampOf(resolved));
     rememberRecent(resolved);
   });
 
@@ -1123,7 +1132,7 @@ function registerIpc() {
     if (!target.toLowerCase().endsWith('.pdf')) target += '.pdf';
     await writeFileSafely(target, data);
     ctx.allowedPaths.add(target);
-    onDisk.set(path.resolve(target), await stampOf(target));
+    ctx.onDisk.set(path.resolve(target), await stampOf(target));
     rememberRecent(target);
     return target;
   });
@@ -1322,7 +1331,7 @@ function registerIpc() {
     const ctx = contextFor(event.sender);
     const known = recentList().some((r) => r.path === filePath);
     if (!known) throw new Error(t('That file isn’t in your recent list.'));
-    const file = await readPdf(filePath);
+    const file = await readPdf(filePath, ctx);
     ctx.allowedPaths.add(file.path!);
     return file;
   });
