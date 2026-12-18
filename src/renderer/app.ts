@@ -3973,6 +3973,53 @@ async function start() {
       return listed.files.length;
     },
     searchState: () => searchPanel.description,
+    /** A macro run without the builder, for tests: the real pipeline over a folder. */
+    macros: {
+      run: async (macro: import('./macros').Macro, folder: string, options?: { stopAfter?: number }) => {
+        const { runMacro, defaultOutputDir } = await import('./macros-run');
+        const { EditorDoc } = await import('./document');
+        const { core } = await import('./core');
+        const { exportPdf: exportDoc } = await import('./exporter');
+        let seen = 0;
+        const listed = await api.scanFolder(folder);
+        return runMacro(macro, listed.folder, listed.files, {
+          read: async (path) => new Uint8Array(await (await fetch(`app://inkleaf/@open?path=${encodeURIComponent(path)}`)).arrayBuffer()),
+          open: (bytes, name) => EditorDoc.open(bytes, name, null),
+          export: async (d) => (await exportDoc(d)).bytes,
+          finish: async (kind, bytes, step) => {
+            if (kind === 'compress') {
+              const out = await core.compress(bytes, String(step.settings.level ?? 'balanced') as never);
+              return { bytes: out.pdf, note: out.report.before > out.report.after ? 'smaller' : 'already compact' };
+            }
+            const { prepare } = await import('./prepare-to-send');
+            const out = await prepare(bytes, { keepFormFillable: step.settings.keepFormFillable !== false } as never);
+            return { bytes: out.bytes, note: 'protection removed' };
+          },
+          convert: async (kind, bytes, d) => {
+            const { loadPdf } = await import('./pdf');
+            const loaded = await loadPdf(bytes);
+            const progress = (_page: number, _total: number) => undefined;
+            if (kind === 'word') {
+              const { pdfToWord } = await import('./word');
+              return { bytes: await pdfToWord(loaded, progress), name: d.name.replace(/\.pdf$/i, '.docx') };
+            }
+            const formats = await import('./export-formats');
+            const out = kind === 'html' ? await formats.pdfToHtml(loaded, d.name, progress) : await formats.pdfToMarkdown(loaded, progress);
+            return { bytes: new TextEncoder().encode(out), name: d.name.replace(/\.pdf$/i, kind === 'html' ? '.html' : '.md') };
+          },
+          apply: async (d, step) => {
+            const { applyDocumentStep } = await import('./macros-apply');
+            await applyDocumentStep(d, step);
+          },
+          inspect: async (bytes) => core.inspect(bytes),
+          write: (dir, name, bytes, inputs) => api.writeMacroOutput(dir, name, bytes, inputs),
+          outputDir: defaultOutputDir,
+        }, {
+          stopped: () => options?.stopAfter !== undefined && seen >= options.stopAfter,
+          row: () => { seen++; },
+        });
+      },
+    },
     debug: {
       /** The text pieces of a page, the way the Word, HTML, Markdown and Excel exports read them. */
       pieces: async (page: PDFPageProxy) => (await import('./pdf-structure')).pieces(page),
