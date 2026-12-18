@@ -309,7 +309,10 @@ export class TextEditor {
       const kept = keepAppendOnItsLine(this.origReplace, next.text);
       if (kept) {
         this.keptText = kept;
-        next = { ...next, text: kept, wrap: undefined };
+        // the breaks are kept, and the box still says how wide the block is:
+        // a mark with no width is invisible to hit-testing, to the panel and
+        // to crop, whatever it does about line breaks
+        next = { ...next, text: kept };
       }
     }
     // typing past the edge of the page: from here on the box wraps there
