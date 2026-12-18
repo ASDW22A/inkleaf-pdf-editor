@@ -93,7 +93,7 @@ export type MenuCommand =
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
   | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
-  | 'find' | 'print' | 'enhance' | 'compress' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
+  | 'find' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
   | 'watermark' | 'background' | 'remove-watermark' | 'remove-background'
   | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'crop-drag' | 'uncrop-page' | 'uncrop-all' | 'form-builder' | 'link'
   | 'combine-files' | 'object-filter-all' | 'object-filter-text' | 'object-filter-image' | 'object-filter-shape' | 'object-filter-shading'

@@ -3857,3 +3857,21 @@ html.mobile .wm-preview { position: static; }
 /* the sheet needs the width: a row is a title, a page and two arrows */
 .modal:has(.bm-build) { width: min(760px, 100%); }
 .bm-build-title { min-width: 140px; }
+
+/* Prepare to send (fork): a row of label and count in the dialog */
+.to-send .field-label { margin-top: 14px; }
+.to-send-rows { display: flex; flex-direction: column; }
+.to-send-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink);
+}
+.to-send-row:last-child { border-bottom: 0; }
+.to-send-value { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* a line about something this version leaves in the file */
+.to-send .field-hint.warn { color: var(--gold-ink); }

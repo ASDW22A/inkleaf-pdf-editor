@@ -1839,6 +1839,7 @@ async function run(command: Command) {
     }
     case 'enhance': return toggleEnhance();
     case 'compress': return tool(t('Couldn’t compress this PDF'), () => compressDialog(doc!, toolHost));
+    case 'prepare-to-send': return tool(t('Couldn’t prepare the copy'), async () => (await import('./prepare-to-send')).prepareToSendDialog(doc!, toolHost));
     case 'protect': return tool(t('Couldn’t protect this PDF'), () => protectDialog(doc!, toolHost));
     case 'secure-share': return tool(t('Couldn’t lock this PDF'), () => secureShareDialog(doc!, toolHost));
     case 'receive-code': return receiveCodeDialog();

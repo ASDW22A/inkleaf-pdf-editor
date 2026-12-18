@@ -257,6 +257,7 @@ const TABS: Tab[] = [
       {
         label: msg('Size'),
         large: [{ label: msg('Compress'), icon: 'file-archive', command: 'compress' }],
+        small: [{ label: msg('To send'), icon: 'send', command: 'prepare-to-send', tip: msg('A copy that is safe to hand to someone else.') }],
       },
       {
         label: msg('Archive'),

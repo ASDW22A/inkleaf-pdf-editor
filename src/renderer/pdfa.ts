@@ -22,6 +22,7 @@ import type { PDFContext, PDFDict as PDFDictType, PDFDocument as PDFDocumentType
 import { parsePdfDate } from './document';
 import { pdfText } from './pdf-text';
 import { PDF_LIB_STEP } from './pdf';
+import { stripAttachments, stripDangerousActions, stripDocumentScripts, stripRiskyAnnotations } from './pdf-clean';
 
 type Lib = typeof import('pdf-lib');
 
@@ -256,18 +257,13 @@ export async function toPdfA(input: Uint8Array, title: string): Promise<PdfAResu
     fontsEmbedded++;
   }
 
-  // 2. nothing that runs or reaches outside
+  // 2. nothing that runs or reaches outside (the same pass Prepare to send
+  // uses, so a script missed there can't be missed here)
   const catalog = doc.catalog;
-  for (const key of ['OpenAction', 'AA']) {
-    const action = catalog.lookup(N(key));
-    if (action) catalog.delete(N(key));
-  }
-  const names = catalog.lookupMaybe(N('Names'), PDFDict);
-  if (names?.get(N('JavaScript'))) names.delete(N('JavaScript'));
-  if (names?.get(N('EmbeddedFiles'))) {
-    names.delete(N('EmbeddedFiles'));
-    warnings.add(t('Files attached inside the PDF were removed: PDF/A-2 can’t carry them.'));
-  }
+  stripDocumentScripts(doc);
+  stripDangerousActions(doc);
+  if (stripAttachments(doc)) warnings.add(t('Files attached inside the PDF were removed: PDF/A-2 can’t carry them.'));
+  stripRiskyAnnotations(doc);
   const form = catalog.lookupMaybe(N('AcroForm'), PDFDict);
   if (form) {
     form.delete(N('NeedAppearances'));
@@ -276,22 +272,11 @@ export async function toPdfA(input: Uint8Array, title: string): Promise<PdfAResu
 
   // 3. comments and fields: always printed, never hidden, with a fixed look
   for (const page of doc.getPages()) {
-    page.node.delete(N('AA'));
-    // slide-show transitions mean nothing in an archive, and validators can't check them
-    page.node.delete(N('Trans'));
     const annots = page.node.lookupMaybe(N('Annots'), PDFArray);
     for (let i = annots ? annots.size() - 1 : -1; i >= 0; i--) {
       const annot = annots!.lookupMaybe(i, PDFDict);
       if (!annot) continue;
       const kind = annot.lookupMaybe(N('Subtype'), PDFName)?.decodeText();
-      const action = annot.lookupMaybe(N('A'), PDFDict);
-      const actionType = action?.lookupMaybe(N('S'), PDFName)?.decodeText();
-      if (actionType && ['JavaScript', 'Launch', 'Sound', 'Movie', 'ResetForm', 'ImportData', 'Hide', 'SetOCGState', 'Rendition', 'Trans', 'GoTo3DView'].includes(actionType)) annot.delete(N('A'));
-      annot.delete(N('AA'));
-      if (kind && ['Sound', 'Movie', 'Screen', '3D', 'RichMedia', 'FileAttachment'].includes(kind)) {
-        annots!.remove(i);
-        continue;
-      }
       if (kind === 'Popup') continue;
       // flags: Print on; Invisible, Hidden, NoView, ToggleNoView off
       const flags = annot.lookupMaybe(N('F'), PDFNumber)?.asNumber() ?? 0;

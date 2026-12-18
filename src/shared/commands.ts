@@ -142,6 +142,7 @@ export const MENU: MenuSection[] = [
     items: [
       { label: msg('Recognise Text (OCR)…'), command: 'ocr' },
       { label: msg('Compress…'), command: 'compress' },
+      { label: msg('Prepare to Send…'), command: 'prepare-to-send' },
       { label: msg('Password Protect…'), command: 'protect' },
       { label: msg('Share Securely…'), command: 'secure-share' },
       { label: msg('My Receive Code…'), command: 'receive-code' },

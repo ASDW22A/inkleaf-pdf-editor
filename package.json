@@ -28,6 +28,7 @@
     "test:debuglog": "node --experimental-strip-types tests/debug-log.mjs",
     "test:pagerange": "esbuild tests/page-range.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/page-range.mjs && node node_modules/.test-build/page-range.mjs",
     "test:updateflow": "esbuild tests/update-flow.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/update-flow.mjs && node node_modules/.test-build/update-flow.mjs",
+    "test:prepare": "esbuild tests/prepare-to-send.mjs --bundle --platform=node --format=esm --external:./ui --external:./core --external:./exporter --log-level=error --outfile=node_modules/.test-build/prepare-to-send.mjs && node node_modules/.test-build/prepare-to-send.mjs",
     "test:safewrite": "esbuild tests/safe-write.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/safe-write.mjs && node node_modules/.test-build/safe-write.mjs",
     "test:urlguard": "esbuild tests/url-guard.mjs --bundle --platform=node --format=esm --alias:electron=./tests/fake-electron.mjs --log-level=error --outfile=node_modules/.test-build/url-guard.mjs && node node_modules/.test-build/url-guard.mjs",
     "test:unit": "node scripts/test-unit.mjs",

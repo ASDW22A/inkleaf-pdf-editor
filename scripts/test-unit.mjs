@@ -17,6 +17,7 @@ const suites = [
   ['test:updateflow', 'the update path with fake events'],
   ['test:urlguard', 'what printing a web page refuses to reach'],
   ['test:safewrite', 'a save that runs out of room keeps the document'],
+  ['test:prepare', 'what prepare-to-send leaves in a copy, and what it takes out'],
 ];
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
