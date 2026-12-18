@@ -86,7 +86,11 @@ function harness(estimate) {
   check('a finished download is ready to install', states[states.length - 1].state === 'ready');
   flow.install();
   check('install asks the updater to quit and install', host.calls.quitAndInstall.length === 1);
-  check('and does it visibly', host.calls.quitAndInstall[0][0] === false && host.calls.quitAndInstall[0][1] === true);
+  // silent, and the app comes back afterwards: an in-app Restart that opened
+  // the installer's own wizard left the old version installed
+  check('and asks for a silent install that runs the app again',
+    host.calls.quitAndInstall[0][0] === true && host.calls.quitAndInstall[0][1] === true,
+    JSON.stringify(host.calls.quitAndInstall[0]));
   check('the whole path is logged', lines.some((l) => l.includes('update available')) && lines.some((l) => l.includes('ready to install')));
   ok('offered, download, progress, ready, install');
 }

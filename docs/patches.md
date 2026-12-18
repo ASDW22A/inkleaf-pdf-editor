@@ -308,6 +308,32 @@ rather than a diff to apply; this is the record of what was actually done.
   itself, an ordinary quit installs nothing, Restart still installs) and
   `test:updateflow` (the whole state machine, green).
 
+## The Restart that installs - v3.4.88
+
+- **Behaviour:** pressing **Restart now** in the ready bar installs the update
+  and the app comes back on the new version.
+- **What was wrong, from the reproduction on a Windows runner:** the whole chain
+  worked up to the press. The bar offered, the download completed (updater.log:
+  "New version 3.4.87 has been downloaded to
+  C:\Users\...\AppData\Local\inkleaf-updater\pending\Inkleaf-Setup.exe"),
+  the ready state arrived, and the press reached the updater ("quitting to
+  install the update"). Then: "Executing: ...\pending\Inkleaf-Setup.exe with
+  args: --updated,--force-run" - and thirty seconds later the installed exe
+  still reported 3.4.82. The args had no `/S`: the app asked for the installer
+  to run **with its own wizard**, so the update waited on a window nobody was
+  going to fill in. On a machine with no one at the screen, that is exactly the
+  "downloads and nothing happens" the person reported.
+- **The fix:** `quitAndInstall(true, true)` - silent, and run the app again
+  afterwards. An in-app Restart is the person's decision already; a second
+  wizard is not a confirmation, it is a place for the update to get stuck.
+- **Tests prove:** `test:updateflow` now asserts the install call asks for a
+  silent install that runs the app again, and it goes red on the old `false`.
+  The end-to-end proof is the Windows reproduction workflow, which installs a
+  published version, updates it, presses Restart and reads the version back from
+  the installed exe.
+- **Not yet proven:** the reproduction has not been run against 3.4.88 itself;
+  that is the next run, and the version it reports afterwards is the proof.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -332,6 +358,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.85 | A print the form refuses | shipped |
 | 3.4.86 | Prepare to send says what it does to a signature | shipped |
 | 3.4.87 | An update downloads by itself | shipped |
+| 3.4.88 | The Restart that installs | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

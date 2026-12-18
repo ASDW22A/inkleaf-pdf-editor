@@ -209,7 +209,12 @@ export function createUpdateFlow(
         return;
       }
       log('quitting to install the update');
-      host.quitAndInstall(false, true);
+      // silent: an in-app Restart installs without a second wizard, and the
+      // installer waits for this app to exit rather than asking questions in a
+      // window nobody is looking at. With the UI on, the installer opened its
+      // own wizard and the update never landed - the version was still the old
+      // one thirty seconds later, on a machine where nothing else was happening.
+      host.quitAndInstall(true, true);
     },
   };
 }
