@@ -22,7 +22,7 @@ rather than a diff to apply; this is the record of what was actually done.
   fingerprint test that unzips the original page's /PieceInfo and proves the copy
   has none, odd forms, a locked file refused in plain words, and that the Rust
   prune is called once with the copy and what it returns is what the copy
-  becomes), and `tests/prepare-to-send-app.mjs` (9, in the app: the dialog says
+  becomes), and `tests/prepare-to-send-app.mjs` (10, in the app: the dialog says
   what it removes; the copy is written through the app's own save path; the file
   on disk is byte for byte unchanged by hash; the copy opens with no marks, no
   form field, and a click where the field was starts no typing).
@@ -75,7 +75,8 @@ rather than a diff to apply; this is the record of what was actually done.
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
-CI - the CJK find break).
+CI - the CJK find break), 3.4.72 (prepare to send, missing from the Tools menu -
+withdrawn before it published).
 
 ## Crop window - v3.4.62
 
