@@ -10,6 +10,18 @@ import type { PageView, Viewer } from './viewer';
 type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
 
 /**
+ * The edit box's own line height, taller than the page's 1.2. Arabic letters
+ * carry dots below and vowel marks above the body of the letter, and at 1.2
+ * they reach into the line above. The box is where the words are typed, not
+ * the page, so it takes the room they need: the page keeps its own line height
+ * and nothing here draws anything.
+ */
+const BOX_LINE_HEIGHT = 1.6;
+
+/** How far the taller box hangs above the line the page draws first. */
+const BOX_LIFT = (BOX_LINE_HEIGHT - LINE_HEIGHT) / 2;
+
+/**
  * Edits text in place with a borderless <textarea> laid exactly over where
  * the text will be drawn. While it's open the canvas skips that annotation,
  * so you only ever see one copy of the words.
@@ -164,8 +176,10 @@ export class TextEditor {
     const [lx, ly] = userToFrame(annot, at.x, at.y);
     const lines = boxLines(annot);
     if (!lines.length) return 0;
-    const lineHeight = annot.size * LINE_HEIGHT;
-    const index = Math.max(0, Math.min(lines.length - 1, Math.floor(ly / lineHeight)));
+    const lineHeight = annot.size * BOX_LINE_HEIGHT;
+    // the box hangs above the first line by BOX_LIFT, so a point's height inside
+    // the box is its height on the page plus that lift
+    const index = Math.max(0, Math.min(lines.length - 1, Math.floor((ly + annot.size * BOX_LIFT) / lineHeight)));
     let offset = 0;
     for (let i = 0; i < index; i++) offset += lines[i].length + 1;
     const line = lines[index];
@@ -262,7 +276,10 @@ export class TextEditor {
     const scale = this.viewer.scale;
     const [left, top] = this.viewer.toLocal(view, annot.x, annot.y);
     const style = { ...annot, text: area.value || ' ' };
-    const { width, height } = measureText(style);
+    const { width } = measureText(style);
+    // the box's own height, at its own line height, so the box never cuts off
+    // the last line it holds
+    const boxHeight = Math.max(1, boxLines(style).length) * annot.size * BOX_LINE_HEIGHT;
     const turn = doc.displayRotation(view.ref) - annot.angle;
 
     // The box is a little wider than the text so the caret has room. With
@@ -275,9 +292,11 @@ export class TextEditor {
     const wraps = !!annot.wrap;
     Object.assign(area.style, {
       left: `${left}px`,
-      top: `${top}px`,
+      // lifted by half the extra leading, so the first line sits exactly where
+      // the page will draw it
+      top: `${top - annot.size * scale * BOX_LIFT}px`,
       font: cssFont(style, annot.size * scale),
-      lineHeight: String(LINE_HEIGHT),
+      lineHeight: String(BOX_LINE_HEIGHT),
       color: annot.color,
       textAlign: annot.align ?? 'left',
       textDecoration: annot.underline ? 'underline' : 'none',
@@ -290,7 +309,7 @@ export class TextEditor {
       whiteSpace: wraps ? 'pre-wrap' : 'pre',
       overflowWrap: wraps ? 'anywhere' : 'normal',
       width: wraps ? `${Math.ceil(width * scale)}px` : `${Math.ceil(width * scale) + room + 2}px`,
-      height: `${Math.ceil(height * scale) + 2}px`,
+      height: `${Math.ceil(boxHeight * scale) + 2}px`,
       transform: `${turn ? `rotate(${turn}deg) ` : ''}translateX(${wraps ? 0 : -before}px)`,
     });
     // the browser may wrap a word sooner than the page does: never hide a line

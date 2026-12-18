@@ -86,7 +86,7 @@ const doc10 = await manyPages(10, path.join(out, 'ten-pages.pdf'));
   await win.click(thumb(8), { modifiers: ['Control'] });
   await win.waitForTimeout(150);
   check('Ctrl-click adds pages, leaving the first one picked', JSON.stringify(await selected(win)) === '[2,5,8]', JSON.stringify(await selected(win)));
-  check('the panel counts what is picked', (await pill()).text === '3 صفحات محددة', JSON.stringify(await pill()));
+  check('the panel counts what is picked, in Arabic digits, since it is a count in a sentence', (await pill()).text === '٣ صفحات محددة', JSON.stringify(await pill()));
 
   // Shift-click takes the range from the page clicked last (8)
   await win.click(thumb(3), { modifiers: ['Shift'] });
@@ -127,7 +127,7 @@ const doc10 = await manyPages(10, path.join(out, 'ten-pages.pdf'));
   await win.keyboard.press('Control+a');
   await win.waitForTimeout(200);
   check('Ctrl+A picks every page', (await selected(win)).length === 10, String((await selected(win)).length));
-  check('the panel counts them all', (await pill()).text === '10 صفحات محددة', JSON.stringify(await pill()));
+  check('the panel counts them all', (await pill()).text === '١٠ صفحات محددة', JSON.stringify(await pill()));
 
   // the selection drives the page commands
   await win.click(thumb(2));

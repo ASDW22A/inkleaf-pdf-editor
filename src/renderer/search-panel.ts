@@ -203,7 +203,7 @@ export class SearchPanel {
       : '';
     const row = h('div', { class: `search-row ${r.state}`, role: 'listitem' },
       h('div', { class: 'search-row-main' },
-        h('span', { class: 'search-row-name' }, r.file.name),
+        h('span', { class: 'search-row-name', dir: 'auto' }, r.file.name),
         h('span', { class: 'search-row-count' }, count)),
       h('div', { class: 'search-row-note' }, note),
     );

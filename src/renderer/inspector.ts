@@ -828,7 +828,7 @@ export class Inspector {
 
     return [
       this.section(msg('Document'),
-        h('p', { class: 'doc-name', title: doc.name }, doc.name),
+        h('p', { class: 'doc-name', title: doc.name, dir: 'auto' }, doc.name),
         h('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { title: v }, v)])),
       ),
       this.section(msg('Pages'), h('div', { class: 'insp-actions' },

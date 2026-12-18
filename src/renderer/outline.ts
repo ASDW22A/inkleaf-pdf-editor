@@ -327,7 +327,7 @@ export class OutlinePanel {
         : h('span', { class: 'bm-toggle' });
       toggle.addEventListener('click', () => this.setOpen(it.id, !open));
       const go = h('button', {
-        class: 'bm-title', title: it.title, 'data-id': it.id,
+        class: 'bm-title', title: it.title, 'data-id': it.id, dir: 'auto',
         'aria-expanded': it.children.length ? String(open) : undefined,
         'aria-disabled': !it.pageId || doc.pageIndex(it.pageId) < 0 ? 'true' : undefined,
       }, it.title);

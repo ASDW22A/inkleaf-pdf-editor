@@ -32,7 +32,7 @@ export class NotePopup {
 
   constructor(private editor: Editor, private viewer: Viewer, private getDoc: () => EditorDoc | null) {
     this.area = h('textarea', { class: 'note-text', rows: '4', placeholder: t('Write a comment…'), 'aria-label': t('Comment') });
-    this.meta = h('span', { class: 'note-meta' });
+    this.meta = h('span', { class: 'note-meta', dir: 'auto' });
     this.colours = h('div', { class: 'note-colours' });
     const remove = h('button', { class: 'note-delete', title: t('Delete comment') }, icon('trash-2'));
     this.el = h('div', { class: 'note-card', hidden: true, role: 'dialog', 'aria-label': t('Comment') },

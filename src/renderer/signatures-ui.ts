@@ -268,7 +268,7 @@ export interface SignChoice {
 export async function askToSign(state: SignatureState, pick: () => Promise<{ name: string; data: Uint8Array }[]>, fixedField?: string): Promise<SignChoice | null> {
   let file: { name: string; data: Uint8Array } | null = null;
   let identity: SigningIdentity | null = null;
-  const fileName = h('span', { class: 'sig-file-name' }, t('No file chosen'));
+  const fileName = h('span', { class: 'sig-file-name', dir: 'auto' }, t('No file chosen'));
   const choose = h('button', { class: 'btn', type: 'button' }, t('Choose…'));
   const password = h('input', { class: 'field-input', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': t('Password') }) as HTMLInputElement;
   const reason = h('input', { class: 'field-input', type: 'text', maxlength: '200', 'aria-label': t('Reason (optional)') }) as HTMLInputElement;

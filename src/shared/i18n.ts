@@ -12,6 +12,8 @@
 // a changed English sentence simply shows in English until it's translated
 // again. `node scripts/i18n.mjs` lists every string and what's missing.
 
+import { countText as languageCount } from './digits';
+
 /** Languages the interface is available in (codes from shared/languages.ts). */
 export const UI_LANGUAGES = [
   'en', 'hi', 'bn', 'es', 'fr', 'ar', 'zh-CN', 'zh-TW', 'pt', 'ru', 'ja', 'de', 'id', 'it', 'ko', 'tr', 'vi',
@@ -33,21 +35,14 @@ export function key(text: string): string {
 let strings: Record<string, string> = {};
 let locale = 'en';
 let plurals = new Intl.PluralRules('en');
-let numbers = new Intl.NumberFormat('en');
-/** Page numbers and counts: the locale's own digits, no thousands separator, so a range stays a range. */
-let bare = new Intl.NumberFormat('en', { useGrouping: false });
 /** Switches language. `catalog` is the language file's "strings". */
 export function setLocale(code: string, catalog: Record<string, string>) {
   locale = code;
   strings = catalog;
   try {
     plurals = new Intl.PluralRules(code);
-    numbers = new Intl.NumberFormat(code);
-    bare = new Intl.NumberFormat(code, { useGrouping: false });
   } catch {
     plurals = new Intl.PluralRules('en');
-    numbers = new Intl.NumberFormat('en');
-    bare = new Intl.NumberFormat('en', { useGrouping: false });
   }
 }
 
@@ -83,7 +78,7 @@ export function format(message: string, vars: Vars = {}): string {
     const comma = inner.indexOf(',');
     if (comma < 0) {
       const v = vars[inner.trim()];
-      out += v === undefined ? `{${inner}}` : typeof v === 'number' ? numbers.format(v) : v;
+      out += v === undefined ? `{${inner}}` : typeof v === 'number' ? valueDigits(v) : v;
     } else {
       const name = inner.slice(0, comma).trim();
       const rest = inner.slice(comma + 1);
@@ -103,7 +98,7 @@ export function format(message: string, vars: Vars = {}): string {
       if (kind === 'plural') {
         const n = Number(value);
         chosen = options.get(`=${n}`) ?? options.get(plurals.select(n)) ?? options.get('other');
-        chosen = chosen?.replace(/#/g, numbers.format(n));
+        chosen = chosen?.replace(/#/g, languageCount(n, locale));
       } else {
         chosen = options.get(String(value)) ?? options.get('other');
       }
@@ -120,35 +115,46 @@ export function t(english: string, vars?: Vars): string {
 }
 
 // --- numbers -------------------------------------------------------------------
-
-const formatters = new Map<string, Intl.NumberFormat>();
+//
+// Two kinds of number, and the difference is what the number is for.
+//
+// A value - a version, a file size, a page number, a percentage, a margin in
+// points - is written in the Western digits 0-9 in every language. It is read
+// against the same number somewhere else: the page it names, the version the
+// update window offers, the size the file manager shows. Arabic-Indic digits
+// there would say a different thing from the thing they name.
+//
+// A count inside a sentence is written the way the sentence's language writes
+// numbers: ٣ صفحات in Arabic, ۳ صفحه in Persian, 3 pages in English. It is read
+// as part of the words, so it takes the words' digits.
 
 /**
- * A number as the interface language writes it: Arabic-Indic digits (١٢٣) in
- * Arabic, Persian ones in Persian, Western ones elsewhere. Every number on
- * screen goes through this, so a page counter and a margin field always agree
- * on which digits they're in.
+ * A number as a value: Western digits, the given decimals, and no thousands
+ * separator, so a range stays a range and a page count reads 1240 rather than
+ * 1,240.
  */
-export function num(value: number, decimals = 0): string {
-  const id = `${locale}:${decimals}`;
-  let f = formatters.get(id);
-  if (!f) {
-    const options = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
-    try {
-      f = new Intl.NumberFormat(locale, options);
-    } catch {
-      f = new Intl.NumberFormat('en', options);
-    }
-    formatters.set(id, f);
-  }
-  return f.format(Number.isFinite(value) ? value : 0);
+export function valueDigits(value: number, decimals = 0): string {
+  const v = Number.isFinite(value) ? value : 0;
+  if (decimals > 0) return v.toFixed(decimals);
+  // a value that is whole is written whole, and one that is not keeps the
+  // fraction it has: a 0.5 pt line is half a point, not one point. Only float
+  // noise is trimmed, and no thousands separator is ever added.
+  if (Number.isInteger(v)) return String(v);
+  return String(Number(v.toFixed(3)));
 }
 
 /**
- * A page number: the interface's digits, and never a thousands separator, so a
- * range stays a range and a page count reads 1240 rather than 1,240.
+ * A number as the language writes it: Arabic-Indic digits (١٢٣) in Arabic,
+ * Persian ones in Persian, Western ones elsewhere. For the counts a sentence
+ * counts, not for the values it names.
  */
-export const pageNum = (value: number): string => bare.format(Number.isFinite(value) ? value : 0);
+export const countText = (value: number): string => languageCount(value, locale);
+
+/** A number as a value, in the interface's own terms: the same Western digits. */
+export const num = (value: number, decimals = 0): string => valueDigits(value, decimals);
+
+/** A page number: a value, so the Western digits, and never a thousands separator. */
+export const pageNum = (value: number): string => valueDigits(value);
 
 /** ٠-٩ and ۰-۹ as the Western digit they stand for. */
 function asciiDigit(ch: string): string {

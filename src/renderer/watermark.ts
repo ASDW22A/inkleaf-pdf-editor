@@ -442,7 +442,7 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
     sync();
   });
 
-  const fileName = h('span', { class: 'file-name' }, draft.picture?.name ?? t('No picture chosen'));
+  const fileName = h('span', { class: 'file-name', dir: 'auto' }, draft.picture?.name ?? t('No picture chosen'));
   const pageField = ltr(h('input', { class: 'field-input', type: 'number', min: '1', max: '1', step: '1', value: String(draft.picture?.page ?? 1) })) as HTMLInputElement;
   const pageRow = h('label', { class: 'field wm-page-field' }, h('span', { class: 'field-label' }, t('Page')), pageField);
   const browse = h('button', { class: 'btn', type: 'button' }, t('Browse…'));

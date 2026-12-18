@@ -158,7 +158,7 @@ class Column {
   }
 
   async build(width: number, marks: Map<number, Quad[]>) {
-    this.el.replaceChildren(h('div', { class: 'cmp-title' }, h('span', { class: `cmp-badge ${this.side}` }, this.side === 'old' ? 'Before' : 'After'), this.title));
+    this.el.replaceChildren(h('div', { class: 'cmp-title' }, h('span', { class: `cmp-badge ${this.side}` }, this.side === 'old' ? t('Before') : t('After')), h('span', { dir: 'auto' }, this.title)));
     for (let i = 0; i < this.pdf.numPages; i++) {
       const page = await this.pdf.getPage(i + 1);
       const vp = page.getViewport({ scale: 1 });

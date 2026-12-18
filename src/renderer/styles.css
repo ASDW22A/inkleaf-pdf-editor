@@ -111,6 +111,12 @@
   color-scheme: light;
 }
 
+/* Arabic, Persian and Urdu letters join: any tracking pulls the joins apart and
+   the word stops being one shape. Every letter-spacing in this file reads the
+   --track variable, so one line here turns them all off for a right-to-left
+   interface and leaves the Latin ones alone everywhere else. */
+:root:lang(ar), :root:lang(fa), :root:lang(ur), :root:lang(he), :root[dir="rtl"] { --track: normal; }
+
 /* dark: follows the system, unless a theme is picked in the app (phones set data-theme) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -292,7 +298,7 @@ button:disabled { cursor: default; }
 .brand-leaf { fill: var(--leaf); }
 .brand-vein { fill: none; stroke: var(--frame); stroke-width: 4; stroke-linecap: round; }
 .brand-nib { fill: var(--frame); }
-.brand-name { font-weight: 650; font-size: 13.5px; letter-spacing: -0.01em; }
+.brand-name { font-weight: 650; font-size: 13.5px; letter-spacing: var(--track, -0.01em); }
 .brand .icon { width: 14px; height: 14px; color: var(--frame-ink-2); }
 
 .tabs {
@@ -527,7 +533,7 @@ button:disabled { cursor: default; }
 .rail-tool span {
   font-size: 10.5px;
   font-weight: 560;
-  letter-spacing: 0.005em;
+  letter-spacing: var(--track, 0.005em);
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -568,7 +574,7 @@ button:disabled { cursor: default; }
   height: 40px;
   padding: 0 12px;
 }
-.rail-wide .rail-tool span { display: inline; font-size: 13px; font-weight: 550; letter-spacing: 0; }
+.rail-wide .rail-tool span { display: inline; font-size: 13px; font-weight: 550; letter-spacing: var(--track, 0); }
 .rail-wide .rail-expand span { font-size: 12.5px; }
 .rail-wide .rail-sep { width: auto; margin: 5px 6px; }
 
@@ -894,7 +900,7 @@ button:disabled { cursor: default; }
   overflow: clip;
   line-height: 1;
   text-align: initial;
-  letter-spacing: normal;
+  letter-spacing: var(--track, normal);
   word-spacing: normal;
   text-size-adjust: none;
   forced-color-adjust: none;
@@ -1017,7 +1023,7 @@ button.form-field {
   color: var(--accent);
 }
 .insp-icon .icon { width: 17px; height: 17px; }
-.insp-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.insp-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: var(--track, -0.01em); }
 .insp-hint { margin: 10px 0 0; color: var(--ink-2); line-height: 1.5; }
 
 .insp-section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -1166,7 +1172,7 @@ button.form-field {
   font-size: 30px;
   font-weight: 650;
   font-stretch: 92%;
-  letter-spacing: -0.025em;
+  letter-spacing: var(--track, -0.025em);
   line-height: 1.1;
 }
 .home-intro p { margin: 10px 0 0; color: var(--ink-2); font-size: 14.5px; }
@@ -1425,7 +1431,10 @@ button.form-field {
 /* the same head, title and button row in every dialog */
 .modal-head { flex: none; padding: 20px 22px 6px; }
 .modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 22px 0; }
-.modal-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
+/* the dialog frame's structure, with the Arabic patch's tracking rule kept:
+   the title's letter-spacing goes through --track like every other one, so an
+   rtl language gets `normal` and a latin one keeps the tight setting */
+.modal-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: var(--track, -0.015em); }
 .modal-text { margin: 0; color: var(--ink-2); line-height: 1.55; }
 .modal-actions { flex: none; display: flex; justify-content: flex-end; gap: 8px; margin: 0; padding: 18px 22px; }
 /* the primary action is the right-hand one in Arabic too */
@@ -2111,7 +2120,7 @@ kbd {
 .check-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 12px; }
 .field-label.spaced { display: block; margin-top: 14px; }
 .stamp-chips { flex-wrap: wrap; }
-.stamp-chips .chip { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+.stamp-chips .chip { font-size: 11px; font-weight: 700; letter-spacing: var(--track, 0.03em); }
 .insp-note { margin: 6px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.45; }
 
 /* --- compare view ------------------------------------------------------------------------------- */
@@ -2296,7 +2305,7 @@ kbd {
   color: var(--ink-3);
   font-size: 12.5px;
 }
-.home-foot strong { color: var(--ink-2); font-weight: 650; letter-spacing: 0.02em; }
+.home-foot strong { color: var(--ink-2); font-weight: 650; letter-spacing: var(--track, 0.02em); }
 .coffee-link {
   display: inline-flex;
   align-items: center;
@@ -2444,14 +2453,18 @@ kbd {
 /* The pages themselves are positioned in PDF coordinates, so the page view
    always runs left to right; everything around it mirrors. */
 .viewport { direction: ltr; }
-/* names, paths and sizes keep their own direction inside right-to-left text */
-:root[dir="rtl"] :is(.facts dd, .recent-name, .recent-sub, .tab-name, .bm-title, .note-meta, .thumb-label) { unicode-bidi: plaintext; }
-:root[dir="rtl"] .facts dd { text-align: end; }
+/* Names, paths and titles carry dir="auto" where they are made, so each takes
+   its direction from its own first strong letter and lines up on that side: an
+   Arabic file name starts at the right, an English one at the left, whichever
+   way the rest of the window runs. The properties panel keeps the panel's own
+   direction and only orders each value by its own letters, so a number stays
+   beside the label it belongs to and a path still reads as a path. */
+:root[dir="rtl"] .facts dd { unicode-bidi: plaintext; text-align: end; }
 
 /* AI settings: pick a provider, then its key and model */
 .ai-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: none; overflow: visible; }
 .ai-option strong { display: flex; align-items: center; gap: 6px; }
-.badge { padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-style: normal; font-weight: 700; letter-spacing: 0.02em; }
+.badge { padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-style: normal; font-weight: 700; letter-spacing: var(--track, 0.02em); }
 .badge.good { background: var(--accent-soft); color: var(--accent); }
 .field-row { display: flex; gap: 8px; align-items: center; }
 .field-row .field-input { flex: 1; min-width: 0; }
@@ -2705,16 +2718,16 @@ html.engine[data-theme="dark"] { --reader-bg: #17191c; }
   font-size: 22px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--track, 0.06em);
   color: var(--ink);
   user-select: all;
   overflow-wrap: anywhere;
 }
-.share-code-text.small { font-size: 14px; letter-spacing: 0.03em; line-height: 1.5; }
+.share-code-text.small { font-size: 14px; letter-spacing: var(--track, 0.03em); line-height: 1.5; }
 .share-code-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .share-code-actions .icon { width: 15px; height: 15px; }
 .share-steps { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
-.share-receive-input { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.share-receive-input { font-variant-numeric: tabular-nums; letter-spacing: var(--track, 0.02em); }
 .qr-scan { display: flex; flex-direction: column; gap: 10px; }
 .qr-camera { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); background: #000; }
 @media (max-width: 640px) {
@@ -2984,7 +2997,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 
 /* Settings: starting up, downloads, File Explorer */
 .desktop-settings { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 100%; }
-.desktop-section h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.desktop-section h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: var(--track, 0.04em); text-transform: uppercase; color: var(--ink-3); }
 .desktop-section { display: flex; flex-direction: column; gap: 12px; }
 .desktop-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; margin-top: 0; }
 .desktop-row input { flex: none; margin-top: 3px; }

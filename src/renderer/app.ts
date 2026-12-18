@@ -690,7 +690,9 @@ function renderTabs() {
       'aria-selected': String(tab === activeTab),
     },
     icon('file-text'),
-    h('span', { class: 'tab-name' }, tab.doc.name.replace(/\.pdf$/i, '')),
+    // the name's own first strong letter picks its direction, so an Arabic
+    // name reads right to left and an English one left to right
+    h('span', { class: 'tab-name', dir: 'auto' }, tab.doc.name.replace(/\.pdf$/i, '')),
     h('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
     close);
     el.addEventListener('mousedown', (e) => {
@@ -3714,9 +3716,9 @@ async function renderWelcome() {
     const el = h('button', { class: 'recent-card', title: r.path },
       h('div', { class: 'recent-thumb' }, r.thumb ? h('img', { src: r.thumb, alt: '' }) : icon('file-text')),
       h('div', { class: 'recent-meta' },
-        h('span', { class: 'recent-name' }, r.name.replace(/\.pdf$/i, '')),
-        h('span', { class: 'recent-sub' }, timeAgo(r.openedAt)),
-        h('span', { class: 'recent-sub' }, folderOf(r.path)),
+        h('span', { class: 'recent-name', dir: 'auto' }, r.name.replace(/\.pdf$/i, '')),
+        h('span', { class: 'recent-sub', dir: 'auto' }, timeAgo(r.openedAt)),
+        h('span', { class: 'recent-sub', dir: 'auto' }, folderOf(r.path)),
       ),
       remove,
     );

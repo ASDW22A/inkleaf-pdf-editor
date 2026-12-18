@@ -105,21 +105,22 @@ same('an empty list is an empty line', describePages([]), '');
 const arabic = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/i18n/ar.json'), 'utf8')).strings;
 setLocale('ar', arabic);
 same('two pages, in Arabic', chosenSentence(2), 'صفحتان محددتان');
-same('eleven pages, in Arabic', chosenSentence(11), '11 صفحة محددة');
+same('eleven pages, in Arabic, in Arabic-Indic digits, since it is a count in a sentence', chosenSentence(11), '١١ صفحة محددة');
 same('one page, in Arabic', chosenSentence(1), 'صفحة واحدة محددة');
 same('no pages, in Arabic', chosenSentence(0), 'لم تُحدَّد صفحات');
 same('the page list, with the Arabic comma', describePages([0, 1, 2, 4]), '1-3، 5');
-same('the document’s size in Arabic', problemText({ kind: 'past-end', page: 40, last: 12 }), 'يحتوي هذا المستند على 12 صفحة.');
+same('the document’s size in Arabic', problemText({ kind: 'past-end', page: 40, last: 12 }), 'يحتوي هذا المستند على ١٢ صفحة.');
 same('the empty-range hint in Arabic', problemText({ kind: 'empty' }), 'اكتب الصفحات التي تريدها، مثل ١ إلى ٥.');
 same('the unreadable part is left as a placeholder', problemText({ kind: 'unreadable', part: '٢-٣-٤' }), '«{part}» ليست صفحة ولا مدى.');
 check('no English sentence is shown in Arabic', !/[A-Za-z]/.test([chosenSentence(5), problemText({ kind: 'no-odd' }), problemText({ kind: 'no-current' })].join(' ')));
 
-// the app has one digit switch for every number it shows; a locale that asks
-// for Arabic-Indic digits gets them everywhere, the control included
+// A count in a sentence takes the sentence's digits in every Arabic locale; a
+// page number is a value, so the list of pages stays in the Western digits the
+// page counter, the thumbnails and the page field are in.
 setLocale('ar-EG', arabic);
-same('Arabic-Indic digits when the locale asks for them', chosenSentence(11), '١١ صفحة محددة');
-same('and the page list follows', describePages([0, 1, 2, 4]), '١-٣, ٥');
-same('and the document’s size follows', problemText({ kind: 'past-end', page: 40, last: 12 }), 'يحتوي هذا المستند على ١٢ صفحة.');
+same('Arabic-Indic digits for the count in every Arabic locale', chosenSentence(11), '١١ صفحة محددة');
+same('the page list stays in the digits a page number is written in', describePages([0, 1, 2, 4]), '1-3, 5');
+same('and the count of pages in a sentence is Arabic-Indic', problemText({ kind: 'past-end', page: 40, last: 12 }), 'يحتوي هذا المستند على ١٢ صفحة.');
 
 // --- the order of the digits never turns round -----------------------------------
 

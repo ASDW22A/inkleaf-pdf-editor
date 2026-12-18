@@ -9,8 +9,8 @@
 // macros inserted into a slot, each with its own small settings dialog, as in
 // Foxit.
 
-import { countText, parseNumber, parseWhole } from '../shared/digits';
-import { currentLocale, msg, t } from '../shared/i18n';
+import { parseNumber, parseWhole } from '../shared/digits';
+import { msg, pageNum, t } from '../shared/i18n';
 import { allFamilies, getFamily } from './custom-fonts';
 import { batesNumber, decorMarks, formatNumber, hfDate, hfPages, hfPlacements, type HfPlacement } from './decor';
 import type { EditorDoc } from './document';
@@ -382,7 +382,7 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
    */
   async function drawPage() {
     const run = ++drawing;
-    counter.textContent = t('Page {n} of {total}', { n: countText(shown + 1, currentLocale()), total: countText(total, currentLocale()) });
+    counter.textContent = t('Page {n} of {total}', { n: pageNum(shown + 1), total: pageNum(total) });
     const ref = doc.pages[shown];
     if (!ref) return;
     const source = doc.sources.get(ref.src);
@@ -464,7 +464,7 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
     paintOverlay();
     if (!previewOn.checked) return;
     // the counter and the pager stay right whatever else changed
-    counter.textContent = t('Page {n} of {total}', { n: countText(shown + 1, currentLocale()), total: countText(total, currentLocale()) });
+    counter.textContent = t('Page {n} of {total}', { n: pageNum(shown + 1), total: pageNum(total) });
   }
 
   const previewOn = h('input', { type: 'checkbox', checked: true }) as HTMLInputElement;

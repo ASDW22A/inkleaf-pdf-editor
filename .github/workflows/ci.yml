@@ -129,3 +129,8 @@ jobs:
       # block a handle is drawn as, whole pixels, the frame budget, Escape
       - name: Selection and drag feel
         run: npm run test:drag-feel
+
+      # every dialog is one frame: one scroller, a pinned button row, one
+      # primary, Tab kept inside, Enter meaning the primary, in both languages
+      - name: One frame for every dialog
+        run: npm run test:dialogs
