@@ -855,6 +855,77 @@ function registerIpc() {
     }
   });
 
+  /**
+   * Macros: one JSON file per macro in the app's own data folder, beside
+   * Backups and the folder index, so a macro can be copied to another machine
+   * or sent to someone. The app reads and writes the text; what a macro means
+   * is decided in the renderer (src/renderer/macros.ts).
+   */
+  const macrosDir = () => path.join(app.getPath('userData'), 'Macros');
+  const macroFile = (name: unknown) => path.join(macrosDir(), path.basename(String(name)).replace(/[^\w.-]+/g, '_'));
+  ipcMain.handle('macros:list', async () => {
+    try {
+      const names = (await fs.readdir(macrosDir())).filter((n) => n.endsWith('.json')).sort();
+      const out: { file: string; name: string }[] = [];
+      for (const file of names) {
+        try {
+          const text = await fs.readFile(path.join(macrosDir(), file), 'utf8');
+          out.push({ file, name: String(JSON.parse(text)?.name ?? file.replace(/\.json$/, '')) });
+        } catch {
+          // a macro file that cannot be read is left where it is, not deleted
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('macros:read', async (_event, file: unknown) => {
+    try {
+      return await fs.readFile(macroFile(file), 'utf8');
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('macros:write', async (_event, file: unknown, json: unknown) => {
+    const text = String(json);
+    if (text.length > 1024 * 1024) throw new Error(t('That macro is too large to keep.'));
+    await fs.mkdir(macrosDir(), { recursive: true });
+    await writeFileSafely(macroFile(file), Buffer.from(text, 'utf8'));
+    return path.basename(String(file));
+  });
+  ipcMain.handle('macros:delete', async (_event, file: unknown) => {
+    await fs.rm(macroFile(file), { force: true });
+  });
+  // the folder a macro runs over: the same listing the folder search uses
+  ipcMain.handle('macros:pick-folder', async (event) => {
+    const ctx = contextFor(event.sender);
+    const picked = await dialog.showOpenDialog(ctx.win, {
+      title: t('Choose a folder to run the macro over'),
+      properties: ['openDirectory'],
+      defaultPath: openFolder(),
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    settingsWrite({ ...readJson(settingsFile(), {}), openFolder: picked.filePaths[0] });
+    return listFolder(picked.filePaths[0]);
+  });
+  /**
+   * One output file of a run. The target is refused when it is one of the
+   * inputs, which is the rule that keeps a run from ever writing over the files
+   * it was given - the same rule file:save-copy applies to the open document.
+   */
+  ipcMain.handle('macros:write-output', async (_event, dir: unknown, name: unknown, data: unknown, inputs: unknown) => {
+    const folder = String(dir);
+    const target = path.join(folder, path.basename(String(name)));
+    const guarded = Array.isArray(inputs) ? inputs.map((p) => path.resolve(String(p))) : [];
+    if (guarded.includes(path.resolve(target))) {
+      throw new Error(t('A run never writes over one of its own files.'));
+    }
+    await fs.mkdir(folder, { recursive: true });
+    await writeFileSafely(target, data as Uint8Array);
+    return target;
+  });
+
   ipcMain.handle('file:open-path', async (event, filePath: string) => {
     const ctx = contextFor(event.sender);
     const file = await readPdf(String(filePath));

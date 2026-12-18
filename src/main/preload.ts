@@ -24,6 +24,13 @@ const api: InkleafApi = {
   },
   pickPdfs: (title?: string) => ipcRenderer.invoke('file:pick-pdfs', title),
   pickFolder: () => ipcRenderer.invoke('folder:list'),
+  listMacros: () => ipcRenderer.invoke('macros:list'),
+  readMacro: (file: string) => ipcRenderer.invoke('macros:read', file),
+  writeMacro: (file: string, json: string) => ipcRenderer.invoke('macros:write', file, json),
+  deleteMacro: (file: string) => ipcRenderer.invoke('macros:delete', file),
+  pickMacroFolder: () => ipcRenderer.invoke('macros:pick-folder'),
+  writeMacroOutput: (dir: string, name: string, data: Uint8Array, inputs: string[]) =>
+    ipcRenderer.invoke('macros:write-output', dir, name, data, inputs),
   scanFolder: (folder: string) => ipcRenderer.invoke('folder:scan', folder),
   readSearchIndex: (folder: string) => ipcRenderer.invoke('search:index-read', folder),
   writeSearchIndex: (folder: string, json: string) => ipcRenderer.invoke('search:index-write', folder, json),

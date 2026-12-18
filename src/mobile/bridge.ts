@@ -438,6 +438,13 @@ const api: InkleafApi & {
   },
   pathForFile: () => '',
   pickFolder: async () => null,
+  // macros run over a folder on the desktop; the mobile bridge has no folder to run over
+  listMacros: async () => [],
+  readMacro: async () => null,
+  writeMacro: async () => '',
+  deleteMacro: async () => undefined,
+  pickMacroFolder: async () => null,
+  writeMacroOutput: async () => '',
   scanFolder: async () => ({ folder: '', files: [] }),
   readSearchIndex: async () => null,
   writeSearchIndex: async () => undefined,

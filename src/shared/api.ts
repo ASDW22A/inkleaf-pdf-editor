@@ -231,6 +231,14 @@ export interface InkleafApi {
   pickPdfs(title?: string): Promise<PickedFile[]>;
   /** Asks for a folder and lists the PDFs in it, subfolders included. */
   pickFolder(): Promise<FolderPick | null>;
+  /** The macros kept in the app's data folder, by file and by name. */
+  listMacros(): Promise<{ file: string; name: string }[]>;
+  readMacro(file: string): Promise<string | null>;
+  writeMacro(file: string, json: string): Promise<string>;
+  deleteMacro(file: string): Promise<void>;
+  pickMacroFolder(): Promise<FolderPick | null>;
+  /** One output of a run; refuses a target that is one of the inputs. */
+  writeMacroOutput(dir: string, name: string, data: Uint8Array, inputs: string[]): Promise<string>;
   /** Lists the PDFs in a folder by path, with no dialog. */
   scanFolder(folder: string): Promise<FolderPick>;
   /** The stored text of a folder's pages, or null when there is none yet. */
