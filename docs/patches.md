@@ -443,6 +443,14 @@ feels and how it says what it does.
   height in the text edit box, and the compare view's Before/After badges moved
   into the translation table with قبل/بعد.
 
+**The check that had to change, and why it was the check:** `tests/smoke.mjs`
+asserted that a run-time plural message contained a bare ASCII `3`. That passes
+only while Arabic is getting Western digits in a count, which is exactly what the
+digit rule stopped. The app now says "٣ صفحات" for three pages in Arabic, and the
+check asks for that - `٣` for Arabic, `3` for Hindi and Japanese, verified in all
+three against the built app. The red CI on the first cut of this batch was that
+check, not the app.
+
 **Found and fixed during the merge, not in any patch:** the new digit rule
 rounded every value to a whole number, so the line-weight row read "1 pt 1 pt 2
 pt 4 pt 8 pt" - a 0.5 pt line shown as a whole point. `arabic-window-shots`
