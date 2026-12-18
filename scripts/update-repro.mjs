@@ -62,8 +62,13 @@ say(`package.json inside the install: ${(() => {
   return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')).version : '(packed in the asar)';
 })()}`);
 
-const logPath = path.join(process.env.APPDATA ?? '', 'Inkleaf', 'gesture.log');
-try { fs.rmSync(logPath, { force: true }); } catch {}
+// two logs, and the one that matters for an update is updater.log: the update
+// path writes there (src/main/updates.ts), while gesture.log holds what the rest
+// of the app could not do
+const logDir = path.join(process.env.APPDATA ?? '', 'Inkleaf');
+const logPath = path.join(logDir, 'gesture.log');
+const updaterLog = path.join(logDir, 'updater.log');
+for (const f of [logPath, updaterLog]) { try { fs.rmSync(f, { force: true }); } catch {} }
 
 // the installed app, with its own updater, and a debugging port so the bar can
 // be pressed exactly as the button presses it
@@ -152,11 +157,13 @@ try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: '
 const after = versionOf(installed);
 say(`after: ${installed} reports ${after}`);
 
-say('--- the app’s own log ---');
-try {
-  console.log(fs.readFileSync(logPath, 'utf8'));
-} catch {
-  console.log(`(no log at ${logPath})`);
+for (const [label, file] of [['updater.log', updaterLog], ['gesture.log', logPath]]) {
+  say(`--- ${label} (${file}) ---`);
+  try {
+    console.log(fs.readFileSync(file, 'utf8'));
+  } catch {
+    console.log('(no file)');
+  }
+  say('--- end ---');
 }
-say('--- end of log ---');
 say(`RESULT from=${from} to=${to} pressed=${press} ready=${ready} before=${versionOf(installed)} after=${after}`);
