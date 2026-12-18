@@ -15,6 +15,7 @@ const suites = [
   ['test:pagerange', 'the page-range control’s reading of pages, in Arabic and English'],
   ['test:debuglog', 'the debug log and a settings write that fails'],
   ['test:updateflow', 'the update path with fake events'],
+  ['test:update-policy', 'what the updater may do on its own'],
   ['test:urlguard', 'what printing a web page refuses to reach'],
   ['test:safewrite', 'a save that runs out of room keeps the document'],
   ['test:prepare', 'what prepare-to-send leaves in a copy, and what it takes out'],

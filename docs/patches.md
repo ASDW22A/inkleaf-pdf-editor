@@ -181,6 +181,25 @@ rather than a diff to apply; this is the record of what was actually done.
   lines is not covered by the app test; it carries the page's own alignment, so
   it follows the same rule, but the test makes the annots rather than clicking.
 
+## A downloaded update installs only when he presses Restart - v3.4.81
+
+- **Behaviour:** an update is found on its own, offered, downloaded on his
+  click, and then waits. It installs when he presses **Restart now** in the
+  ready bar, and at no other time: closing the app no longer installs it.
+- **Why it changed:** `autoInstallOnAppQuit` was true, so electron-updater's
+  quit handler ran the silent installer on an ordinary exit. Nothing downloaded
+  without a click and nothing restarted while the app was open, but a person who
+  closed the app after a download got the update installed without ever
+  pressing Restart, which is not the ready prompt he asked for.
+- **Where the Restart is:** the ready state of the update bar, which stays while
+  an update is downloaded and waiting (it can be dismissed for that version, and
+  comes back the next time the app starts). Turning the flag off leaves Restart
+  as the only install path, so the bar must stay reachable - it does, and the
+  bar is what `test:updateflow` drives through every state.
+- **Tests prove:** `tests/update-policy.mjs` (3 checks: finding an update never
+  starts a download, an ordinary quit installs nothing, and the Restart path
+  still calls the installer).
+
 ## The shipped line at a glance
 
 | Version | What it added | State |

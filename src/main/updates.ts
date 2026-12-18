@@ -12,6 +12,7 @@
 
 import { t } from '../shared/i18n';
 import { app } from 'electron';
+import { applyUpdaterPolicy } from './updater-policy';
 import { appendFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,6 +40,7 @@ let flow: UpdateFlow | null = null;
 let report: (state: UpdateState) => void = () => {};
 
 /** What the updater is doing now, for a window that has just opened. */
+
 export function updatesState(): UpdateState | null {
   return flow ? flow.state() : null;
 }
@@ -137,10 +139,13 @@ function loadUpdater(): UpdateFlow | null {
   const u = updater;
   // Finding an update must never start one: the installer is 170 MB, and on a
   // metered connection that is his money. The offer comes first and the
-  // download starts on his click. Install-on-quit stays on, so once he has
-  // agreed to the download a ready update needs no second decision.
-  u.autoDownload = false;
-  u.autoInstallOnAppQuit = true;
+  // download starts on his click. Install-on-quit is off as well, because he
+  // asked for a ready prompt he presses himself: with it on, electron-updater's
+  // quit handler runs the silent installer on an ordinary exit, so closing the
+  // app would install an update he never agreed to install. The only install
+  // path is the Restart button in the ready state, which is always shown while
+  // an update is downloaded and waiting.
+  applyUpdaterPolicy(u);
   // Do not turn this off. electron-updater works it out from the running
   // version, which is a plain 3.4.21, so left alone it would be false. Every
   // release of this fork is tagged `v<version>-fork4`, and a suffix on the tag
