@@ -2,7 +2,6 @@
 import type { EditorDoc } from './document';
 import { decorMarks } from './decor';
 import { AnnotationMode, OPS, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
-import { readableStream } from './shaped-text';
 import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
 import type { ObjectSelection } from './object-tool';
 import { annotBounds, tints } from './geometry';
@@ -297,7 +296,7 @@ export class PageView {
     box.style.setProperty('--total-scale-factor', String(viewport.scale));
     this.text.append(box);
     const layer = new TextLayer({
-      textContentSource: readableStream(page.streamTextContent({ includeMarkedContent: true, disableNormalization: true })),
+      textContentSource: page.streamTextContent({ includeMarkedContent: true, disableNormalization: true }),
       container: box,
       viewport,
     });
