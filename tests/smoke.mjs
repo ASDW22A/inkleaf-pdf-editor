@@ -233,9 +233,9 @@ async function editingTest() {
   await win.waitForTimeout(400);
   check('page list is now 3 pages', (await win.evaluate(() => window.__inkleaf.getDoc().pages.length)) === 3);
 
-  // sign: draw a squiggle and drop it on page 1
+  // sign: draw a squiggle and drop it on page 1. The Sign button opens the
+  // signature dialog itself - there is no menu in front of it any more.
   await win.click('[data-tool="sign"]');
-  await win.click('.sign-menu .menu-item:has-text("New signature")');
   await win.waitForSelector('.sig-canvas');
   const pad = await win.locator('.sig-canvas').boundingBox();
   await win.mouse.move(pad.x + 60, pad.y + 120);
@@ -254,9 +254,11 @@ async function editingTest() {
     const doc = window.__inkleaf.getDoc();
     return doc.annots(doc.pages[0].id).some((a) => a.type === 'image');
   })));
-  // a saved signature goes on in one click from the Sign menu
+  // a saved signature goes on in one click: the dialog shows the saved ones,
+  // and picking one closes it and arms the tool
   await win.click('[data-tool="sign"]');
-  await win.click('.sign-menu .sign-tile');
+  await win.waitForSelector('.sig-saved-item');
+  await win.click('.sig-saved-item');
   await win.waitForFunction(() => !!window.__inkleaf.editor.placement);
   p = await at(win, 0, 430, 120);
   await win.mouse.move(p.x, p.y);
