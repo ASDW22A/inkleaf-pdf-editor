@@ -121,3 +121,6 @@ jobs:
 
       - name: A print the form refuses
         run: npm run test:print-refused
+
+      - name: Prepare to send on a signed original
+        run: npm run test:prepare-signed

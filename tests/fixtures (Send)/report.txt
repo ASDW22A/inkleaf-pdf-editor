@@ -1,0 +1,45 @@
+Macro: Send
+Done: 37   Skipped: 1   Failed: 4
+
+arabic-fold.pdf -> arabic-fold.pdf   protection removed
+chrome-arabic.pdf -> chrome-arabic.pdf   protection removed
+chrome.pdf -> chrome.pdf   protection removed
+column.pdf -> column.pdf   protection removed
+faded.pdf -> faded.pdf   protection removed
+flat-text.pdf -> flat-text.pdf   protection removed
+font-cjk-cid.pdf -> font-cjk-cid.pdf   protection removed
+font-cjk-embedded.pdf -> font-cjk-embedded.pdf   protection removed
+font-mystery.pdf -> font-mystery.pdf   protection removed
+font-nimbus.pdf -> font-nimbus.pdf   protection removed
+font-pages.pdf -> font-pages.pdf   protection removed
+form.pdf -> form.pdf   protection removed
+headings.pdf -> headings.pdf   protection removed
+linked.pdf -> linked.pdf   protection removed
+mixed.pdf -> mixed.pdf   protection removed
+objects.pdf -> objects.pdf   protection removed
+owner-locked.pdf   Failed: Input document to `PDFDocument.load` is encrypted. You can use `PDFDocument.load(..., { ignoreEncryption: true })` if you wish to load the document anyways.
+paragraph.pdf -> paragraph.pdf   protection removed
+password.pdf   Needs a password
+PDF 2.0 UTF-8 string and annotation.pdf -> PDF 2.0 UTF-8 string and annotation.pdf   protection removed
+PDF 2.0 image with BPC.pdf -> PDF 2.0 image with BPC.pdf   protection removed
+PDF 2.0 via incremental save.pdf -> PDF 2.0 via incremental save.pdf   protection removed
+PDF 2.0 with offset start.pdf -> PDF 2.0 with offset start.pdf   protection removed
+PDF 2.0 with page level output intent.pdf -> PDF 2.0 with page level output intent.pdf   protection removed
+Simple PDF 2.0 file.pdf -> Simple PDF 2.0 file.pdf   protection removed
+pdf20-utf8-test.pdf -> pdf20-utf8-test.pdf   protection removed
+photo.pdf -> photo.pdf   protection removed
+redact-hidden.pdf -> redact-hidden.pdf   protection removed
+redact-unmeasured.pdf -> redact-unmeasured.pdf   protection removed
+rotated.pdf -> rotated.pdf   protection removed
+sample.pdf -> sample.pdf   protection removed
+scan.pdf -> scan.pdf   protection removed
+signed.pdf -> signed.pdf   signature no longer holds, protection removed
+split.pdf -> split.pdf   protection removed
+stripes.pdf -> stripes.pdf   protection removed
+table.pdf -> table.pdf   protection removed
+twosize.pdf -> twosize.pdf   protection removed
+vertical.pdf -> vertical.pdf   protection removed
+watermark-before-the-window.pdf -> watermark-before-the-window.pdf   protection removed
+xfa-flow.pdf   Failed: This is an XFA form. Make a regular PDF copy first (File › Save as a Regular PDF…), then prepare that.
+xfa-imm1344e.pdf   Failed: This is an XFA form. Make a regular PDF copy first (File › Save as a Regular PDF…), then prepare that.
+xfa-scripts.pdf   Failed: This is an XFA form. Make a regular PDF copy first (File › Save as a Regular PDF…), then prepare that.

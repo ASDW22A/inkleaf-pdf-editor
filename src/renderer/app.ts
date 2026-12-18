@@ -476,7 +476,10 @@ async function runMacroCommand(): Promise<void> {
       }
       const { prepare } = await import('./prepare-to-send');
       const out = await prepare(bytes, { keepFormFillable: step.settings.keepFormFillable !== false } as never);
-      return { bytes: out.bytes, note: 'protection removed' };
+      // the row says what the copy is not: a signature in it no longer holds,
+      // and protection that was on the original is not on the copy
+      const notes = [out.report.kept.signatures ? 'signature no longer holds' : '', 'protection removed'].filter(Boolean);
+      return { bytes: out.bytes, note: notes.join(', ') };
     },
     convert: async (kind, bytes, d) => {
       const { loadPdf } = await import('./pdf');
@@ -4104,7 +4107,8 @@ async function start() {
             }
             const { prepare } = await import('./prepare-to-send');
             const out = await prepare(bytes, { keepFormFillable: step.settings.keepFormFillable !== false } as never);
-            return { bytes: out.bytes, note: 'protection removed' };
+            const notes = [out.report.kept.signatures ? 'signature no longer holds' : '', 'protection removed'].filter(Boolean);
+            return { bytes: out.bytes, note: notes.join(', ') };
           },
           convert: async (kind, bytes, d) => {
             const { loadPdf } = await import('./pdf');

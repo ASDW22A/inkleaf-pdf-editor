@@ -32,8 +32,17 @@ rather than a diff to apply; this is the record of what was actually done.
   send. Withdrawn as 3.4.72 and shipped as 3.4.73 with that entry, with the
   flattening section and the form choice hidden when a file has nothing to
   flatten, and with "Open in a new tab" as the primary result button.
-- **Not covered here:** Check signatures on a signed original - the fixture in
-  this suite is unsigned, so that case still needs a signed file.
+- **A signed original (3.4.86):** the copy is a new file, so a signature in it
+  no longer holds, and the window says so before it writes anything ("This PDF
+  is digitally signed. The prepared copy will show the signature as the document
+  having changed, not as valid."). That sentence shipped in 3.4.73 but had never
+  been tested, because there was no signed fixture. There is now:
+  `tests/fixtures/signed.pdf`, made by `tests/fixtures-src/signed/make.mjs` - a
+  signature field carrying a value, which is what the app reads, and explicitly
+  not a cryptographic signature. What 3.4.86 adds is the same statement in the
+  run's report: a macro that prepares a signed file writes "signature no longer
+  holds" in that file's row, so the person reading the report tomorrow sees it
+  too. The original is byte-identical afterwards.
 
 ## Resizing a placed picture with Select - v3.4.74
 
@@ -294,6 +303,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.82 | Compress says the size first | shipped |
 | 3.4.84 | An answer typed during a save stays unsaved | shipped |
 | 3.4.85 | A print the form refuses | shipped |
+| 3.4.86 | Prepare to send says what it does to a signature | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

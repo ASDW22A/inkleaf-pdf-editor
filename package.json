@@ -1,7 +1,7 @@
 {
   "name": "inkleaf",
   "productName": "Inkleaf",
-  "version": "3.4.85",
+  "version": "3.4.86",
   "description": "A free, open-source, offline PDF editor: edit text, annotate, sign, fill and build forms, OCR, compress, compare and convert.",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/priyanshdas/inkleaf",
@@ -58,7 +58,8 @@
     "test:compress-estimate": "node scripts/build.mjs && xvfb-run -a node tests/compress-estimate.mjs",
     "test:update-policy": "esbuild tests/update-policy.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/update-policy.mjs && node .test-build/update-policy.mjs",
     "test:save-window": "node scripts/build.mjs && xvfb-run -a node tests/save-window.mjs",
-    "test:print-refused": "node scripts/build.mjs && xvfb-run -a node tests/print-refused.mjs"
+    "test:print-refused": "node scripts/build.mjs && xvfb-run -a node tests/print-refused.mjs",
+    "test:prepare-signed": "node scripts/build.mjs && xvfb-run -a node tests/prepare-signed.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
