@@ -118,3 +118,6 @@ jobs:
 
       - name: An answer typed while a save is written
         run: npm run test:save-window
+
+      - name: A print the form refuses
+        run: npm run test:print-refused

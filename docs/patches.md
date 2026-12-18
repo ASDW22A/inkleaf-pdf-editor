@@ -246,6 +246,32 @@ rather than a diff to apply; this is the record of what was actually done.
   snapshot - which is the bug 3.4.54 fixed - and green when the snapshot is
   honoured.
 
+## A print the form refuses ends in a stated result - v3.4.85
+
+- **Behaviour:** a form's own prePrint check runs before anything is built or
+  sent. If the form says anything - "Validation Error", a warning, a last
+  question answered - the print ends there, in one window that says so, and
+  nothing reaches a printer or the print dialog. If the form never answers at
+  all, the print ends the same way rather than waiting forever.
+- **The words, approved before shipping:** title "The form stopped the print" /
+  "أوقف النموذج الطباعة"; body "The form's own check stopped the print, so
+  nothing was sent to the printer. {message}" / "أوقف فحص النموذج الطباعة، فلم
+  يُرسل شيء إلى الطابعة. {message}", where {message} is the form's own words in
+  its own language. One button, Close: a form that refused is making a decision,
+  and a way round it would make the check theatre.
+- **The bound, and why it is generous:** the form gets 60 seconds to start and 2
+  minutes for the check itself. A slow form must make the print wait, not lose
+  it; only a form that speaks or goes silent for two minutes ends the print. The
+  never-answered wording is its own sentence ("The form's check did not
+  respond.") rather than a fragment hung off the other.
+- **Tests prove:** `tests/print-refused.mjs` (7 checks in the app on the IMM 1344
+  form: a year of letters, the print ends in the stated window, the words say
+  nothing was sent, the form's own words are in it, no preview is built, nothing
+  spins after the window is closed, no page errors).
+- **Known gap:** the form's message box is raised while its queued work runs, so
+  the flush had to move inside the hold; a form that raises a box outside that
+  window (from a timer, say) would still show it as an ordinary dialog.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -267,6 +293,7 @@ rather than a diff to apply; this is the record of what was actually done.
 | 3.4.79 | A paragraph is edited on its own edge | shipped |
 | 3.4.82 | Compress says the size first | shipped |
 | 3.4.84 | An answer typed during a save stays unsaved | shipped |
+| 3.4.85 | A print the form refuses | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red

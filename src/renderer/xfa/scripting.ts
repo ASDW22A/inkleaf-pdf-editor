@@ -214,12 +214,12 @@ export class FormScripts {
    * the save still reported success. A form that hasn't come up in time ends
    * the save instead of losing the answer.
    */
-  async saving(work: () => Promise<void>): Promise<string | null> {
+  async saving(work: () => Promise<void>, startWaitMs = SAVE_START_WAIT, slowMessage?: string): Promise<string | null> {
     const asked: { reason: string | null } = { reason: null };
     this.asked = asked;
     try {
-      if (!(await this.started(SAVE_START_WAIT))) {
-        throw new Error(t('The form is still starting, so nothing was saved. Try again in a moment.'));
+      if (!(await this.started(startWaitMs))) {
+        throw new Error(slowMessage ?? t('The form is still starting, so nothing was saved. Try again in a moment.'));
       }
       await work();
       return asked.reason;

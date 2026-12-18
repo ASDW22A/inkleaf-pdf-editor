@@ -21,6 +21,14 @@ import { h, modal } from './ui';
 /** Print resolution. 200 dpi is crisp on paper without huge memory use. */
 const DPI = 200;
 const MAX_SIDE = 4200;
+/**
+ * How long a form gets before a print is given up on. Both are generous on
+ * purpose: a form that is merely slow must make the print wait, and only a form
+ * that says something (or answers nothing at all for two minutes) loses it.
+ */
+const PRINT_START_WAIT = 60_000;
+const PRINT_CHECK_WAIT = 120_000;
+
 /** The preview's sheets: enough to read, quick to draw again. */
 const PREVIEW_DPI = 48;
 
@@ -37,8 +45,37 @@ export async function printDocument(doc: EditorDoc, progress: (done: number, tot
   const { scriptsOf } = await import('./xfa/scripting');
   const scripts = scriptsOf(xfaOf(doc));
   if (scripts && !scripts.failed) {
-    await scripts.flush();
-    await scripts.before('prePrint');
+    // The form's own check runs here, and it must end in one stated result
+    // rather than waiting behind a box the person may never see. A print is not
+    // a save: nothing may reach a printer or the print dialog the form refused,
+    // so a form that says anything stops the print before the preview is built,
+    // and a form that never answers ends the same way instead of hanging.
+    let stopped: string | null = null;
+    try {
+      // the flush is inside the hold as well: the form's own check can speak
+      // while its queued work runs, not only inside before('prePrint')
+      stopped = await scripts.saving(
+        async () => {
+          await scripts.flush();
+          // the check itself gets a long bound: a form that is merely slow
+          // should make the print wait, not lose it
+          const late = new Promise<void>((resolve) => { window.setTimeout(resolve, PRINT_CHECK_WAIT); });
+          await Promise.race([scripts.before('prePrint'), late]);
+        },
+        PRINT_START_WAIT,
+        t('The form’s check did not respond.'),
+      );
+    } catch (err) {
+      stopped = err instanceof Error ? err.message : String(err);
+    }
+    if (stopped !== null) {
+      await modal({
+        title: t('The form stopped the print'),
+        body: t('The form’s own check stopped the print, so nothing was sent to the printer. {message}', { message: stopped || t('The form’s check did not respond.') }),
+        buttons: [{ label: t('Close'), value: 'close', primary: true }],
+      });
+      return;
+    }
   }
   try {
     await printPages(doc, progress, current, selected, beforePreview);
