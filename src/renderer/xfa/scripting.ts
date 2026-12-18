@@ -76,6 +76,13 @@ function onlyNumbers(input: HTMLInputElement) {
  */
 const grown = new Set<string>();
 
+/**
+ * How long a save waits for a form's own scripts to start before it says so
+ * instead of writing a file without the answers on screen. This form's scripts
+ * take about five seconds; a slower machine gets several times that.
+ */
+const SAVE_START_WAIT = 20_000;
+
 export class FormScripts {
   private worker: Worker;
   private nextId = 1;
@@ -200,15 +207,37 @@ export class FormScripts {
    * the save: its own words are returned as the reason, and the caller writes
    * nothing, so the file on disk stays as it was. The box is not shown as a
    * dialog of its own, because the save ends with that one stated result.
+   *
+   * The form's scripts have to be up first. Until they are, the fields on
+   * screen are not linked to the engine, so the field being typed in can't be
+   * handed over and its answer would be left out of what gets written while
+   * the save still reported success. A form that hasn't come up in time ends
+   * the save instead of losing the answer.
    */
   async saving(work: () => Promise<void>): Promise<string | null> {
     const asked: { reason: string | null } = { reason: null };
     this.asked = asked;
     try {
+      if (!(await this.started(SAVE_START_WAIT))) {
+        throw new Error(t('The form is still starting, so nothing was saved. Try again in a moment.'));
+      }
       await work();
       return asked.reason;
     } finally {
       this.asked = null;
+    }
+  }
+
+  /** True once the form's scripts have started (or given up), within `ms`. */
+  private async started(ms: number): Promise<boolean> {
+    let timer = 0;
+    const late = new Promise<boolean>((resolve) => {
+      timer = window.setTimeout(() => resolve(false), ms);
+    });
+    try {
+      return await Promise.race([this.ready.then(() => true), late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
