@@ -68,6 +68,28 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * with a size, a colour, an opacity and a diagonal flag; that becomes a text
  * watermark at 45° when it was diagonal, and at nothing else it would lose.
  */
+/**
+ * A decor block, in the shape the current build writes, whatever version it
+ * came out of. This is the one decoder: every reader of a decor block from a
+ * file goes through it, and nothing else parses an older shape.
+ *
+ * Documented defaults for what an older writer could leave out:
+ *   - no block at all          -> null (nothing to draw)
+ *   - text as a bare string    -> that string, 72pt, the default colour, rotated
+ *                                 only if `diagonal` was set (the shape before
+ *                                 this window existed)
+ *   - text object without words-> an empty string, so the mark falls back to its
+ *                                 picture or draws nothing
+ *   - no font                  -> 'sans'; no family -> none; bold/italic false
+ *   - no range, or a range with from/to and no text -> that range, in the
+ *                                 control's shape; no pages list is kept
+ *   - no scaleMode             -> 'page'; no scale -> the layer's default
+ *   - no anchor                -> 'center'; no offsets -> 0
+ */
+export function decodeWatermark(raw: unknown, layer: WatermarkLayer): Watermark | null {
+  return normalizeWatermark(raw, layer);
+}
+
 export function normalizeWatermark(raw: unknown, layer: WatermarkLayer): Watermark | null {
   if (!isRecord(raw)) return null;
   const base = defaultWatermark(layer);
@@ -146,10 +168,14 @@ function normalizeRange(raw: unknown): PageRange {
  * page" was settled in the window, when there was a page on screen, and saving
  * later has no page on screen to ask.
  */
-function pagesOf(range: PageRange, total: number, current: number | null): number[] {
-  const kept = (range as { pages?: number[] }).pages;
+function pagesOf(range: PageRange | undefined, total: number, current: number | null): number[] {
+  // read through the same conversion the window uses: a mark saved by an
+  // earlier build has a range with from/to and no pages, and one older still
+  // has no range at all - both are every page, and both must export
+  const choice = normalizeRange(range);
+  const kept = (choice as { pages?: number[] }).pages;
   if (Array.isArray(kept)) return kept;
-  return resolvePageRange(range, total, current).pages;
+  return resolvePageRange(choice, total, current).pages;
 }
 
 /**
@@ -179,8 +205,12 @@ const MAX_TILES = 400;
  * The marks one page gets from a watermark, in that page's user space. Empty
  * when the watermark is on other pages, or has nothing to draw.
  */
-export function watermarkMarks(doc: EditorDoc, ref: PageRef, w: Watermark | null): DecorMarks {
+export function watermarkMarks(doc: EditorDoc, ref: PageRef, raw: Watermark | null): DecorMarks {
   const out: DecorMarks = { behind: [], front: [] };
+  // every mark is decoded on the way in: a mark that came out of a file saved
+  // by an earlier build is in that build's shape, and nothing below here may
+  // assume today's
+  const w = raw ? decodeWatermark(raw, raw.behind ? 'background' : 'watermark') : null;
   if (!w) return out;
   const index = doc.pageIndex(ref.id);
   if (index < 0) return out;

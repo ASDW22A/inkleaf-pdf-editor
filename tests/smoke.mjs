@@ -2400,7 +2400,7 @@ async function ownMarksTest() {
   ({ app, win, errors } = await launch(first));
   await waitForPages(win);
   await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).length >= 7; }, null, { timeout: 8000 }).catch(() => {});
-  const back = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return { types: d.annots(d.pages[0].id).map((a) => a.type).sort(), decor: d.decor.watermark?.text, dirty: d.dirty, images: d.annots(d.pages[0].id).filter((a) => a.type === 'image').map((a) => d.assets.get(a.asset)?.width) }; });
+  const back = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return { types: d.annots(d.pages[0].id).map((a) => a.type).sort(), decor: d.decor.watermark?.text?.text, dirty: d.dirty, images: d.annots(d.pages[0].id).filter((a) => a.type === 'image').map((a) => d.assets.get(a.asset)?.width) }; });
   check('every mark comes back, editable', JSON.stringify(back.types) === JSON.stringify(['image', 'ink', 'markup', 'rect', 'replace', 'stamp', 'text']), JSON.stringify(back.types));
   check('pictures come back as pictures', back.images[0] === 40, JSON.stringify(back.images));
   check('the watermark comes back as a watermark', back.decor === 'DRAFT');
