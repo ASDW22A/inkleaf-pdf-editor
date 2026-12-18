@@ -81,6 +81,29 @@ fs.mkdirSync(dir, { recursive: true });
 const sorted = Object.fromEntries([...strings].sort((a, b) => a[1].localeCompare(b[1])));
 fs.writeFileSync(path.join(dir, 'strings.json'), JSON.stringify(sorted, null, 1) + '\n');
 
+// Two things a catalogue must never do. It must not list the same key twice: a
+// JSON reader keeps the last one, so a duplicate quietly drops a translation and
+// the count still looks right. And it must not leave a string in strings.json
+// with no Arabic line at all - the app falls back to English, which reads as a
+// missing translation to whoever is looking at it.
+const problems = [];
+for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+  const seen = new Map();
+  for (const m of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^\s*"([^"]+)"\s*:/gm)) {
+    seen.set(m[1], (seen.get(m[1]) ?? 0) + 1);
+  }
+  const twice = [...seen].filter(([, n]) => n > 1).map(([k]) => k);
+  if (twice.length) problems.push(`${f}: ${twice.length} key(s) listed twice: ${twice.slice(0, 5).join(', ')}`);
+}
+const arabic = JSON.parse(fs.readFileSync(path.join(dir, 'ar.json'), 'utf8')).strings ?? {};
+const untranslated = Object.entries(sorted).filter(([k]) => !arabic[k]);
+if (untranslated.length) {
+  const few = untranslated.slice(0, 5).map(([k, text]) => `${k} "${text}"`).join(', ');
+  problems.push(`ar.json has no line for ${untranslated.length} string(s): ${few}`);
+}
+for (const p of problems) console.error(`i18n: ${p}`);
+if (problems.length) process.exitCode = 1;
+
 const missingFor = process.argv.indexOf('--missing');
 if (missingFor > 0) {
   const code = process.argv[missingFor + 1];
