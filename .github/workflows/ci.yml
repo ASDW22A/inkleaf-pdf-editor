@@ -156,3 +156,7 @@ jobs:
       # two windows on one file: the second save asks instead of replacing
       - name: Two windows on one file
         run: npm run test:two-windows
+
+      # an undone XFA answer shows the form's own formatting, not the raw value
+      - name: An undone XFA answer keeps its formatting
+        run: npm run test:xfa-undo

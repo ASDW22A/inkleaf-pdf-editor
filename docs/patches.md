@@ -532,6 +532,12 @@ exists at all.
   and the bar shows that edge. Alignment is not sticky on the pen.
 - **A reply note outside every redaction box survives the save.** Replies used to
   be dropped with their comment regardless of where they sat.
+- **An undone XFA answer shows the form's formatting** ("$1,234.50", not
+  "1234.5"). Display only; the data was always right. `tests/xfa-undo-display`
+  proves it on the fixture's own display-pattern fields, which were there all
+  along inside a Flate-compressed XFA packet - searching the PDF's bytes for a
+  `<picture>` element finds nothing, which is why the first pass thought no
+  fixture existed.
 
 **Repairing older files:** Arabic typed into a text box, an edited line, a header
 or footer, or a watermark in a file saved by builds before 3.4.70 can have the
@@ -546,12 +552,6 @@ be retyped. Form fields were never affected.
 `dialog-frame`, which had suites that nothing ran. `tests/arabic-textlayer.mjs`
 is the one that closes the hole the ligature suite left: 42 words covering the
 shared glyph body of ب ت ث ن ي.
-
-**Held back, not shipped:** an undone XFA answer showing the form's formatting
-("$1,234.50" instead of "1234.5") is a real defect with a real fix, and it is not
-in this build. The repo's three XFA fixtures carry no display-pattern field, so
-the change could not be tested, and it is the one part of the batch most likely
-to touch someone filling a form. It goes into 3.4.93 with a proper fixture.
 
 **Known gaps, recorded not fixed:** `core/src/redact_doc.rs` still drops a
 comment's replies for comments the app has not adopted; a saved reply loses its

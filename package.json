@@ -71,7 +71,8 @@
     "test:two-windows": "node scripts/build.mjs && xvfb-run -a node tests/two-windows-same-file.mjs",
     "test:page-cursor": "node scripts/build.mjs && xvfb-run -a node tests/page-cursor.mjs",
     "test:redact-notes": "node scripts/build.mjs && xvfb-run -a node tests/redact-notes.mjs",
-    "test:replace-picture": "node scripts/build.mjs && xvfb-run -a node tests/replace-picture.mjs"
+    "test:replace-picture": "node scripts/build.mjs && xvfb-run -a node tests/replace-picture.mjs",
+    "test:xfa-undo": "node scripts/build.mjs && xvfb-run -a node tests/xfa-undo-display.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
