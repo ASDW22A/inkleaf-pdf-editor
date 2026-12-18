@@ -479,6 +479,9 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
         h('div', { class: 'wm-template-row' }, templateSelect, saveTemplate, deleteTemplate))),
     h('div', { class: 'wm-body' },
       h('div', { class: 'wm-controls' },
+        // which pages first: it is the thing most people change, and at a
+        // laptop's height everything below it is a scroll away
+        h('div', { class: 'wm-range' }, range.el),
         h('label', { class: 'check strong' }, textRadio, ` ${t('Text')}`),
         textInput,
         textSection,
@@ -493,7 +496,6 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
         h('div', { class: 'wm-position' },
           h('div', { class: 'wm-anchor-wrap' }, anchorGrid),
           h('div', { class: 'wm-offsets' }, h('label', { class: 'field' }, offsetXLabel, offsetX), h('label', { class: 'field' }, offsetYLabel, offsetY))),
-        h('div', { class: 'wm-range' }, range.el),
         h('label', { class: 'check' }, showPreview, ` ${t('Show Preview')}`)),
       previewPanel));
 

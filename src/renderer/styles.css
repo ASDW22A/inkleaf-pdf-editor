@@ -3428,6 +3428,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .page-range-error.page-range-note { color: var(--ink-3); }
 /* a range, a size, a percentage: isolated so the bidi algorithm cannot turn 1-31 into 31-1 */
 .ltr-run { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.page-range-sample p { margin: 0; }
 
 /* --- Set Page Dimensions (crop-window.ts) ------------------------------------------------ */
 /* Foxit's crop window: the page with the box on it on one side, the numbers on

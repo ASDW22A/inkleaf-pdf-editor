@@ -79,7 +79,9 @@ const sides = await win.evaluate(() => {
 check('the controls are on the right and the preview on the left', sides.controlsRight, JSON.stringify(sides));
 
 // type the words, turn them, and make them see-through
-await win.fill('.wm-controls input.field-input:not([type="number"])', 'سري للغاية');
+// the words field, by what makes it that field: the range's own text input is
+// also a text input, and it comes first now that Pages leads the column
+await win.fill('.wm-controls input[maxlength="120"]', 'سري للغاية');
 await win.evaluate(() => {
   const rotation = [...document.querySelectorAll('.wm-controls input[type="number"]')].find((i) => i.value === '0');
   if (rotation) { rotation.value = '45'; rotation.dispatchEvent(new Event('input', { bubbles: true })); }

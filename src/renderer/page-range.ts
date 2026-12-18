@@ -102,9 +102,11 @@ export function pageRange(options: PageRangeOptions = {}): PageRangeControl {
     'aria-describedby': `${hintId} ${errorId}`,
   }) as HTMLInputElement;
 
-  const sample = h('p', { class: 'field-hint page-range-sample', id: hintId, hidden: options.noSample },
-    h('span', {}, t('Sample:')), ' ', h('span', { dir: 'ltr', class: 'ltr-run' }, '1,5-9,12'),
-    ' · ', h('span', {}, t('open ends:')), ' ', h('span', { dir: 'ltr', class: 'ltr-run' }, '5-, -3'));
+  // each example is its own line, label first and numbers in one left-to-right
+  // run: mixed into one RTL line, "5-" reads as "-5" and the examples swap ends
+  const sample = h('div', { class: 'field-hint page-range-sample', id: hintId, hidden: options.noSample },
+    h('p', {}, h('span', {}, t('Sample:')), ' ', h('span', { dir: 'ltr', class: 'ltr-run' }, '1,5-9,12')),
+    h('p', {}, h('span', {}, t('open ends:')), ' ', h('span', { dir: 'ltr', class: 'ltr-run' }, '5-, -3')));
 
   const subset = h('select', { class: 'field-input page-range-subset', 'aria-label': t('Which pages') },
     new Option(t('All pages in the range'), 'all'),
