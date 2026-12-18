@@ -3164,6 +3164,7 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
   tools: () => [
     { label: t('Recognise text (OCR)…'), icon: 'scan-text', command: 'ocr', action: () => run('ocr') },
     { label: t('Compress…'), icon: 'file-archive', command: 'compress', action: () => run('compress') },
+    { label: t('Prepare to send…'), icon: 'send', command: 'prepare-to-send', action: () => run('prepare-to-send') },
     { label: t('Password protect…'), icon: 'shield-check', command: 'protect', action: () => run('protect') },
     { label: t('Share securely…'), icon: 'qr-code', command: 'secure-share', action: () => run('secure-share') },
     { label: t('Add watermark…'), icon: 'droplets', command: 'watermark', action: () => run('watermark') },

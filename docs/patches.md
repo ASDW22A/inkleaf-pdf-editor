@@ -5,7 +5,7 @@ to land it on today's tree, and what its tests prove. The patches were written
 against an older tree, so most of them arrive as a specification to implement
 rather than a diff to apply; this is the record of what was actually done.
 
-## Prepare to send - v3.4.72
+## Prepare to send - v3.4.73
 
 - **Behaviour:** Tools > Prepare to Send makes a copy that is safe to hand over
   and leaves the document you have open exactly as it is. The copy drops the
@@ -26,6 +26,12 @@ rather than a diff to apply; this is the record of what was actually done.
   what it removes; the copy is written through the app's own save path; the file
   on disk is byte for byte unchanged by hash; the copy opens with no marks, no
   form field, and a click where the field was starts no typing).
+- **Fixed after the first build was withdrawn:** the Tools menu the person
+  actually clicks is the hand-built list in app.ts, not the shared MENU table,
+  so the first cut had the ribbon button and All Tools but no Tools > Prepare to
+  send. Withdrawn as 3.4.72 and shipped as 3.4.73 with that entry, with the
+  flattening section and the form choice hidden when a file has nothing to
+  flatten, and with "Open in a new tab" as the primary result button.
 - **Not covered here:** Check signatures on a signed original - the fixture in
   this suite is unsigned, so that case still needs a signed file.
 

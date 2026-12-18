@@ -103,3 +103,6 @@ jobs:
 
       - name: End-to-end tests
         run: xvfb-run -a npm test
+
+      - name: Prepare to send, in the app
+        run: npm run test:prepare-app

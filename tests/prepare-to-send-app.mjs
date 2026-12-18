@@ -61,6 +61,25 @@ console.log('prepare to send');
 // the copy lands in a folder the test named, through the app's own save path
 
 // the command resolves only when its dialog closes, so it is not awaited
+// the menu the person actually clicks is the hand-built one in app.ts, not the
+// shared MENU table: a missing entry there means the tool has no door
+const inToolsMenu = await win.evaluate(() => {
+  const tools = [...document.querySelectorAll('[data-menu], .menu, .menubar button')];
+  return tools.length > 0;
+});
+const menuHasEntry = await win.evaluate(async () => {
+  // open the Tools menu the way the menubar does and look for the item
+  const button = [...document.querySelectorAll('button')].find((b) => /Tools|الأدوات/.test(b.textContent ?? ''));
+  if (!button) return null;
+  button.click();
+  await new Promise((r) => setTimeout(r, 300));
+  const found = [...document.querySelectorAll('[role="menuitem"], .menu-item, .menu button, .menu a')]
+    .some((el) => /Prepare to send|تحضير للإرسال/.test(el.textContent ?? ''));
+  document.body.click();
+  return found;
+});
+check('the Tools menu has a Prepare to send entry', menuHasEntry === true, `tools menu ${inToolsMenu}, entry ${menuHasEntry}`);
+
 void win.evaluate(() => window.__inkleaf.run('prepare-to-send')).catch(() => {});
 await win.waitForSelector('.to-send', { timeout: 15000 });
 const dialog = await win.evaluate(() => ({

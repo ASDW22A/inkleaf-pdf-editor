@@ -201,13 +201,19 @@ async function dialogBody(report: PrepareReport, keepFormFillable: boolean, name
     h('p', { class: 'modal-text' }, t('The copy is saved as “{name}”.', { name: sentName(name) })),
     h('div', { class: 'field-label' }, t('Removed from the copy')),
     h('div', { class: 'to-send-rows' }, ...removeRows),
-    h('div', { class: 'field-label' }, t('Flattened into the page')),
-    h('div', { class: 'to-send-rows' },
-      row(t('Annotations'), report.flattened.annotations),
-      row(t('Form fields'), report.flattened.fields)),
-    h('p', { class: 'field-hint' }, t('They look the same and cannot be edited afterwards.')),
-    h('p', { class: 'field-hint' }, t('What you drew on the pages stays exactly as it is, but this copy won’t be editable in InkLeaf again.')),
-    h('label', { class: 'check' }, formChoice, t(' Keep the form fillable')),
+    // a file with nothing to flatten does not need a section about flattening,
+    // and a form choice with no form to keep is a question with no answer
+    ...(report.flattened.annotations || report.flattened.fields
+      ? [
+        h('div', { class: 'field-label' }, t('Flattened into the page')),
+        h('div', { class: 'to-send-rows' },
+          row(t('Annotations'), report.flattened.annotations),
+          row(t('Form fields'), report.flattened.fields)),
+        h('p', { class: 'field-hint' }, t('They look the same and cannot be edited afterwards.')),
+        h('p', { class: 'field-hint' }, t('What you drew on the pages stays exactly as it is, but this copy won’t be editable in InkLeaf again.')),
+        report.kept.fields ? h('label', { class: 'check' }, formChoice, t(' Keep the form fillable')) : null,
+      ].filter(Boolean)
+      : []),
     h('div', { class: 'field-label' }, t('Kept as it is')),
     h('p', { class: 'field-hint' }, t('The pages, the text, the bookmarks, the links and the page boxes.')),
     report.kept.comments
@@ -285,8 +291,8 @@ export async function prepareToSendDialog(doc: EditorDoc, host: ToolHost): Promi
     ].filter(Boolean).join(' '),
     buttons: [
       { label: t('Close'), value: 'close' },
-      { label: t('Open in a new tab'), value: 'open' },
-      { label: t('Show in folder'), value: 'folder', primary: true },
+      { label: t('Show in folder'), value: 'folder' },
+      { label: t('Open in a new tab'), value: 'open', primary: true },
     ],
   });
   if (done === 'open') await host.openBytes(prepared.bytes, sentName(doc.name));
