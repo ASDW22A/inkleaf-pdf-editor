@@ -485,6 +485,78 @@ pass, and one of them could not even run.
 Whole-tree CI on 191cc40 is green: every step, including the two new suites
 (Selection and drag feel, One frame for every dialog).
 
+## The overnight batch - v3.4.92
+
+Ten changes from the overnight fix wave and two audits, merged one at a time and
+each gated on the tree it landed on. Two of them are the reason this release
+exists at all.
+
+- **A replaced picture stays replaced, and the old one is gone.** Replacing a
+  picture in the object panel used to draw a white box over the photo and leave a
+  black image in the file; replacing it from the inspector did nothing at all
+  while the app showed the new picture. Both routes now carry their own cover -
+  the box the save takes the old picture out with - painted under the picture on
+  screen and in the file, a point wider on every side and clamped to the page.
+  Copies of such a mark carry no cover, so pasting one never blanks a page.
+- **Two windows on one file no longer overwrite each other in silence.** The
+  on-disk stamp was one map shared by every window, so the second window's save
+  compared equal to the stamp the first had just written and replaced it without
+  a prompt. Each window keeps its own now, and a restored tab gets one on the
+  first save it makes. The prompt no longer blames "another program", because in
+  this case the other writer is this app.
+- **A protected PDF asks before a save takes its protection away.** Keep
+  Protection, Save a Copy is the default: the copy is written beside the original
+  as "(copy, still protected).pdf" with the file's real permission bits, and the
+  tab carries on as the copy. Cancel writes nothing.
+- **An Arabic password with bidi punctuation works.** "كلمة-السر-٢٠٢٦" could
+  neither protect nor open a file, because SASLprep refuses it and lopdf reported
+  that as "decryption error". lopdf 0.47.0 is vendored with one hunk that hashes
+  the password's own bytes when SASLprep refuses - what qpdf, poppler and pdf.js
+  do anyway. `core/vendor/README.md` documents the change and its one limit.
+- **The scanner dead end is gone.** With a driver that never answers, the dialog
+  used to sit on "Looking for scanners…" for a minute with Scan page looking
+  live. The search is bounded as a whole (8 s), the backstop behind it at 10 s,
+  and with no device the list says so, the buttons are greyed, and the dialog
+  points at the camera and photos. Disabled buttons now read as disabled on the
+  dark theme too - the fill carries it, not only the ink.
+- **A narrow window folds what does not fit** instead of cutting it: the command
+  bar gathers the overflow behind a "…", the rail scrolls with a fade and keeps
+  its show-names button, the ribbon gets a chevron.
+- **A picked thumbnail is a cursor, not a selection.** After a plain click and a
+  move to another page, Rotate and Extract acted on the stale pick and two rings
+  stayed lit. A lone pick now follows the current page; a Shift range or two or
+  more pages still stays put. The page mark and the box hold the page you asked
+  for while a jump travels.
+- **A new text box follows its words.** In an Arabic document a new box used to
+  open flush left and stay left; it now takes the edge of its first strong letter
+  and the bar shows that edge. Alignment is not sticky on the pen.
+- **A reply note outside every redaction box survives the save.** Replies used to
+  be dropped with their comment regardless of where they sat.
+- **An undone XFA answer shows the form's formatting** ("$1,234.50", not
+  "1234.5"). Display only; the data was always right.
+
+**Repairing older files:** Arabic typed into a text box, an edited line, a header
+or footer, or a watermark in a file saved by builds before 3.4.70 can have the
+wrong text layer baked in, so search and copy give the wrong word. Opening such a
+file in this build and saving it repairs it. A file whose marks were flattened -
+printed to a new PDF, or run through another tool - cannot be repaired and has to
+be retyped. Form fields were never affected.
+
+**Test coverage added:** `scan-dialog-routes`, `arabic-textlayer`,
+`two-windows-same-file`, `page-cursor`, `new-text-box-align`, `redact-notes`,
+`replace-picture`, `protected-save`, plus CI steps for `layout-narrow` and
+`dialog-frame`, which had suites that nothing ran. `tests/arabic-textlayer.mjs`
+is the one that closes the hole the ligature suite left: 42 words covering the
+shared glyph body of ب ت ث ن ي.
+
+**Known gaps, recorded not fixed:** the XFA undo formatting change has no
+automated test - the repo's XFA fixtures have no display-pattern field and
+building one did not fit the night; `core/src/redact_doc.rs` still drops a
+comment's replies for comments the app has not adopted; a saved reply loses its
+"in reply to" link even when nothing is redacted; a disabled button sweep for
+normal-use controls is still owed. Not run in this environment: the smoke
+suite's PDF/A step (pikepdf 9.5.2 has no `pdfa` extra).
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -513,6 +585,7 @@ Whole-tree CI on 191cc40 is green: every step, including the two new suites
 | 3.4.89 | The proof of the silent install | shipped |
 | 3.4.90 | Micro-refinement, first batch (ribbon, drag, dialogs, Arabic) | **withdrawn** - CI red on a check, not the app |
 | 3.4.91 | Micro-refinement, first batch | shipped |
+| 3.4.92 | The overnight batch (replace picture, two windows, protected save, Arabic password, scan, layout) | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
