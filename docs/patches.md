@@ -21,7 +21,7 @@ rather than a diff to apply; this is the record of what was actually done.
   fields, the four page boxes, white-margin removal, the range with mixed page
   shapes, and Cancel. `tests/crop-window.mjs`, `tests/page-select.mjs`.
 
-## Watermark and background window - v3.4.64
+## Watermark and background window - v3.4.65
 
 - **Behaviour:** Tools > Add Watermark opens a window with the words or a
   picture, the page it goes on, the six page-range modes, templates, and a live
@@ -60,6 +60,33 @@ rather than a diff to apply; this is the record of what was actually done.
   with an older header gets one from the window, and the saved page carries
   exactly one header - the window's.
 
+## Links - v3.4.67
+
+- **Behaviour:** the Link tool draws a box and Create Link opens on it with four
+  destinations - a web address, a page in the document, a named position, an
+  email with subject and body - plus a border and a highlight. Links are real
+  PDF /Link annotations, so every reader follows them; a link the file came with
+  is picked up, can be changed or deleted, and is never doubled on save.
+  Dangerous schemes (javascript:, vbscript:, file:, data:) are refused.
+- **Adaptation:** the series arrived as seven patches and did not apply cleanly
+  in fourteen files; the union and menu entries, the types, the inspector's
+  name for the tool and the app wiring were placed by hand. Two things were
+  added beyond the patch: the refusal is enforced where the link is written,
+  not only where it is typed, so a file that arrives carrying a javascript:
+  link does not keep it; and vbscript: joined the refusal list. The stylesheet
+  block is applied whole - appending only the lines that were not already
+  present split rules in half and left the choices unable to stack.
+- **Tests prove:** `tests/link-format.mjs` (44 checks: five link kinds written
+  and read back, the name tree untouched, a link to a left-out page dropped,
+  saving twice not doubling, the refusal list), `tests/link-guard.mjs` (8: what
+  a document may open), and `tests/link-ui.mjs` (58: the tool, the dialog, the
+  link on the page and in the saved file, the panel, undo and redo, the file's
+  own link picked up, and the dialog opaque over a dimmed page from the first
+  frame).
+
+A release is tested as shipped, not as a set of changes each tested alone: the
+gate runs last, on the exact tree that gets pushed, after every change that will
+ride with it is on the branch.
 ## Bookmarks from a document's own headings - v3.4.68
 
 - **Behaviour:** a document is read for its headings - by size, weight and
@@ -80,38 +107,7 @@ rather than a diff to apply; this is the record of what was actually done.
   file and shown as a tree, one undo taking them away, no page errors, and a
   document with no headings opening no sheet and writing nothing.
 
-## Copying a shaped line in reading order - v3.4.71
-
-- **Behaviour:** a copy of a page's words comes out the way the page shows it.
-  When the selection is inside a page's text layer, the words are put back in
-  reading order: grouped into columns first (a gutter is several line heights, a
-  word space is a fraction of one), each column read in the page's own
-  direction, then each line from the right for right-to-left and from the left
-  otherwise, with a Latin word inside an Arabic line keeping its own order,
-  brackets and dashes taking no space, and the page's own spaces preserved once
-  each. Presentation forms are decoded on the way out, so the clipboard holds
-  the letters the page draws rather than the joined forms the file stores.
-- **Where it lives:** in the copy path (`src/renderer/copy-order.ts`, installed
-  from app.ts), not in the text stream. The patch's stream wrapper put pdf.js's
-  own text content into a shape it does not expect and crashed its annotation
-  editor manager with a TypeError reading `vertical`; the order belongs to what
-  is copied, not to how the page streams, and the reader's input is untouched.
-- **What the browser-made fixture exposed:** three faults our own fixture could
-  not produce - the clipboard held presentation forms, a mixed Arabic-Latin
-  line spelled its Latin backwards (direction was decided by counting letters,
-  and now by the first strong character), and spaces that Chromium writes as
-  their own pieces were dropped, running words together.
-- **Tests prove:** `tests/copy-order.mjs` (twelve geometric checks: a reversed
-  line, the same line in shuffled arrival order, a left-to-right line
-  untouched, two lines, touching runs, a selection across a column break, a
-  right-to-left page's columns, a line starting with a number, a line starting
-  with a bracket, the page's own spaces, no doubled spaces, an empty
-  selection), and `tests/copy-arabic-chrome.mjs` (five, on
-  `tests/fixtures/chrome-arabic.pdf`, which is printed by Chromium itself and
-  whose runs are asserted to arrive in visual rather than reading order before
-  anything else is checked).
-
-## Arabic: find, replace, shaped text and redrawn lines - v3.4.69
+## Arabic: find, replace, shaped text and redrawn lines - v3.4.70
 
 - **Behaviour:** Find and Replace work on Arabic text the way a reader sees it.
   The search folds what makes two spellings of one word differ - alef with a
@@ -162,30 +158,44 @@ rather than a diff to apply; this is the record of what was actually done.
   glyph-and-letters pair, so it grows with distinct pairs rather than with
   occurrences.
 
-## Links - v3.4.67
+## Copying a shaped line in reading order - v3.4.71
 
-- **Behaviour:** the Link tool draws a box and Create Link opens on it with four
-  destinations - a web address, a page in the document, a named position, an
-  email with subject and body - plus a border and a highlight. Links are real
-  PDF /Link annotations, so every reader follows them; a link the file came with
-  is picked up, can be changed or deleted, and is never doubled on save.
-  Dangerous schemes (javascript:, vbscript:, file:, data:) are refused.
-- **Adaptation:** the series arrived as seven patches and did not apply cleanly
-  in fourteen files; the union and menu entries, the types, the inspector's
-  name for the tool and the app wiring were placed by hand. Two things were
-  added beyond the patch: the refusal is enforced where the link is written,
-  not only where it is typed, so a file that arrives carrying a javascript:
-  link does not keep it; and vbscript: joined the refusal list. The stylesheet
-  block is applied whole - appending only the lines that were not already
-  present split rules in half and left the choices unable to stack.
-- **Tests prove:** `tests/link-format.mjs` (44 checks: five link kinds written
-  and read back, the name tree untouched, a link to a left-out page dropped,
-  saving twice not doubling, the refusal list), `tests/link-guard.mjs` (8: what
-  a document may open), and `tests/link-ui.mjs` (58: the tool, the dialog, the
-  link on the page and in the saved file, the panel, undo and redo, the file's
-  own link picked up, and the dialog opaque over a dimmed page from the first
-  frame).
+- **Behaviour:** a copy of a page's words comes out the way the page shows it.
+  When the selection is inside a page's text layer, the words are put back in
+  reading order: grouped into columns first (a gutter is several line heights, a
+  word space is a fraction of one), each column read in the page's own
+  direction, then each line from the right for right-to-left and from the left
+  otherwise, with a Latin word inside an Arabic line keeping its own order,
+  brackets and dashes taking no space, and the page's own spaces preserved once
+  each. Presentation forms are decoded on the way out, so the clipboard holds
+  the letters the page draws rather than the joined forms the file stores.
+- **Where it lives:** in the copy path (`src/renderer/copy-order.ts`, installed
+  from app.ts), not in the text stream. The patch's stream wrapper put pdf.js's
+  own text content into a shape it does not expect and crashed its annotation
+  editor manager with a TypeError reading `vertical`; the order belongs to what
+  is copied, not to how the page streams, and the reader's input is untouched.
+- **What the browser-made fixture exposed:** three faults our own fixture could
+  not produce - the clipboard held presentation forms, a mixed Arabic-Latin
+  line spelled its Latin backwards (direction was decided by counting letters,
+  and now by the first strong character), and spaces that Chromium writes as
+  their own pieces were dropped, running words together.
+- **Tests prove:** `tests/copy-order.mjs` (twelve geometric checks: a reversed
+  line, the same line in shuffled arrival order, a left-to-right line
+  untouched, two lines, touching runs, a selection across a column break, a
+  right-to-left page's columns, a line starting with a number, a line starting
+  with a bracket, the page's own spaces, no doubled spaces, an empty
+  selection), and `tests/copy-arabic-chrome.mjs` (five, on
+  `tests/fixtures/chrome-arabic.pdf`, which is printed by Chromium itself and
+  whose runs are asserted to arrive in visual rather than reading order before
+  anything else is checked).
 
-A release is tested as shipped, not as a set of changes each tested alone: the
-gate runs last, on the exact tree that gets pushed, after every change that will
-ride with it is on the branch.
+## What is not in a build, and why
+
+- **Shaped-line copy order** was held out of 3.4.69 and 3.4.70: the patch's
+  text-stream wrapper crashed pdf.js's annotation editor manager, so it was
+  taken out and the order moved into the copy path. Shipped in 3.4.71.
+- **Folder search** (`inkleaf-folder-search-*.patch`, four variants on disk) is
+  not applied and not in any build.
+- **Picture resize from Select** is being built separately; the older
+  `select-resizes-picture-3bf7c4f9.patch` is not being used.
+- **Prepare to send** waits on an approved spec; no code written.
