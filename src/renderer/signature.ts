@@ -223,7 +223,7 @@ function uploadPad(): { el: HTMLElement; result: () => Promise<string | null> } 
 
   const el = h('div', { class: 'sig-pane' },
     h('div', { class: 'sig-upload' }, choose, input, preview),
-    h('label', { class: 'check' }, knockout, t(' Remove white background')),
+    h('label', { class: 'check' }, knockout, t('Remove white background')),
   );
   return {
     el,
@@ -248,7 +248,7 @@ export async function chooseSignature(kind: SignKind = 'signature'): Promise<str
     body.replaceChildren(panes[next].el);
     body.querySelector<HTMLInputElement>('input.sig-name')?.focus();
   };
-  for (const [key, label] of [['draw', 'Draw'], ['type', 'Type'], ['upload', 'Upload']] as const) {
+  for (const [key, label] of [['draw', t('Draw')], ['type', t('Type')], ['upload', t('Upload')]] as const) {
     const b = h('button', { class: 'sig-tab', role: 'tab', 'data-tab': key }, label);
     b.addEventListener('click', () => showTab(key));
     tabs.append(b);
