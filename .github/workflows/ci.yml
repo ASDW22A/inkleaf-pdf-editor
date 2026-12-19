@@ -51,7 +51,7 @@ jobs:
         if: always()
         with:
           name: diag-face
-          path: tests/.diag
+          path: tests/diag-out
           retention-days: 1
 
       - run: npm run typecheck

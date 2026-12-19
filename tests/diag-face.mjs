@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = path.join(root, 'tests', '.diag');
+const outDir = path.join(root, 'tests', 'diag-out');
 fs.mkdirSync(outDir, { recursive: true });
 const WORDS = ['فاتورة', 'المجموع'];
 const report = { stage: 'start', faces: null, threw: null, warnings: [], size: 0, errors: [], console: [], pdffonts: '', text: '', found: [] };
