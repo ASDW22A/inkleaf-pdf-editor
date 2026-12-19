@@ -161,3 +161,12 @@ jobs:
       # an undone XFA answer shows the form's own formatting, not the raw value
       - name: An undone XFA answer keeps its formatting
         run: npm run test:xfa-undo
+
+      # a picked thumbnail is a cursor and follows the page you move to
+      - name: The page cursor follows the current page
+        run: npm run test:page-cursor
+
+      # where the reader is, read directly: a jump names its page, and a file
+      # reopened after one comes back with a page named, never -1
+      - name: The reading place
+        run: npm run test:reading-place
