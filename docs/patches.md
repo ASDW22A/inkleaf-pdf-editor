@@ -508,11 +508,6 @@ exists at all.
   Protection, Save a Copy is the default: the copy is written beside the original
   as "(copy, still protected).pdf" with the file's real permission bits, and the
   tab carries on as the copy. Cancel writes nothing.
-- **An Arabic password with bidi punctuation works.** "كلمة-السر-٢٠٢٦" could
-  neither protect nor open a file, because SASLprep refuses it and lopdf reported
-  that as "decryption error". lopdf 0.47.0 is vendored with one hunk that hashes
-  the password's own bytes when SASLprep refuses - what qpdf, poppler and pdf.js
-  do anyway. `core/vendor/README.md` documents the change and its one limit.
 - **The scanner dead end is gone.** With a driver that never answers, the dialog
   used to sit on "Looking for scanners…" for a minute with Scan page looking
   live. The search is bounded as a whole (8 s), the backstop behind it at 10 s,
@@ -545,6 +540,12 @@ be retyped. Form fields were never affected.
 `dialog-frame`, which had suites that nothing ran. `tests/arabic-textlayer.mjs`
 is the one that closes the hole the ligature suite left: 42 words covering the
 shared glyph body of ب ت ث ن ي.
+
+**Held back after CI caught it:** an Arabic password with bidi punctuation that
+could not protect or open a file is fixed and out of this build. Its own check -
+that qpdf refuses the copy without the password - is red on the runner and green
+here, and that is the check that would tell us whether a protected copy is really
+protected, so it does not ship unresolved. The vendored lopdf came out with it.
 
 **Held back after CI caught it:** a picked thumbnail following the current page,
 and the page mark holding the destination during a jump, are reverted out of this
