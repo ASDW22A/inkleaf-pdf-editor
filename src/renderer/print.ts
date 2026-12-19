@@ -106,8 +106,9 @@ export async function printDocument(doc: EditorDoc, progress: (done: number, tot
 /**
  * The pages of the copy being printed, drawn once each and kept as pictures.
  * A page is drawn when something asks for it - the window's preview asks for
- * the page it shows - and the rest are made in the background for printing, so
- * the window never waits for a page it is not showing.
+ * the page it shows, and printing asks for the pages chosen to print - and
+ * no others: opening the window, or printing one page of five hundred, must
+ * not draw the whole document behind the person's back.
  */
 class PagePictures {
   pdf: PDFDocumentProxy | null = null;
@@ -161,16 +162,29 @@ class PagePictures {
     return job;
   }
 
-  /** Every page in order, which is what printing needs. */
-  async all(progress?: (done: number, total: number) => void): Promise<void> {
-    for (let i = 0; i < this.total; i++) {
+  /** Whether every one of these pages has its picture. */
+  ready(list: number[]): boolean {
+    return list.every((i) => !!this.urls[i]);
+  }
+
+  /** How many of these pages have their picture. */
+  made(list: number[]): number {
+    return list.filter((i) => !!this.urls[i]).length;
+  }
+
+  /** The chosen pages in order, which is what printing needs - and only those. */
+  async all(list: number[], progress?: (done: number, total: number) => void): Promise<void> {
+    let done = 0;
+    for (const i of list) {
       if (this.stopped) return;
-      progress?.(i, this.total);
+      progress?.(done, list.length);
       await this.picture(i).catch(() => undefined);
       if (this.stopped) return;
+      done++;
       // between pages, let the window paint and answer the pointer
       await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
     }
+    progress?.(done, list.length);
   }
 
   private async draw(i: number): Promise<void> {
@@ -244,7 +258,7 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
       // the pages laid out on sheets of the chosen paper, at print resolution
       const plan = planSheets(picked.pages, picked.settings, sizes);
       const only = scaledPages(picked.settings, urls.length);
-      const pictures = await loadPictures(urls, sizes, (n, total) => progress(n, total));
+      const pictures = await loadPictures(urls, sizes, picked.pages, (n, total) => progress(n, total));
       const canvas = document.createElement('canvas');
       for (const sheet of plan.sheets) {
         drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
@@ -291,15 +305,18 @@ function jpeg(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 /** The page pictures, decoded, to draw onto sheets. */
-async function loadPictures(urls: string[], sizes: { w: number; h: number }[], progress?: (n: number, total: number) => void): Promise<PagePicture[]> {
+async function loadPictures(urls: string[], sizes: { w: number; h: number }[], list: number[], progress?: (n: number, total: number) => void): Promise<PagePicture[]> {
   const out: PagePicture[] = [];
-  for (let i = 0; i < urls.length; i++) {
-    progress?.(i, urls.length);
+  let done = 0;
+  for (const i of list) {
+    progress?.(done, list.length);
     const img = new Image();
     img.src = urls[i];
     await img.decode();
-    out.push({ image: img, px: { w: img.naturalWidth, h: img.naturalHeight }, pt: sizes[i] });
+    out[i] = { image: img, px: { w: img.naturalWidth, h: img.naturalHeight }, pt: sizes[i] };
+    done++;
   }
+  progress?.(done, list.length);
   return out;
 }
 
@@ -390,8 +407,10 @@ async function choosePages(
   };
 
   const showProgress = () => {
-    const all = total();
-    const made = pages.done;
+    // the pages chosen to print are the work there is; the rest of the
+    // document is not being prepared and must not be counted as if it were
+    const all = chosen.length;
+    const made = pages.made(chosen);
     const percent = all ? Math.round((made / all) * 100) : 0;
     meter.setAttribute('aria-valuenow', String(percent));
     meterBar.style.width = `${percent}%`;
@@ -399,11 +418,13 @@ async function choosePages(
       progressLine.textContent = t('The pages couldn’t be prepared: {message}', { message: pages.error });
       return;
     }
-    if (pages.finished) {
+    if (all && made === all) {
       progressLine.textContent = t('{count, plural, one {# page is ready to print.} other {# pages are ready to print.}}', { count: all });
       return;
     }
-    progressLine.textContent = t('Preparing page {page} of {total}…', { page: pageText(Math.min(made + 1, all)), total: pageText(all) });
+    progressLine.textContent = waitingToPrint
+      ? t('Preparing page {page} of {total}…', { page: pageText(Math.min(made + 1, all)), total: pageText(all) })
+      : '';
   };
 
   /** The counter under the page: the page it shows, and how many there are. */
@@ -678,6 +699,7 @@ async function choosePages(
   const update = () => {
     error.textContent = '';
     chosen = range.value().pages;
+    showProgress();
     void drawPage();
   };
 
@@ -796,20 +818,6 @@ async function choosePages(
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Print…'), value: 'print', primary: true }],
     validate: async (value) => {
       if (value !== 'print') return true;
-      // nothing is printed before every page is made: the window stays open,
-      // says which page it is on, and finishes the job by itself
-      if (!pages.finished) {
-        if (!waitingToPrint) {
-          waitingToPrint = true;
-          void pages.all().then(() => {
-            if (waitingToPrint) {
-              waitingToPrint = false;
-              handle?.close('print');
-            }
-          });
-        }
-        return false;
-      }
       readSettings();
       range.commit();
       update();
@@ -818,9 +826,27 @@ async function choosePages(
         scaleRange.focus();
         return false;
       }
-      if (chosen.length) return true;
-      range.focus();
-      return false;
+      if (!chosen.length) {
+        range.focus();
+        return false;
+      }
+      // nothing is printed before every chosen page is made - and only the
+      // chosen ones are made: the window stays open, says which page it is
+      // on, and finishes the job by itself
+      if (!pages.ready(chosen)) {
+        if (!waitingToPrint) {
+          waitingToPrint = true;
+          showProgress();
+          void pages.all(chosen).then(() => {
+            if (waitingToPrint) {
+              waitingToPrint = false;
+              handle?.close('print');
+            }
+          });
+        }
+        return false;
+      }
+      return true;
     },
     onOpen: (_close, own) => {
       handle = own;
@@ -845,7 +871,7 @@ async function choosePages(
         settings: { ...settings },
         deviceName,
         copies: Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1))),
-        urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => tonerUrl(toner, i).catch(() => ''))),
+        urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => (chosen.includes(i) ? tonerUrl(toner, i).catch(() => '') : Promise.resolve('')))),
       }
     : null;
 }
