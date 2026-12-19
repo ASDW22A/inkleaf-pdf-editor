@@ -720,6 +720,37 @@ reply-note fix held out of 3.4.92 is still held. The five orphan commits on the
 build clone's local main are not merged. The Arabic-password patch stays out of
 the queue.
 
+## The print window fits again - v3.4.96
+
+- **The settings fit their column.** The rebuilt print window's second version
+  overflowed: 74 to 81 px hidden at 1440x960 and 266 to 274 px at 1280x720, in
+  both languages, so the column scrolled and at the smaller size a group's last
+  control fell outside the window. The cause was four blocks stacked down one
+  side against a single block on the other; they are two and three now, and the
+  "preparing page" line stays where the rebuild put it - under the page, on one
+  line, measured.
+- **The window declares its gaps** the way the tabs do: Advanced, Collate, Print
+  as image, Bleed Marks, Print to file, Current view, Tile Large Pages, Summarize
+  Comments. It deliberately does not claim gaps for grayscale, duplex or
+  print-what, which exist here under other names.
+
+*Proven:* `test:print-first`, the suite that shipped with the window and caught
+this regression, passes all 40 checks - including "no scrollbar in the settings"
+and "every group's last control is in the window" at both sizes and in both
+languages - and the window's own section passes at 1440x960, 1280x720 and
+1440x900.
+
+*Measured on this build, 300-page document:* the dialog opens in 381 ms and holds
+one canvas, with renderer memory settling around 316 MB and staying flat. On
+3.4.92 the same measurement took 11.5 seconds to open, which is the complaint
+that started the rebuild.
+
+**Not in this build, recorded:** the Add text grow fix is still held while its
+extraction question is settled; Word Count goes in with the button that opens it;
+the redaction reply-note fix held out of 3.4.92 is still held; the five orphan
+commits on the build clone's local main are not merged; the Arabic-password patch
+stays out of the queue.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -752,6 +783,7 @@ the queue.
 | 3.4.93 | The Foxit pass (print window, Home tab, text panel, pages strip, picture move, picture panel) | shipped |
 | 3.4.94 | The Foxit pass, second batch (Insert/Pages/Review tabs, mark opacity, the app icon, the Select panel) | shipped |
 | 3.4.95 | A data-loss fix, and two ribbon surfaces (picture cover, Add text grow, Convert and View tabs) | shipped |
+| 3.4.96 | The print window fits again | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
