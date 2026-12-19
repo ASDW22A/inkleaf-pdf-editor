@@ -296,8 +296,9 @@ button:disabled { cursor: default; }
 .brand:hover, .brand[aria-expanded="true"] { background: var(--frame-hi); }
 .brand-mark { width: 20px; height: 20px; }
 .brand-leaf { fill: var(--leaf); }
-.brand-vein { fill: none; stroke: var(--frame); stroke-width: 4; stroke-linecap: round; }
-.brand-nib { fill: var(--frame); }
+/* the ribbon behind the leaf, in the same green at half strength: one colour,
+   two weights, so the mark still reads when it is 20 px in the title bar */
+.brand-loop { fill: none; stroke: var(--leaf); stroke-width: 9; opacity: .55; }
 .brand-name { font-weight: 650; font-size: 13.5px; letter-spacing: var(--track, -0.01em); }
 .brand .icon { width: 14px; height: 14px; color: var(--frame-ink-2); }
 
