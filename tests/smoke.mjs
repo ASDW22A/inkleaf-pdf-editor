@@ -2483,6 +2483,24 @@ w.write(sys.argv[2])
   const picked = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const s = window.__inkleaf.editor.selection; return s && d.annots(s.pageId).find((a) => a.id === s.id); });
   check('clicking one picks it', picked?.subtype === 'Square', JSON.stringify(picked));
   check('the panel says where it came from', /another PDF app/.test(await win.textContent('#inspector')) && /Okular user/.test(await win.textContent('#inspector')));
+  // and it says it on the panel, in words you can read without hovering: a
+  // tooltip is not an explanation, least of all on the one mark whose
+  // behaviour needs explaining
+  const hintOnPanel = await win.evaluate(() => {
+    const panel = document.querySelector('#inspector');
+    const hint = panel?.querySelector('.insp-hint');
+    const title = panel?.querySelector('.insp-title');
+    const r = hint?.getBoundingClientRect();
+    return {
+      present: !!hint,
+      text: hint?.textContent ?? '',
+      visible: !!r && r.width > 0 && r.height > 0,
+      tooltip: title?.getAttribute('title') ?? '',
+    };
+  });
+  check('the sentence is on the panel itself, not only in a tooltip',
+    hintOnPanel.present && hintOnPanel.visible && /another PDF app/.test(hintOnPanel.text) && !/another PDF app/.test(hintOnPanel.tooltip),
+    JSON.stringify(hintOnPanel));
   // dragging it doesn't move it: the file draws it where it is
   await win.mouse.move(pt.x, pt.y);
   await win.mouse.down();

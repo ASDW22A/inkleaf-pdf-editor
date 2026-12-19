@@ -171,7 +171,7 @@ export class Inspector {
     if (active?.annot.type === 'other') {
       // made in another app: the file draws it, so it can be deleted but not restyled
       const a = active.annot;
-      parts.push(this.header('pen-tool', ANNOT_NAMES.other, msg('Made in another PDF app. You can delete it; to change it, use the app it came from.')));
+      parts.push(this.header('pen-tool', ANNOT_NAMES.other, msg('Made in another PDF app. You can delete it; to change it, use the app it came from.'), true));
       parts.push(this.section(msg('Details'), h('dl', { class: 'facts' },
         h('dt', {}, t('Kind')), h('dd', {}, t(OTHER_KINDS[a.subtype] ?? a.subtype)),
         a.author ? h('dt', {}, t('By')) : null, a.author ? h('dd', {}, a.author) : null,
@@ -227,13 +227,17 @@ export class Inspector {
 
   // --- building blocks --------------------------------------------------------
 
-  private header(iconName: string, title: string, hint: string | null) {
+  private header(iconName: string, title: string, hint: string | null, showHint = false) {
     // Foxit's Format panel opens straight on the controls; the sentence that
     // explains the tool is learned once, so it lives on the header's own card
-    // instead of taking three lines above them
+    // instead of taking three lines above them.
+    // A mark another app drew is the exception: nothing else on that panel says
+    // why it behaves differently, and a sentence that only appears on hover is
+    // not an explanation, so that one stays in plain sight as text.
     return h('header', { class: 'insp-head' },
-      h('div', { class: 'insp-title', title: hint ? t(hint) : undefined },
+      h('div', { class: 'insp-title', title: hint && !showHint ? t(hint) : undefined },
         h('span', { class: 'insp-icon' }, icon(iconName)), h('h2', {}, t(title))),
+      hint && showHint ? h('p', { class: 'insp-hint' }, t(hint)) : null,
     );
   }
 
