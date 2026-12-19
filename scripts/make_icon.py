@@ -21,8 +21,8 @@ Two things happen to the master on the way through:
   and a white square behind the ribbon reads as a white square on a dark
   taskbar. The key is on saturation, so the ribbon's translucent leaf keeps
   its see-through look instead of turning into a pale cut-out.
-- 16, 24 and 32 are drawn flat, from the master's own silhouette and its own
-  two greens. The render has gradients, highlights and a soft edge, and at
+- 16, 20, 24 and 32 are drawn flat, from the master's own silhouette and its
+  own two greens. The render has gradients, highlights and a soft edge, and at
   those sizes they average into a green blob with no edges; flat shapes keep
   the loop and its white gap. 48 and up keep the render.
 """
@@ -37,7 +37,11 @@ MASTER = ROOT / 'build' / 'icon-master.png'
 # the flat small sizes, taken from the master's own colours
 FLAT_DARK = (30, 120, 98)
 FLAT_LIGHT = (86, 196, 166)
-SMALL = (16, 24, 32)
+# 20 is not redundant with 16 and 24: Windows asks for a 20 px icon at 125%
+# display scaling, which is the most common laptop setting, and a 20 asked for
+# and missing is a blurred 16 or 24 instead. Foxit's own icon group carries
+# 256/128/64/48/32/24/20/16 for the same reason.
+SMALL = (16, 20, 24, 32)
 LARGE = (48, 64, 128, 180, 256, 512, 1024)  # 180 is the website apple-touch icon
 
 
@@ -146,7 +150,7 @@ def sizes():
     return made
 
 
-def write_ico(made, path, entries=(16, 24, 32, 48, 64, 128, 256)):
+def write_ico(made, path, entries=(16, 20, 24, 32, 48, 64, 128, 256)):
     blobs = []
     for s in entries:
         tmp = path.with_suffix(f'.{s}.png')
