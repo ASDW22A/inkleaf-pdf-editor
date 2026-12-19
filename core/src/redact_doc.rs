@@ -40,13 +40,6 @@ pub struct PageOutcome {
     pub touched_mcids: Vec<i64>,
     /// Pictures drawn somewhere else.
     pub placed: usize,
-    /// Pictures taken out of the place they were drawn, waiting for the page to
-    /// draw them again at the top of its content: the object holding their
-    /// bytes and the matrix to draw them through, in page space.
-    pub lifted: Vec<(ObjectId, Matrix)>,
-    /// `q`s the page's content leaves open, closed before the lifted layer is
-    /// drawn so no clip in force at the end of the page reaches it.
-    pub unclosed_saves: usize,
     /// Pictures that were asked for but aren't where they were said to be.
     pub unplaced: Vec<[f64; 4]>,
 }
@@ -197,18 +190,6 @@ fn redact_content(
     };
     let (rewritten, report) = redact::redact_stream_edits(data, &fonts, walk.rects, ctm, edits);
     out.placed += report.placed;
-    if depth == 0 {
-        out.unclosed_saves = report.unclosed_saves;
-    }
-    // Pictures this stream drew and the page is now to draw at its top: the
-    // name is resolved here, where the resources that hold the picture are
-    // known, so the page gets the object itself rather than a name that means
-    // something else (or nothing) among its own resources.
-    for (name, matrix) in report.lifted {
-        if let Ok(Object::Reference(id)) = xobjects.get(&name) {
-            out.lifted.push((*id, matrix));
-        }
-    }
     if renames.is_empty() {
         return ((own_changed || report.placed > 0).then_some(rewritten), None);
     }
@@ -617,72 +598,6 @@ pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOu
 }
 
 /// Redacts under `rects` and draws the placed pictures somewhere else.
-/// Draws the page's moved pictures at the top of its content.
-///
-/// A picture the user moved is no longer drawn where the page drew it: it is
-/// taken out of that stream (see redact.rs, the `Do` arm) and drawn here, in a
-/// stream of its own at the end of the page's content. Being last means nothing
-/// the page draws can cover the moved copy, and being outside every `q` the page
-/// left open means no clip path around its old place reaches it either. The
-/// bytes drawn are the page's own picture object, so nothing is recompressed.
-fn lift_pictures(doc: &mut Document, page: ObjectId, lifted: &[(ObjectId, Matrix)], unclosed: usize) {
-    if lifted.is_empty() {
-        return;
-    }
-    let mut resources = page_resources(doc, page);
-    let mut xobjects = dict_at(doc, &resources, b"XObject").unwrap_or_default();
-    let mut body = String::new();
-    for _ in 0..unclosed {
-        body.push_str("Q ");
-    }
-    for (nth, (id, matrix)) in lifted.iter().enumerate() {
-        // a name of its own among the page's pictures: the one it had inside a
-        // form means nothing here, and the page may already use it
-        let mut name = format!("ImLift{nth}").into_bytes();
-        let mut n = nth;
-        while xobjects.has(&name) {
-            n += 1000;
-            name = format!("ImLift{n}").into_bytes();
-        }
-        xobjects.set(name.clone(), Object::Reference(*id));
-        body.push_str("q ");
-        body.push_str(&redact::fmt_matrix(matrix));
-        body.push_str(" cm /");
-        body.push_str(&String::from_utf8_lossy(&name));
-        body.push_str(" Do Q\n");
-    }
-    resources.set("XObject", xobjects);
-    if let Ok(p) = doc.get_object_mut(page).and_then(Object::as_dict_mut) {
-        p.set("Resources", resources);
-    }
-    append_content(doc, page, body.into_bytes());
-}
-
-/// Adds a content stream to the end of a page's content, where a PDF draws it
-/// last.
-fn append_content(doc: &mut Document, page: ObjectId, bytes: Vec<u8>) {
-    let mut stream = Stream::new(Dictionary::new(), bytes);
-    let _ = stream.compress();
-    let id = doc.add_object(stream);
-    let contents = doc
-        .get_object(page)
-        .and_then(Object::as_dict)
-        .and_then(|d| d.get(b"Contents"))
-        .cloned();
-    let mut list: Vec<Object> = match contents {
-        Ok(Object::Reference(r)) => match doc.get_object(r) {
-            Ok(Object::Array(a)) => a.clone(),
-            _ => vec![Object::Reference(r)],
-        },
-        Ok(Object::Array(a)) => a,
-        _ => Vec::new(),
-    };
-    list.push(Object::Reference(id));
-    if let Ok(p) = doc.get_object_mut(page).and_then(Object::as_dict_mut) {
-        p.set("Contents", Object::Array(list));
-    }
-}
-
 pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], placements: &[Placement]) -> PageOutcome {
     let mut out = PageOutcome::default();
     let mut used = vec![false; placements.len()];
@@ -707,7 +622,6 @@ pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], pla
             p.set("Resources", res);
         }
     }
-    lift_pictures(doc, page, &out.lifted, out.unclosed_saves);
     remove_annotations(doc, page, rects, &mut out);
     let mcids = std::mem::take(&mut out.touched_mcids);
     strip_tag_text(doc, page, &mcids);
@@ -817,16 +731,16 @@ mod tests {
         Placement { box4: area, matrix }
     }
 
-    /// Where the page draws a lifted picture: the `q ... cm` before its `Do`
-    /// in the page's content, which is page space and nothing else.
-    fn lifted_matrix(content: &str, nth: usize) -> Matrix {
+    /// Where the picture ends up on the page: the matrix written around the
+    /// `Do`, composed with the one already in force there.
+    fn moved_to(content: &str, name: &str, ambient: Matrix) -> Matrix {
         let at = content
-            .find(&format!("/ImLift{nth} Do"))
-            .unwrap_or_else(|| panic!("no lifted picture in {content:?}"));
-        let start = content[..at].rfind("q ").expect("a q before the lift") + 2;
+            .find(&format!(" cm /{name} Do Q"))
+            .unwrap_or_else(|| panic!("no placement in {content:?}"));
+        let start = content[..at].rfind("q ").expect("a q before the placement") + 2;
         let nums: Vec<f64> = content[start..at].split_whitespace().filter_map(|v| v.parse().ok()).collect();
         assert_eq!(nums.len(), 6, "{content:?}");
-        [nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]]
+        mul(&[nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]], &ambient)
     }
 
     fn assert_matrix(actual: Matrix, wanted: Matrix, content: &str) {
@@ -850,50 +764,32 @@ mod tests {
         assert!(out.unplaced.is_empty());
         assert_eq!(out.removed_glyphs, 0);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
-        // nothing is drawn where it was: no part of it stays behind
-        assert!(!content.contains("/Im Do"), "{content}");
-        // and it is drawn at 0 600 100x100, last, as a layer of its own
-        assert_matrix(lifted_matrix(&content, 0), [100.0, 0.0, 0.0, 100.0, 0.0, 600.0], &content);
-        assert!(content.trim_end().ends_with("cm /ImLift0 Do Q"), "{content}");
+        // it was drawn at 250 400 100x100; it now covers 0 600 100x100
+        assert_matrix(
+            moved_to(&content, "Im", [100.0, 0.0, 0.0, 100.0, 250.0, 400.0]),
+            [100.0, 0.0, 0.0, 100.0, 0.0, 600.0],
+            &content,
+        );
         // the picture itself is the same bytes, and the text is untouched
         let res = page_resources(&doc, page);
         let xobjects = dict_at(&doc, &res, b"XObject").unwrap();
-        let lifted = xobjects.get(b"ImLift0").unwrap().as_reference().unwrap();
-        let after = doc.get_object(lifted).unwrap().as_stream().unwrap().content.clone();
+        let after = doc.get_object(xobjects.get(b"Im").unwrap().as_reference().unwrap()).unwrap().as_stream().unwrap().content.clone();
         assert_eq!(texts(&doc).matches("SECRET").count(), 1, "the words are still there");
         assert_eq!(image_before, after);
     }
 
     #[test]
-    fn a_moved_picture_is_drawn_in_page_space_whatever_it_was_drawn_through() {
+    fn a_placement_is_expressed_in_the_space_the_picture_is_drawn_in() {
         let (mut doc, page) = sample();
-        // drawn through a 50,20 shift, which the lifted copy must not inherit
+        // drawn through a 50,20 shift, so the new matrix has to undo that
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 50 20 cm q 100 0 0 100 250 400 cm /Im Do Q Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([300.0, 420.0, 400.0, 520.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
         let out = redact_page_edits(&mut doc, page, &[], &moves);
         assert_eq!(out.placed, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
-        assert!(!content.contains("/Im Do"), "{content}");
-        assert_matrix(lifted_matrix(&content, 0), [100.0, 0.0, 0.0, 100.0, 0.0, 600.0], &content);
-    }
-
-    #[test]
-    fn a_clipped_picture_is_drawn_outside_the_clip() {
-        let (mut doc, page) = sample();
-        // the picture sits inside a clip that cuts it down to 20x20, and the
-        // page never closes the `q` that turned the clip on
-        let content = doc.add_object(Stream::new(dictionary! {}, b"q 250 400 20 20 re W n q 100 0 0 100 250 400 cm /Im Do Q".to_vec()));
-        doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
-        let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &moves);
-        assert_eq!(out.placed, 1);
-        assert_eq!(out.unclosed_saves, 1);
-        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
-        assert!(!content.contains("/Im Do"), "{content}");
-        // the clip the page left on is turned off before the picture is drawn,
-        // so not one edge of it is cut
-        assert!(content.trim_end().ends_with("Q q 100 0 0 100 0 600 cm /ImLift0 Do Q"), "{content}");
+        let ambient = mul(&[100.0, 0.0, 0.0, 100.0, 250.0, 400.0], &[1.0, 0.0, 0.0, 1.0, 50.0, 20.0]);
+        assert_matrix(moved_to(&content, "Im", ambient), [100.0, 0.0, 0.0, 100.0, 0.0, 600.0], &content);
     }
 
     #[test]
@@ -930,17 +826,19 @@ mod tests {
         let moves = [placement([0.0, 300.0, 100.0, 400.0], [100.0, 0.0, 0.0, 100.0, 200.0, 500.0])];
         let out = redact_page_edits(&mut doc, page, &[], &moves);
         assert_eq!(out.placed, 1, "the form is opened for a picture that has to move");
-        // the page draws the picture itself now, above its own content
-        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
-        assert_matrix(lifted_matrix(&content, 0), [100.0, 0.0, 0.0, 100.0, 200.0, 500.0], &content);
-        // and the form was given a fresh copy that no longer draws it, so the
-        // picture is gone from the form itself rather than moved inside it
+        // the form was given a fresh copy, so read it back through the page
         let res = page_resources(&doc, page);
         let xobjects = dict_at(&doc, &res, b"XObject").unwrap();
         let fresh = xobjects.iter().find(|(name, _)| name.starts_with(b"Fm")).map(|(_, o)| o.clone()).unwrap();
         let form_content = doc.get_object(fresh.as_reference().unwrap()).unwrap().as_stream().unwrap().decompressed_content().unwrap();
         let form_content = String::from_utf8(form_content).unwrap();
-        assert!(!form_content.contains("/Im Do"), "{form_content}");
+        // inside the form the picture is drawn at 0,0 100x100, and the form
+        // itself is drawn 300 up: it should now cover 200 500 100x100
+        assert_matrix(
+            moved_to(&form_content, "Im", [100.0, 0.0, 0.0, 100.0, 0.0, 300.0]),
+            [100.0, 0.0, 0.0, 100.0, 200.0, 500.0],
+            &form_content,
+        );
     }
 
     #[test]

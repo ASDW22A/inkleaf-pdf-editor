@@ -134,13 +134,6 @@ jobs:
       - name: Selection and drag feel
         run: npm run test:drag-feel
 
-      # a picture the page itself drew, moved: the saved file draws it whole at
-      # its new place, as a layer above the page, and leaves nothing of it where
-      # it was — inside a clipping path, under words, inside a Form XObject, on
-      # a page turned 90 degrees, dropped onto something drawn later
-      - name: A moved picture above the page
-        run: npm run test:move-layer
-
       # every dialog is one frame: one scroller, a pinned button row, one
       # primary, Tab kept inside, Enter meaning the primary, in both languages
       - name: One frame for every dialog
