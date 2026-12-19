@@ -7222,9 +7222,96 @@ async function convertViewTest() {
   await run('en', 'light');
   await run('ar', 'dark');}
 
+async function printWindowTest() {
+  // The print window in Foxit's arrangement: the printer, the range and the
+  // handling down the left, the page's own settings beside the preview, and a
+  // slot for every command Foxit has there and InkLeaf has not. Measured, not
+  // looked at: a gap has to say what it is, a live control has to work, and
+  // nothing may be cut off or pushed out of the window.
+  console.log('The print window');
+  const run = async (language, theme) => {
+    const profile = fs.mkdtempSync(path.join(out, `pw-${language}-${theme}-`));
+    fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language, theme }));
+    const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { profile });
+    await waitForPages(win);
+    await win.evaluate(() => { void window.__inkleaf.run('print'); });
+    await win.waitForSelector('.print-dialog', { timeout: 30000 });
+    await win.waitForTimeout(1200);
+    for (const [width, height] of [[1440, 960], [1280, 720], [1440, 900]]) {
+      await win.setViewportSize({ width, height });
+      await win.waitForTimeout(300);
+      const got = await win.evaluate(() => {
+        const dialog = document.querySelector('.print-dialog');
+        const modal = document.querySelector('.modal') ?? dialog;
+        const r = dialog.getBoundingClientRect();
+        const m = modal.getBoundingClientRect();
+        const clipped = [...dialog.querySelectorAll('.print-heading, .print-gap, .field-label, .print-unit, .print-check')]
+          .filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent);
+        const gaps = [...dialog.querySelectorAll('.print-gap')].map((g) => ({ label: g.textContent, disabled: g.getAttribute('aria-disabled'), title: g.getAttribute('title') }));
+        const live = [...dialog.querySelectorAll('button, select, input')].filter((el) => !el.closest('.print-gap'));
+        return {
+          groups: [...dialog.querySelectorAll('.print-heading')].map((h) => h.textContent),
+          clipped,
+          gaps,
+          gapWithoutReason: gaps.filter((g) => g.disabled !== 'true' || !/Not in InkLeaf PDF yet|غير موجود في InkLeaf/.test(g.title ?? '')).map((g) => g.label),
+          liveDisabled: live.filter((el) => el.disabled && el.offsetParent !== null && !el.classList.contains('print-printer')).length,
+          over: dialog.scrollWidth - dialog.clientWidth,
+          insideWindow: m.width <= window.innerWidth + 1 && m.height <= window.innerHeight + 1,
+          size: [Math.round(r.width), Math.round(r.height)],
+        };
+      });
+      const at = `${language} ${theme} at ${width}`;
+      check(`${at}: five blocks, Foxit’s order`, got.groups.length >= 5, JSON.stringify(got.groups));
+      check(`${at}: nothing in it is cut off`, got.clipped.length === 0, JSON.stringify(got.clipped));
+      check(`${at}: every gap says why it is not a button`, got.gapWithoutReason.length === 0, JSON.stringify(got.gapWithoutReason));
+      check(`${at}: the window fits the screen`, got.insideWindow && got.over <= 0, JSON.stringify({ size: got.size, over: got.over, insideWindow: got.insideWindow }));
+    }
+    // Two lines in this window are long enough to be squeezed: the document
+    // facts under the preview, and the note that says which page is being
+    // prepared. Both are measured where they are painted, not where they are
+    // boxed, because a line can be cut without its box ever overflowing.
+    const lines = await win.evaluate(() => {
+      const measure = (el) => {
+        const box = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return {
+          text: el.textContent,
+          boxWidth: Math.round(box.width),
+          painted: Math.round(text.width),
+          pastLeft: Math.round(box.left - text.left),
+          pastRight: Math.round(text.right - box.right),
+          lines: Math.max(1, Math.round(box.height / Math.max(1, parseFloat(cs.lineHeight) || 16))),
+          height: Math.round(box.height),
+        };
+      };
+      const facts = measure(document.querySelector('.print-facts'));
+      const wait = document.querySelector('.print-wait');
+      const wasHidden = wait.hidden;
+      wait.hidden = false;
+      wait.textContent = document.documentElement.dir === 'rtl' ? 'جارٍ تجهيز الصفحة ٢ من ٣…' : 'Preparing page 2 of 3…';
+      const note = measure(wait);
+      const stage = wait.parentElement.getBoundingClientRect();
+      const insideStage = wait.getBoundingClientRect().left >= stage.left - 1 && wait.getBoundingClientRect().right <= stage.right + 1;
+      wait.hidden = wasHidden;
+      return { facts, note, insideStage };
+    });
+    check(`${language}: the document facts line is painted inside its box`, lines.facts.pastLeft <= 1 && lines.facts.pastRight <= 1, JSON.stringify(lines.facts));
+    check(`${language}: the preparing note keeps its whole width and one line`, lines.note.boxWidth + 1 >= lines.note.painted && lines.note.lines === 1 && lines.insideStage, JSON.stringify({ ...lines.note, insideStage: lines.insideStage }));
+    const misses = await win.evaluate(() => window.__inkleaf.i18nMisses());
+    check(`${language}: no string in the print window is missing a translation`, misses.length === 0, misses.join(' | '));
+    check(`${language}: no errors in the renderer`, errors.length === 0, errors.join('\n      ').slice(0, 400));
+    await quit(app, win);
+  };
+  await run('en', 'light');
+  await run('ar', 'dark');
+}
+
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

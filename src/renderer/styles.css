@@ -2965,14 +2965,36 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-row-controls .field-input { width: 100%; min-width: 0; padding-block: 1px; font-size: 12px; }
 .print-row-controls .print-percent { width: 4.5em; flex: 0 0 auto; }
 .print-check { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.25; }
+/* A command Foxit's print window has and InkLeaf has not: it sits where Foxit
+   puts it, muted, with a dashed edge and no hover, and its title says why. */
+.print-gaps { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 3px; }
+.print-gap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px dashed var(--line);
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  cursor: default;
+  user-select: none;
+}
+.print-gap:hover { border-color: var(--line); color: var(--ink-3); }
 .print-printer-row { display: flex; align-items: center; gap: 6px; }
 .print-printer-row .print-printer { flex: 1; min-width: 0; }
 .print-row-controls .print-copies { width: 5em; flex: 0 0 auto; }
 .print-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden; }
 .print-facts { margin: 0; font-size: 12px; color: var(--ink-3); }
-.print-stage { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-3); overflow: hidden; }
+/* the page on top, the note about it underneath: side by side, the note was
+   squeezed into whatever width the page left and wrapped into fragments */
+.print-stage { display: flex; flex-direction: column; flex: 1; align-items: center; justify-content: center; gap: 6px; min-height: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-3); overflow: hidden; }
 .print-page { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; background: #fff; box-shadow: var(--page-shadow); }
-.print-wait { margin: 0; font-size: 12px; color: var(--ink-3); }
+/* The note sits beside the page in a flex row, and without a width it shrank
+   to the narrowest column the words could wrap into - "جارٍ تجهيز الصفحة ٢ من
+   ٣…" came out as four stacked fragments. It takes the row now and stays on
+   one line. */
+.print-wait { flex: 0 0 auto; max-width: 100%; margin: 0; text-align: center; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
 .print-progress { margin: 0; min-height: 1.2em; font-size: 12px; color: var(--ink-2); }
 .print-pager { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .print-counter { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--ink-2); }

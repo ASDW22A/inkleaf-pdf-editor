@@ -681,12 +681,33 @@ async function choosePages(
     void drawPage();
   };
 
+  // Foxit's window puts the driver's own buttons and a row of print flags in
+  // the printer block. InkLeaf has neither, and a slot that says so is more
+  // honest than an empty space: it names what Foxit has and this window has
+  // not, and it never pretends to be a button that works.
+  const notHere = (label: string, note: string) => h('span', {
+    class: 'print-gap',
+    'aria-disabled': 'true',
+    title: `${label}\n${note}`,
+  }, label);
+
   const printerGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Printer')),
-    h('div', { class: 'print-printer-row' }, printerSelect, properties),
+    h('div', { class: 'print-printer-row' }, printerSelect, properties, notHere(t('Advanced'), t('Not in InkLeaf PDF yet'))),
     row(t('Copies'), copies),
+    // Foxit's flags under the printer. Collate, Print as image, Bleed Marks and
+    // Print to file have no equivalent here; "Print as grayscale" is left out on
+    // purpose, because Save toner already prints in black and white.
+    h('div', { class: 'print-gaps' },
+      notHere(t('Collate'), t('Not in InkLeaf PDF yet')),
+      notHere(t('Print as image'), t('Not in InkLeaf PDF yet')),
+      notHere(t('Bleed Marks'), t('Not in InkLeaf PDF yet')),
+      notHere(t('Print to file'), t('Not in InkLeaf PDF yet'))),
     printerNote);
-  const rangeGroup = h('section', { class: 'print-group' }, h('h3', { class: 'print-heading' }, t('Print Range')), range.el);
+  const rangeGroup = h('section', { class: 'print-group' },
+    h('h3', { class: 'print-heading' }, t('Print Range')),
+    h('div', { class: 'print-gaps' }, notHere(t('Current view'), t('Not in InkLeaf PDF yet'))),
+    range.el);
   const pageGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Page Setting')),
     row(t('Paper'), paper),
@@ -696,6 +717,7 @@ async function choosePages(
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
+    h('div', { class: 'print-gaps' }, notHere(t('Tile Large Pages'), t('Not in InkLeaf PDF yet'))),
     row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
     row(t('Scale applies to'), scaleFor),
     scaleRange,
@@ -709,12 +731,20 @@ async function choosePages(
     h('h3', { class: 'print-heading' }, t('Output')),
     row(t('Save toner'), tonerChoice),
     tonerHint,
+    h('div', { class: 'print-gaps' }, notHere(t('Summarize Comments'), t('Not in InkLeaf PDF yet'))),
     error);
   // two columns of settings, as Foxit's window has: the first reads down the
   // printer, the pages and the paper; the second the handling and the output
+  // Foxit's window is two halves: the printer, the range and the handling on
+  // the left, and the page's own settings beside the preview on the right,
+  // where Foxit keeps its orientation block.
+  // The columns have to be balanced, because the settings column may not
+  // scroll: the printer and the range on one side, the handling, the output and
+  // the page's own settings on the other. Putting four blocks down one side was
+  // 81px too tall at 1440x960 and 274px too tall at 1280x720.
   const options = h('div', { class: 'print-options' },
-    h('div', { class: 'print-col' }, printerGroup, rangeGroup, pageGroup),
-    h('div', { class: 'print-col' }, handlingGroup, outputGroup));
+    h('div', { class: 'print-col' }, printerGroup, rangeGroup),
+    h('div', { class: 'print-col' }, handlingGroup, outputGroup, pageGroup));
 
   options.addEventListener('input', (e) => {
     touched = true;
