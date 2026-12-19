@@ -686,6 +686,44 @@ View tabs are all gated and go into 3.4.95. The redaction reply-note fix held ou
 of 3.4.92 is still held. The five orphan commits on the build clone's local main
 are not merged. The Arabic-password patch stays out of the queue.
 
+## A data-loss fix, and two ribbon surfaces - v3.4.95
+
+- **Replacing or deleting a picture keeps the words drawn under it.** The save
+  built one list of boxes - replace covers, redaction boxes, image covers - and
+  the core treated every box in it as a redaction, so a picture cover did the
+  same job as the Redact tool: the words the picture was drawn over were removed
+  from the file when the picture was replaced or deleted, and only the letters
+  outside the cover survived. The save now builds two lists and removes words
+  only for the first. The cover itself is unchanged, because the fix belongs
+  where the save decides what to keep.
+  *Proven before it landed:* the new suite, put alone on the tree it was written
+  against, fails with "the words under the picture are still in the file" for
+  both replace and delete; with the fix, both read the whole line back and the
+  old picture is out of the file.
+- **A text box grows away from the edge it was clicked on.** The box did widen
+  while typing, but always to the right whatever the alignment: fine in English,
+  and in Arabic - which is what he types - it grew towards the page's right edge
+  while the words ran leftward, so it froze after a dozen letters and wrapped
+  into a column. Clicking within about four letters of the right edge set no
+  wrap at all. It now grows away from the edge the click gave it and the
+  page-edge rule measures room in the direction the words actually grow.
+  *Proven before it landed:* reverting the one file turns four of the ten checks
+  red, including the Arabic box growing left and the wrap near the right edge.
+- **Convert and View in the ribbon's shape.** One row of compact buttons, thin
+  rules between groups, no captions, and every slot that carries no command
+  drawn as a declared gap rather than left out - so the tab says what it does
+  not do. Their four icons come through the build script, because the generated
+  icon module is not tracked.
+
+**Not in this build, recorded:** the print window's third version is held - the
+second one overflowed its settings column by 74 to 81 px at 1440x960 and 266 to
+274 px at 1280x720, failing the window's own shipped suite, and it comes back
+when that is fixed. Word Count is gated and goes in with the button that opens
+it, so the button never exists without the code behind it. The redaction
+reply-note fix held out of 3.4.92 is still held. The five orphan commits on the
+build clone's local main are not merged. The Arabic-password patch stays out of
+the queue.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -717,6 +755,7 @@ are not merged. The Arabic-password patch stays out of the queue.
 | 3.4.92 | The overnight batch (replace picture, two windows, protected save, Arabic password, scan, layout) | shipped |
 | 3.4.93 | The Foxit pass (print window, Home tab, text panel, pages strip, picture move, picture panel) | shipped |
 | 3.4.94 | The Foxit pass, second batch (Insert/Pages/Review tabs, mark opacity, the app icon, the Select panel) | shipped |
+| 3.4.95 | A data-loss fix, and two ribbon surfaces (picture cover, Add text grow, Convert and View tabs) | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
