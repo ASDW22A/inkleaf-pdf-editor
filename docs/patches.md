@@ -751,6 +751,41 @@ the redaction reply-note fix held out of 3.4.92 is still held; the five orphan
 commits on the build clone's local main are not merged; the Arabic-password patch
 stays out of the queue.
 
+## Printing a page is quick again - v3.4.97
+
+- **Printing no longer waits for the pages you did not choose.** Opening the
+  print window already drew only the page in front of you, but pressing Print
+  waited for a 200 dpi picture of every page in the document whatever range was
+  chosen: printing one page of a long document made hundreds of pictures first
+  and had not reached the printer. Now the chosen pages are the work - validate
+  renders only those, the toner and sheet pictures are made only for those, and
+  the progress line counts those instead of saying it is preparing page 2 of
+  300 while the window sits idle.
+- **A save that would write no searchable text stops and asks.** Two roads lead
+  to the same harm: a text box whose font is not on the computer, and a line
+  whose glyphs arrive without code points so every glyph is drawn as a shape.
+  Both produced a file that looks right and whose words no reader can find.
+  The save now stops with "Some text will not be searchable" and offers Save
+  Anyway or Wait and Save Later; saving anyway says plainly that the words will
+  not be searchable. Printing, the AI tools' own copy and the autosave recovery
+  copy are derived output, so they keep going and warn instead.
+
+*Measured on this build, 300-page document:* printing the current page reaches
+the printer in 69 ms with one page sent; before this change the same print took
+8,360 ms. Both send exactly one page, so the difference is in what it waits for.
+
+*Proven:* `test:print-first` passes all 40 checks on this tree, including every
+page of the 48-page fixture reaching the printer in order; `tests/missing-face.mjs`
+passes all seven checks - a save that would lose its words stops, Save Anyway
+writes and says so, Cancel writes nothing and leaves the document unsaved; and
+forcing every glyph to arrive without code points makes the save refuse with
+"1 line(s) would be saved as shapes, with no text to search".
+
+**Not in this build, recorded:** Add text's box growth lands next, with the same
+guard protecting it; far jump and zoom after that; the compare rework is held
+until its fix joins the glyph fragments before diffing them; Word Count goes in
+with its button; the Arabic-password patch stays out of the queue.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -784,6 +819,7 @@ stays out of the queue.
 | 3.4.94 | The Foxit pass, second batch (Insert/Pages/Review tabs, mark opacity, the app icon, the Select panel) | shipped |
 | 3.4.95 | A data-loss fix, and two ribbon surfaces (picture cover, Add text grow, Convert and View tabs) | shipped |
 | 3.4.96 | The print window fits again | shipped |
+| 3.4.97 | Printing a page is quick again | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
