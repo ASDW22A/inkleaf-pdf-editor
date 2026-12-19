@@ -98,6 +98,7 @@ const iconNames = [
   'align-start-vertical', 'align-center-vertical', 'align-end-vertical',
   'align-start-horizontal', 'align-center-horizontal', 'align-end-horizontal',
   'align-horizontal-distribute-center', 'align-vertical-distribute-center',
+  'ruler', 'play', 'volume-2', 'wand-sparkles',
 ];
 
 function writeIcons() {

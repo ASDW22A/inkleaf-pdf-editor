@@ -7297,9 +7297,62 @@ pdf.save(sys.argv[1])
 }
 
 
+async function convertViewTest() {
+  // Convert and View are Foxit-shaped rows now: one row of compact buttons,
+  // groups divided by rules, no captions. Two things have to hold for a row
+  // like that: every slot either does something or says it cannot, and the
+  // row fits the window at both widths in both languages.
+  console.log('Convert and View in the ribbon’s shape');
+  const look = (tab) => `
+    (() => {
+      const panel = document.querySelector('.rb-panel');
+      const buttons = [...panel.querySelectorAll('.rb-btn')];
+      return {
+        compact: panel.classList.contains('compact'),
+        captions: panel.querySelectorAll('.rb-group-label').length,
+        groups: panel.querySelectorAll('.rb-group').length,
+        over: panel.scrollWidth - panel.clientWidth,
+        clipped: [...panel.querySelectorAll('.rb-compact .rb-label')].filter((l) => l.scrollHeight > l.clientHeight + 1).map((l) => l.textContent),
+        live: buttons.filter((b) => !b.classList.contains('rb-gap') && (b.dataset.command || b.dataset.tool || b.dataset.menu)).length,
+        dead: buttons.filter((b) => !b.classList.contains('rb-gap') && !b.dataset.command && !b.dataset.tool && !b.dataset.menu).map((b) => b.textContent),
+        gaps: buttons.filter((b) => b.classList.contains('rb-gap')).map((b) => ({ label: b.textContent, disabled: b.getAttribute('aria-disabled'), card: b.dataset.tip })),
+        livePressed: buttons.filter((b) => !b.classList.contains('rb-gap') && b.getAttribute('aria-disabled') === 'true').length,
+        tab: ${JSON.stringify(tab)},
+      };
+    })()
+  `;
+  const run = async (language, theme) => {
+    const profile = fs.mkdtempSync(path.join(out, `cv-${language}-${theme}-`));
+    fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language, theme }));
+    const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { ribbon: true, profile });
+    await waitForPages(win);
+    for (const tab of ['convert', 'view']) {
+      await win.click(`.rb-tab[data-tab="${tab}"]`);
+      await win.waitForTimeout(300);
+      for (const width of [1440, 1280]) {
+        await win.setViewportSize({ width, height: 860 });
+        await win.waitForTimeout(200);
+        const got = await win.evaluate(look(tab));
+        const at = `${language} ${tab} at ${width}`;
+        check(`${at}: one row, groups by rule, no captions`, got.compact && got.captions === 0 && got.groups > 1, JSON.stringify({ compact: got.compact, captions: got.captions, groups: got.groups }));
+        check(`${at}: every slot does something or says it cannot`, got.dead.length === 0 && got.livePressed === 0 && got.live > 0, JSON.stringify({ dead: got.dead, livePressed: got.livePressed }));
+        check(`${at}: the gaps are the ones Foxit has and we have not`, got.gaps.every((g) => g.disabled === 'true' && /Not in InkLeaf PDF yet|غير موجود في InkLeaf/.test(g.card ?? '')), JSON.stringify(got.gaps.map((g) => g.label)));
+        check(`${at}: the row fits the window`, got.over <= 0, String(got.over));
+        check(`${at}: no label is cut off`, got.clipped.length === 0, JSON.stringify(got.clipped));
+      }
+    }
+    // every string these two tabs show reached the window in this language
+    const misses = await win.evaluate(() => window.__inkleaf.i18nMisses());
+    check(`${language}: no string on Convert or View is missing a translation`, misses.length === 0, misses.join(' | '));
+    check(`${language}: no errors in the renderer`, errors.length === 0, errors.join('\n      ').slice(0, 400));
+    await quit(app, win);
+  };
+  await run('en', 'light');
+  await run('ar', 'dark');}
+
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textgrow: textGrowTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textgrow: textGrowTest, gripescape: gripEscapeTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

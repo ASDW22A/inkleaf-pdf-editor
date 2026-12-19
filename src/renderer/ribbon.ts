@@ -308,11 +308,17 @@ const TABS: Tab[] = [
   {
     id: 'convert',
     label: msg('Convert'),
+    // There is no Foxit picture of this tab, so its groups are InkLeaf's own
+    // and only the shape is Foxit's: one row of compact buttons, groups
+    // divided by rules and never captioned. Nothing is marked as a gap here,
+    // because a gap is a claim about where Foxit puts a command and there is
+    // no picture to check that claim against.
+    compact: true,
     groups: [
       {
         label: msg('To PDF'),
-        large: [{ label: msg('Convert to PDF'), icon: 'file-input', command: 'convert-to-pdf', tip: msg('Word, Excel, PowerPoint, pictures and more.') }],
-        small: [
+        row: [
+          { label: msg('Convert to PDF'), icon: 'file-input', command: 'convert-to-pdf', tip: msg('Word, Excel, PowerPoint, pictures and more.') },
           { label: msg('Pictures'), icon: 'images', command: 'images-to-pdf' },
           { label: msg('Web page'), icon: 'globe', command: 'web-to-pdf' },
           { label: msg('Scan'), icon: 'scan-line', command: 'scan-to-pdf' },
@@ -320,20 +326,26 @@ const TABS: Tab[] = [
       },
       {
         label: msg('From PDF'),
-        large: [{ label: msg('Convert PDF to…'), icon: 'file-output', command: 'convert-from-pdf', tip: msg('Word, Excel, PowerPoint, pictures and more.') }],
+        row: [
+          { label: msg('Convert PDF to…'), icon: 'file-output', command: 'convert-from-pdf', tip: msg('Word, Excel, PowerPoint, pictures and more.') },
+        ],
       },
       {
         label: msg('Text'),
-        large: [{ label: msg('Recognise text'), icon: 'scan-text', command: 'ocr', tip: msg('Makes scans searchable and copyable (OCR).') }],
+        row: [
+          { label: msg('Recognise text'), icon: 'scan-text', command: 'ocr', tip: msg('Makes scans searchable and copyable (OCR).') },
+        ],
       },
       {
         label: msg('Size'),
-        large: [{ label: msg('Compress'), icon: 'file-archive', command: 'compress' }],
-        small: [{ label: msg('To send'), icon: 'send', command: 'prepare-to-send', tip: msg('A copy that is safe to hand to someone else.') }],
+        row: [
+          { label: msg('Compress'), icon: 'file-archive', command: 'compress' },
+          { label: msg('To send'), icon: 'send', command: 'prepare-to-send', tip: msg('A copy that is safe to hand to someone else.') },
+        ],
       },
       {
         label: msg('Archive'),
-        small: [
+        row: [
           { label: msg('PDF/A'), icon: 'archive', command: 'pdf-to-pdfa' },
           { label: msg('Repair'), icon: 'wrench', command: 'repair' },
         ],
@@ -361,38 +373,68 @@ const TABS: Tab[] = [
   {
     id: 'view',
     label: msg('View'),
+    // Foxit's View tab, in Foxit's order: ref/web/home-tab.png is Foxit's View
+    // tab, not its Home tab. Where Foxit has a command InkLeaf PDF has no
+    // feature for, the slot stays and shows the name as a gap.
+    //
+    // Left out on purpose: Rotate View and Reflow (by instruction), and Night
+    // Mode, AutoScroll and View Setting, which InkLeaf has under other names -
+    // Enhance's Night preset, middle-click scrolling, and the Window group
+    // below - so a gap there would claim the feature does not exist at all.
+    // Zoom is not repeated either: Home carries all four, and this row has to
+    // fit a 1280 laptop without folding its last groups away behind the ».
+    compact: true,
     groups: [
       {
-        label: msg('Zoom'),
-        large: [
-          { label: msg('Fit width'), icon: 'maximize-2', command: 'zoom-fit-width', key: 'Ctrl+1' },
-          { label: msg('Fit page'), icon: 'file-text', command: 'zoom-fit-page', key: 'Ctrl+2' },
-        ],
-        small: [
-          { label: msg('Zoom in'), icon: 'zoom-in', command: 'zoom-in', key: 'Ctrl+=' },
-          { label: msg('Zoom out'), icon: 'zoom-out', command: 'zoom-out', key: 'Ctrl+-' },
+        label: msg('Select'),
+        row: [{ label: msg('Select'), icon: 'mouse-pointer-2', tool: 'select', key: 'V' }],
+      },
+      {
+        // Foxit puts the ruler in a group of its own beside Rotate View; the
+        // rule costs about 9px of a row that has to fit 1280, and a ruler is
+        // something you toggle while reading, so it sits with the reading tools
+        label: msg('Reading'),
+        row: [
+          { label: msg('Read Mode'), icon: 'book-open', gap: true },
+          { label: msg('Reverse'), icon: 'arrow-right-left', command: 'reading-rtl' },
+          { label: msg('Text Viewer'), icon: 'file-text', gap: true },
+          { label: msg('Ruler'), icon: 'ruler', gap: true },
         ],
       },
       {
         label: msg('Page layout'),
-        small: [
-          { label: msg('Continuous scroll'), icon: 'rectangle-vertical', command: 'mode-continuous' },
-          { label: msg('Two pages side by side'), icon: 'columns-2', command: 'mode-spread' },
-          { label: msg('One page at a time'), icon: 'book-open', command: 'mode-single' },
+        row: [
+          { label: msg('One page'), icon: 'file-text', command: 'mode-single' },
+          { label: msg('Continuous'), icon: 'rectangle-vertical', command: 'mode-continuous' },
+          { label: msg('Two pages'), icon: 'columns-2', command: 'mode-spread' },
+          { label: msg('Transitions'), icon: 'play', gap: true },
         ],
-        large: [{ label: msg('Read right to left'), icon: 'arrow-right-left', command: 'reading-rtl' }],
+      },
+      {
+        label: msg('Assistant'),
+        row: [
+          { label: msg('Assistant'), icon: 'wand-sparkles', gap: true },
+          { label: msg('Read aloud'), icon: 'volume-2', gap: true },
+        ],
+      },
+      {
+        label: msg('Compare'),
+        row: [{ label: msg('Compare'), icon: 'git-compare', command: 'compare' }],
+      },
+      {
+        label: msg('Word count'),
+        row: [{ label: msg('Word Count'), icon: 'hash', gap: true }],
       },
       {
         label: msg('Show'),
-        small: [
+        row: [
           { label: msg('Pages'), icon: 'panel-left', command: 'toggle-sidebar', key: 'Ctrl+B' },
-          { label: msg('Bookmarks'), icon: 'bookmark', command: 'show-bookmarks' },
           { label: msg('Properties'), icon: 'panel-right', command: 'toggle-inspector', key: 'Ctrl+I' },
         ],
       },
       {
         label: msg('Theme'),
-        small: [
+        row: [
           { label: msg('Light mode'), icon: 'sun', command: 'theme-light' },
           { label: msg('Dark mode'), icon: 'moon', command: 'theme-dark' },
           { label: msg('System setting'), icon: 'monitor', command: 'theme-system' },
@@ -400,12 +442,13 @@ const TABS: Tab[] = [
       },
       {
         label: msg('Window'),
-        small: [
+        row: [
           { label: msg('New window'), icon: 'app-window', command: 'new-window', key: 'Ctrl+Shift+N' },
           { label: msg('Full screen'), icon: 'fullscreen', command: 'fullscreen', key: 'F11' },
-          { label: msg('Language'), icon: 'languages', command: 'language' },
+          // the language and the way back to the old toolbar are both in
+          // Settings, and this row is out of width at 1280
+          { label: msg('Classic'), icon: 'panel-left', command: 'toggle-ribbon', tip: msg('Go back to the tool rail and toolbar InkLeaf PDF had before.') },
         ],
-        large: [{ label: msg('Classic toolbar'), icon: 'panel-left', command: 'toggle-ribbon', tip: msg('Go back to the tool rail and toolbar InkLeaf PDF had before.') }],
       },
     ],
   },
