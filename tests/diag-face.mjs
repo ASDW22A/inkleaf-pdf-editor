@@ -15,6 +15,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'tests', '.diag');
 fs.mkdirSync(outDir, { recursive: true });
 const WORDS = ['فاتورة', 'المجموع'];
+const report = { stage: 'start', faces: null, threw: null, warnings: [], size: 0, errors: [], console: [], pdffonts: '', text: '', found: [] };
+const writeReport = () => {
+  fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
+};
+// this runner is here to produce a file, so a hang must still leave evidence
+const watchdog = setTimeout(() => {
+  report.stage = 'watchdog: the run stopped making progress';
+  writeReport();
+  process.exit(1);
+}, 150_000);
 
 const blank = await PDFDocument.create();
 blank.addPage([595, 842]);
@@ -29,11 +39,13 @@ const console_ = [];
 win.on('pageerror', (e) => errors.push(e.message));
 win.on('console', (m) => console_.push(`${m.type()}: ${m.text()}`));
 await win.setViewportSize({ width: 1280, height: 900 });
+report.stage = 'app launched';
 await win.waitForFunction(() => !!window.__inkleaf?.viewer, null, { timeout: 30000 });
 await win.evaluate(() => window.__inkleaf.autosave.setEnabled(false));
 await win.waitForFunction(() => !!document.querySelector('.page canvas'), null, { timeout: 30000 });
 
 // what the app can see of the faces it ships
+report.stage = 'document open';
 const faces = await win.evaluate(() => ({
   arabicAsset: performance.getEntriesByType('resource').filter((r) => /NotoSansArabic/.test(r.name)).map((r) => ({ name: r.name, size: r.transferSize, duration: Math.round(r.duration) })),
   cssFaces: [...document.fonts].filter((f) => /ikscript-arabic/.test(f.family)).map((f) => ({ family: f.family, status: f.status })),
@@ -47,6 +59,8 @@ const faces = await win.evaluate(() => ({
   })(),
 }));
 
+report.faces = faces;
+writeReport();
 await win.evaluate((words) => {
   const doc = window.__inkleaf.getDoc();
   const page = doc.pages[0];
@@ -67,16 +81,24 @@ try {
 } catch (err) {
   threw = String(err?.message ?? err);
 }
-await app.close();
+report.stage = 'exported';
+report.threw = threw;
+report.warnings = outcome?.warnings ?? [];
+report.size = outcome?.bytes.length ?? 0;
+report.errors = errors.slice(0, 5);
+report.console = console_.slice(-20);
 
 const saved = path.join(outDir, 'arabic-saved.pdf');
 if (outcome) fs.writeFileSync(saved, Buffer.from(outcome.bytes));
-
-const report = { faces, threw, warnings: outcome?.warnings ?? [], size: outcome?.bytes.length ?? 0, errors: errors.slice(0, 5), console: console_.slice(-20) };
 if (outcome) {
   try { report.pdffonts = execFileSync('pdffonts', [saved], { encoding: 'utf8' }); } catch (err) { report.pdffonts = `pdffonts failed: ${err.message}`; }
   try { report.text = execFileSync('pdftotext', ['-q', saved, '-'], { encoding: 'utf8' }); } catch (err) { report.text = `pdftotext failed: ${err.message}`; }
   report.found = WORDS.filter((w) => (report.text ?? '').includes(w));
 }
-fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
+report.stage = 'done';
+writeReport();
+clearTimeout(watchdog);
 console.log(JSON.stringify(report, null, 2));
+// the window is not worth waiting for on a runner: the file is already written
+try { await Promise.race([app.close(), new Promise((r) => setTimeout(r, 5000))]); } catch { /* fine */ }
+process.exit(0);
