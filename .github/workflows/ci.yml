@@ -41,6 +41,17 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+      # DIAGNOSTIC (scratch branch): textgrow's own check, and the file it saved
+      - name: Diagnostic - textgrow on this runner
+        if: always()
+        run: ONLY=textgrow xvfb-run -a node tests/smoke.mjs || true
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: textgrow
+          path: tests/diag-out
+          retention-days: 1
+
       - run: npm run typecheck
       # the two failures that used to be silent: a settings write that cannot
       # happen, and a switch the profile will not keep
