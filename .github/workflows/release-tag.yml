@@ -48,7 +48,7 @@ jobs:
             exit 0
           fi
           {
-            printf 'Mirrors upstream `priyanshdas/inkleaf` %s.\n\n' "v${version}"
+            printf 'Built on Inkleaf, the open-source PDF editor by Priyansh Das (`priyanshdas/inkleaf`). The version numbers in this fork are its own and do not track upstream.\n\n'
             printf 'This fork ships for Windows only, so no Linux, Android or Flatpak builds are part of it.\n'
             printf 'The Windows installers are built by the Release workflow for this tag.\n'
           } > notes.md
