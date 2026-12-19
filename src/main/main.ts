@@ -4,6 +4,7 @@ import { app, clipboard, nativeImage, safeStorage, BrowserWindow, dialog, ipcMai
 import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -1214,13 +1215,48 @@ function registerIpc() {
 
   // `paper` is the sheet size InkLeaf laid the pages out on (several pages
   // per sheet, booklets, a chosen paper), so the dialog starts on that paper
-  ipcMain.handle('window:print', (event, paper?: { widthMm: number; heightMm: number }) => new Promise((resolve) => {
+  // the printers this machine really has, so the window can list them
+  ipcMain.handle('print:printers', async (event) => {
+    try {
+      const printers = await event.sender.getPrintersAsync();
+      return printers.map((p) => ({
+        name: p.name,
+        displayName: p.displayName || p.name,
+        description: p.description ?? '',
+        status: 0,
+        isDefault: (p as { isDefault?: boolean }).isDefault ?? false,
+      }));
+    } catch {
+      return [];
+    }
+  });
+
+  // the driver's own properties window: the paper sources, the quality and the
+  // rest come from the driver, not from a copy of it here. Windows only, which
+  // is the only system this build ships for; elsewhere the window says so.
+  ipcMain.handle('print:properties', async (_event, name: string) => {
+    if (process.platform !== 'win32') return { ok: false, reason: 'not-windows' };
+    const printer = String(name ?? '').trim();
+    if (!printer) return { ok: false, reason: 'no-printer' };
+    try {
+      spawn('rundll32.exe', ['printui.dll,PrintUIEntry', '/p', '/n', printer], { detached: true, stdio: 'ignore' }).unref();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  ipcMain.handle('window:print', (event, job?: { widthMm: number; heightMm: number; deviceName?: string; copies?: number }) => new Promise((resolve) => {
     const mm = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 50 && v <= 1500 ? Math.round(v * 1000) : 0);
-    const width = mm(paper?.widthMm);
-    const height = mm(paper?.heightMm);
+    const width = mm(job?.widthMm);
+    const height = mm(job?.heightMm);
+    const copies = Math.max(1, Math.min(999, Math.round(Number(job?.copies) || 1)));
     event.sender.print({
       printBackground: true,
       margins: { marginType: 'none' },
+      // the printer chosen in the window, and how many copies of each page
+      ...(job?.deviceName ? { deviceName: String(job.deviceName) } : {}),
+      ...(copies > 1 ? { copies } : {}),
       // a wide sheet is given as upright paper turned sideways, as printers expect
       ...(width && height ? { pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape: width > height } : {}),
     }, (ok, reason) => resolve({ ok, reason }));

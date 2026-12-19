@@ -82,7 +82,9 @@ const api: InkleafApi = {
     ipcRenderer.on('local-ai:event', listener);
     return () => ipcRenderer.removeListener('local-ai:event', listener);
   },
-  print: (paper?: { widthMm: number; heightMm: number }) => ipcRenderer.invoke('window:print', paper),
+  print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number }) => ipcRenderer.invoke('window:print', job),
+  printers: () => ipcRenderer.invoke('print:printers'),
+  printerProperties: (name: string) => ipcRenderer.invoke('print:properties', name),
   backupOriginal: (path) => ipcRenderer.invoke('backup:original', path),
   openBackups: () => ipcRenderer.send('backup:open'),
   writeRecovery: (id, name, path, data) => ipcRenderer.invoke('recovery:write', id, name, path, data),

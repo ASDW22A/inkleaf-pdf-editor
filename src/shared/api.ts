@@ -6,6 +6,14 @@ import type { AiProviderId } from './ai-providers';
 import type { LinkEvent, LinkStatus } from './link-protocol';
 import type { LocalAiEvent, LocalAiStatus } from './local-models';
 
+export interface PrinterInfo {
+  name: string;
+  displayName: string;
+  description: string;
+  status: number;
+  isDefault: boolean;
+}
+
 export interface AiStatus {
   ready: boolean;
   provider: AiProviderId;
@@ -309,7 +317,12 @@ export interface InkleafApi {
    * Shows the system print dialog for the current page contents. `paper` is
    * the sheet size the pages were laid out on, when not each page on its own.
    */
-  print(paper?: { widthMm: number; heightMm: number }): Promise<{ ok: boolean; reason?: string }>;
+  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number }): Promise<{ ok: boolean; reason?: string }>;
+  /** The printers this machine has, as the system reports them. */
+  printers?(): Promise<PrinterInfo[]>;
+  /** Opens the printer driver's own properties window, where the system has one. */
+  printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
+  /** One printer as the system lists it. */
   /** Phones: hands the finished PDF straight to the system's print service. */
   printPdf?(name: string, data: Uint8Array): Promise<void>;
   /** Copies a file into the backups folder before it's first auto-saved over. */

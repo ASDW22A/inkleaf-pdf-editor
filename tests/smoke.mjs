@@ -721,13 +721,13 @@ w.write(sys.argv[2])
     };
   });
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
-  await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
-  check('print shows a preview of every page', (await win.locator('.print-sheet').count()) === 3);
+  await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
+  check('print shows one page, with the count under it', (await win.locator('.print-page').count()) === 1 && (await win.textContent('.print-total')) === '3');
   check('the busy cover steps aside for the preview', !(await win.locator('#busy:not([hidden])').isVisible().catch(() => false)));
   await win.screenshot({ path: path.join(out, 'print-preview.png') });
   await win.click('.page-range input[value="range"]');
   await win.fill('.print-range', '2-3');
-  check('a page range dims the pages left out', (await win.locator('.print-sheet.skipped').count()) === 1);
+  check('a page range says how many will print', /2 pages will print/.test(await win.textContent('.page-range-summary')));
   await win.click('.modal button:has-text("Print…")');
   await win.waitForFunction(() => globalThis.__done !== undefined || !document.querySelector('.print-dialog'), null, { timeout: 10000 }).catch(() => {});
   await win.waitForTimeout(800);
@@ -2608,7 +2608,10 @@ async function tonerTest() {
   });
   // how much toner page 1 takes, and how many of its pixels are text-dark
   const measure = () => win.evaluate(async () => {
-    const img = document.querySelector('.print-sheet img');
+    // the picture the preview drew, at the size it was made
+    const src = document.querySelector('.print-page').dataset.src;
+    const img = new Image();
+    img.src = src;
     await img.decode();
     const c = document.createElement('canvas');
     c.width = img.naturalWidth; c.height = img.naturalHeight;
@@ -2623,23 +2626,23 @@ async function tonerTest() {
       if (l < 60) dark++;
       if (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 30) colour++;
     }
-    return { toner, dark, colour, src: img.src };
+    return { toner, dark, colour, src, mark: document.querySelector('.print-page').dataset.toner };
   });
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
-  await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
+  await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
   check('the preview offers to save toner, off at first', (await win.inputValue('.print-toner')) === 'off');
   const plain = await measure();
   if (shots) await win.screenshot({ path: path.join(shots, 'toner-off.png') });
 
   await win.selectOption('.print-toner', 'light');
-  await win.waitForFunction((src) => document.querySelector('.print-sheet img').src !== src, plain.src, { timeout: 15000 });
+  await win.waitForFunction((was) => document.querySelector('.print-page').dataset.toner !== was, plain.mark, { timeout: 15000 });
   const light = await measure();
   if (shots) await win.screenshot({ path: path.join(shots, 'toner-light.png') });
   check('Lighter colours uses much less toner on coloured areas', light.toner < plain.toner * 0.35, `${Math.round(light.toner / plain.toner * 100)}%`);
   check('and keeps the text dark', light.dark >= plain.dark * 0.85, `${light.dark} of ${plain.dark}`);
 
   await win.selectOption('.print-toner', 'text');
-  await win.waitForFunction((src) => document.querySelector('.print-sheet img').src !== src, light.src, { timeout: 15000 });
+  await win.waitForFunction((was) => document.querySelector('.print-page').dataset.toner !== was, light.mark, { timeout: 15000 });
   const text = await measure();
   if (shots) await win.screenshot({ path: path.join(shots, 'toner-text.png') });
   check('Text and lines only leaves out colour', text.colour === 0 && text.toner < light.toner, `${text.colour} coloured pixels`);
@@ -2652,7 +2655,7 @@ async function tonerTest() {
     printed = await app.evaluate(() => globalThis.__printed);
     if (!printed) await new Promise((r) => setTimeout(r, 250));
   }
-  check('what prints is what the preview showed', printed?.[0] === text.src, JSON.stringify(printed?.slice(0, 1)));
+  check('what prints is what the preview showed', printed?.[0] === text.src, JSON.stringify([printed?.[0], text.src]));
   check('the choice is remembered', (await win.evaluate(() => localStorage.getItem('inkleaf.print-toner'))) === 'text');
   check('the PDF itself isn’t changed', (await win.evaluate(() => window.__inkleaf.getDoc().dirty)) === false);
   check('no errors', errors.length === 0, errors.join('\n'));
@@ -2688,24 +2691,27 @@ async function printLayoutTest() {
     await app.evaluate(() => { globalThis.__printed = undefined; });
     return p;
   };
-  const sheets = () => win.locator('.print-laid-out .print-sheet').count();
-  const waitSheets = (n) => win.waitForFunction((n) => document.querySelectorAll('.print-laid-out:not([hidden]) .print-sheet canvas').length === n, n, { timeout: 15000 }).then(() => true, () => false);
+  const note = () => win.textContent('.print-paper-note');
+  const waitSheets = (n) => win.waitForFunction((n) => {
+    const note = document.querySelector('.print-paper-note')?.textContent ?? '';
+    return new RegExp(`^${n} sheets? of`).test(note) && !!document.querySelector('.print-page[data-page]');
+  }, n, { timeout: 15000 }).then(() => true, () => false);
 
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
-  await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
-  check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && await win.locator('.print-laid-out').isHidden());
+  await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
+  check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && (await note()) === '');
 
   await win.selectOption('.print-per-sheet', '2');
-  check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await sheets()));
-  check('and says so', /2 sheets/.test(await win.textContent('.print-paper-note')), await win.textContent('.print-paper-note'));
-  check('two pages a sheet turn the paper sideways', /landscape/.test(await win.textContent('.print-paper-note')));
+  check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await note()));
+  check('and says so', /2 sheets/.test(await note()), await note());
+  check('two pages a sheet turn the paper sideways', /landscape/.test(await note()));
   if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
 
   await win.selectOption('.print-per-sheet', '4');
-  check('four pages per sheet fit 3 pages on 1 sheet', await waitSheets(1));
+  check('four pages per sheet fit 3 pages on 1 sheet', await waitSheets(1), String(await note()));
 
   await win.check('.print-booklet');
-  check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2));
+  check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2), String(await note()));
   check('the booklet tip says how to print it', await win.locator('.print-booklet-hint').isVisible());
   check('pages per sheet is off for a booklet', await win.locator('.print-per-sheet').isDisabled());
   if (shots) await win.screenshot({ path: path.join(shots, 'print-booklet.png') });
@@ -2719,8 +2725,8 @@ async function printLayoutTest() {
   await win.selectOption('.print-margins', 'custom');
   check('custom margins show their boxes', await win.locator('.print-margins-custom').isVisible());
   check('A4 margins are in millimetres', (await win.textContent('.print-margins-custom .print-unit')) === 'mm');
-  check('landscape A4 shows 3 sheets', await waitSheets(3));
-  const shape = await win.evaluate(() => { const c = document.querySelector('.print-laid-out .print-sheet canvas'); return c.width / c.height; });
+  check('landscape A4 shows 3 sheets', await waitSheets(3), String(await note()));
+  const shape = await win.evaluate(() => { const c = document.querySelector('.print-page'); return c.width / c.height; });
   check('each sheet is A4 turned sideways', Math.abs(shape - 297 / 210) < 0.02, shape.toFixed(3));
 
   await win.click('.modal button:has-text("Print…")');
@@ -2734,10 +2740,11 @@ async function printLayoutTest() {
   // the settings come back for this document
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   // the remembered layout shows sheets, not single pages
-  await win.waitForSelector('.print-dialog .print-preview:not([hidden]) .print-sheet', { timeout: 30000 });
+  await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
   check('settings are remembered for this PDF', (await win.inputValue('.print-paper')) === 'A4' && (await win.inputValue('.print-orientation')) === 'landscape' && (await win.inputValue('.print-percent')) === '50');
   await win.click('.print-reset');
-  check('Reset returns to one page per sheet', (await win.inputValue('.print-paper')) === 'auto' && await win.locator('.print-laid-out').isHidden() && await win.locator('.print-reset').isHidden());
+  await win.waitForFunction(() => (document.querySelector('.print-paper-note')?.textContent ?? '') === '', null, { timeout: 5000 }).catch(() => {});
+  check('Reset returns to one page per sheet', (await win.inputValue('.print-paper')) === 'auto' && (await note()) === '' && await win.locator('.print-reset').isHidden());
   await win.click('.modal button:has-text("Print…")');
   const plain = await printed();
   check('and prints the pages as before', plain?.sizes.length === 3 && plain?.opts.pageSize === undefined && plain?.page === '', JSON.stringify(plain?.opts));
@@ -3192,7 +3199,7 @@ async function desktopTest() {
   check('nothing else opened alongside', (await tabNames(win)).length === count + 2, (await tabNames(win)).join(', '));
   // "Print with Inkleaf" opens the print preview
   await secondStart(profile, ['--print', path.join(fixtures, 'form.pdf')], env);
-  check('"Print with Inkleaf" opens the file and its print preview', await win.waitForSelector('.print-sheet', { timeout: 15000 }).then(() => true, () => false)
+  check('"Print with Inkleaf" opens the file and its print preview', await win.waitForSelector('.print-page', { timeout: 15000 }).then(() => true, () => false)
     && await win.evaluate(() => window.__inkleaf.getDoc().name) === 'form.pdf');
   await win.screenshot({ path: path.join(out, 'desktop-print.png') });
   await win.keyboard.press('Escape');

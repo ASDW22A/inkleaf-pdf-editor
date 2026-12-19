@@ -7,16 +7,22 @@
 // toner. The preview follows every change. Then the system print dialog takes
 // it from there (on Windows that dialog has no preview of its own).
 
-import { t } from '../shared/i18n';
+import { currentLocale, t } from '../shared/i18n';
+import { countText, parseWhole } from '../shared/digits';
 import type { EditorDoc } from './document';
 import { pageRange } from './page-range';
-import { loadPdf } from './pdf';
+import { loadPdf, type PDFDocumentProxy } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
-  scaledPages, sheetCaption, usesInches, type PagePicture, type PerSheet, type PrintSettings, type SheetPlan,
+  scaledPages, usesInches, type PagePicture, type PerSheet, type PrintSettings,
 } from './print-layout';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
-import { h, modal } from './ui';
+import { h, icon, modal, type ModalHandle } from './ui';
+
+/** How a page number is written in this window: one place, so the counter,
+ * the progress line and the page field never disagree, and so changing the
+ * digits for counters later is one line here. */
+const pageText = (n: number) => countText(n, currentLocale());
 
 /** Print resolution. 200 dpi is crisp on paper without huge memory use. */
 const DPI = 200;
@@ -39,6 +45,19 @@ const PREVIEW_DPI = 48;
  * more than one, the way Foxit prints the pages you picked.
  */
 export async function printDocument(doc: EditorDoc, progress: (done: number, total: number) => void, current = 0, selected: number[] = [], beforePreview?: () => void): Promise<void> {
+  // A print is not a save: nothing may reach a printer or a print dialog that
+  // the file itself refuses. The file's permissions come first, because they
+  // are the file's own answer and they do not depend on anything running; the
+  // form's own check follows. Both end the print before the window is built,
+  // so a refused print never shows pages that cannot be printed.
+  if (doc.protection && !doc.protection.allowPrint) {
+    await modal({
+      title: t('This PDF doesn’t allow printing'),
+      body: t('Its permissions don’t allow printing, so nothing was sent to the printer. Only the person who set them can change that.'),
+      buttons: [{ label: t('Close'), value: 'close', primary: true }],
+    });
+    return;
+  }
   // an XFA form's own scripts get to run before and after it's printed (a
   // last check, a warning that it isn't finished yet)
   const { xfaOf } = await import('./xfa');
@@ -84,64 +103,153 @@ export async function printDocument(doc: EditorDoc, progress: (done: number, tot
   }
 }
 
+/**
+ * The pages of the copy being printed, drawn once each and kept as pictures.
+ * A page is drawn when something asks for it - the window's preview asks for
+ * the page it shows - and the rest are made in the background for printing, so
+ * the window never waits for a page it is not showing.
+ */
+class PagePictures {
+  pdf: PDFDocumentProxy | null = null;
+  /** The copy's fingerprint, for the settings remembered per document. */
+  fingerprint: string | null = null;
+  /** Why a page could not be made, when one could not. */
+  error: string | null = null;
+  /** Set when the window is closed: the pages after it are not wanted. */
+  stopped = false;
+  /** Called after each page is made, and when the copy is loaded. */
+  changed: () => void = () => {};
+  private readonly urls: (string | null)[] = [];
+  private readonly sizes: ({ w: number; h: number } | null)[] = [];
+  private readonly jobs = new Map<number, Promise<void>>();
+  private drawn = 0;
+
+  get total() { return this.sizes.length; }
+  get done() { return this.drawn; }
+  get finished() { return this.total > 0 && this.drawn === this.total; }
+
+  size(i: number) { return this.sizes[i] ?? null; }
+  url(i: number) { return this.urls[i] ?? null; }
+
+  /** Loads the copy and reads every page's size, without drawing any of them. */
+  async load(bytes: Uint8Array): Promise<void> {
+    const pdf = await loadPdf(bytes);
+    this.pdf = pdf;
+    this.fingerprint = pdf.fingerprints?.[0] ?? null;
+    const sizes = await Promise.all(Array.from({ length: pdf.numPages }, async (_, i) => {
+      const page = await pdf.getPage(i + 1);
+      const viewport = page.getViewport({ scale: 1 });
+      return { w: viewport.width, h: viewport.height };
+    }));
+    sizes.forEach((size, i) => { this.sizes[i] = size; });
+    this.changed();
+  }
+
+  /** The picture of page `i` (zero-based), drawn now when it is not made yet. */
+  picture(i: number): Promise<void> {
+    if (this.urls[i] || !this.pdf || i < 0 || i >= this.total) return Promise.resolve();
+    let job = this.jobs.get(i);
+    if (!job) {
+      job = this.draw(i)
+        .catch((err) => {
+          this.error = err instanceof Error ? err.message : String(err);
+          throw err;
+        })
+        .finally(() => this.jobs.delete(i));
+      this.jobs.set(i, job);
+    }
+    return job;
+  }
+
+  /** Every page in order, which is what printing needs. */
+  async all(progress?: (done: number, total: number) => void): Promise<void> {
+    for (let i = 0; i < this.total; i++) {
+      if (this.stopped) return;
+      progress?.(i, this.total);
+      await this.picture(i).catch(() => undefined);
+      if (this.stopped) return;
+      // between pages, let the window paint and answer the pointer
+      await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
+    }
+  }
+
+  private async draw(i: number): Promise<void> {
+    const pdf = this.pdf;
+    if (!pdf) return;
+    const page = await pdf.getPage(i + 1);
+    const base = page.getViewport({ scale: 1 });
+    this.sizes[i] = { w: base.width, h: base.height };
+    const scale = Math.min(DPI / 72, MAX_SIDE / Math.max(base.width, base.height));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    const ctx = canvas.getContext('2d', { alpha: false })!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, canvasContext: ctx, viewport, intent: 'print' }).promise;
+    this.urls[i] = URL.createObjectURL(await jpeg(canvas));
+    canvas.width = canvas.height = 0;
+    this.drawn++;
+    this.changed();
+  }
+
+  /** Frees every picture, and the copy they were drawn from. */
+  release(): void {
+    this.stopped = true;
+    for (const url of this.urls) if (url) URL.revokeObjectURL(url);
+    this.urls.length = 0;
+    this.pdf?.loadingTask.destroy();
+    this.pdf = null;
+  }
+}
+
 async function printPages(doc: EditorDoc, progress: (done: number, total: number) => void, current: number, selected: number[], beforePreview?: () => void): Promise<void> {
   const { exportPdf } = await import('./exporter');
   // an XFA form is printed from a regular PDF copy, as its pages are HTML (xfa.ts)
   const { xfaOf, xfaToRegularPdf } = await import('./xfa');
   const form = xfaOf(doc);
-  const { bytes } = form
-    ? { bytes: await xfaToRegularPdf(form, (html) => window.inkleaf.htmlToPdf(html, { margin: 0 })) }
-    : await exportPdf(doc);
+  const copy = async () => (form
+    ? await xfaToRegularPdf(form, (html) => window.inkleaf.htmlToPdf(html, { margin: 0 }))
+    : (await exportPdf(doc)).bytes);
   // phones print the PDF itself, which is sharper and lighter than pictures of the pages
   if (window.inkleaf.printPdf) {
     progress(1, 1);
-    return window.inkleaf.printPdf(doc.name, bytes);
+    return window.inkleaf.printPdf(doc.name, await copy());
   }
-  const pdf = await loadPdf(bytes);
+
+  // The window is opened on the document's own page count, and the copy is made
+  // behind it: nothing about the document is drawn before the person can see
+  // the window and read how far the work has got.
+  const pages = new PagePictures();
+  const shapes = doc.pages.map((p) => {
+    const info = doc.info(p);
+    return doc.displayRotation(p) % 180 !== 0 ? { w: info.height, h: info.width } : { w: info.width, h: info.height };
+  });
   const root = document.createElement('div');
   root.id = 'print-root';
   const sizeRule = document.createElement('style');
-  const urls: string[] = [];
-  const sizes: { w: number; h: number }[] = [];
   try {
-    for (let i = 1; i <= pdf.numPages; i++) {
-      progress(i - 1, pdf.numPages);
-      const page = await pdf.getPage(i);
-      const base = page.getViewport({ scale: 1 });
-      sizes.push({ w: base.width, h: base.height });
-      const scale = Math.min(DPI / 72, MAX_SIDE / Math.max(base.width, base.height));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      const ctx = canvas.getContext('2d', { alpha: false })!;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: ctx, viewport, intent: 'print' }).promise;
-      urls.push(URL.createObjectURL(await jpeg(canvas)));
-      canvas.width = canvas.height = 0;
-    }
-    progress(pdf.numPages, pdf.numPages);
     beforePreview?.();
-    const fingerprint = pdf.fingerprints?.[0] ?? null;
-    const picked = await choosePages(urls, sizes, Math.min(current, urls.length - 1), rememberedSettings(doc.path, fingerprint), selected);
+    const picked = await choosePages(doc, pages, shapes, async () => pages.load(await copy()), current, selected);
     if (!picked) return;
-    rememberSettings(doc.path, fingerprint, picked.settings);
-
+    rememberSettings(doc.path, pages.fingerprint, picked.settings);
+    const sizes = Array.from({ length: pages.total }, (_, i) => pages.size(i) ?? { w: 595, h: 842 });
+    const urls = Array.from({ length: pages.total }, (_, i) => picked.urls?.[i] ?? pages.url(i) ?? '');
     let paper: { w: number; h: number } | undefined;
     if (isPlain(picked.settings)) {
       // each page on its own sheet, fitted to the paper
-      for (const i of picked.pages) root.append(h('img', { src: picked.urls[i], alt: '' }));
+      for (const i of picked.pages) root.append(h('img', { src: urls[i], alt: '' }));
     } else {
       // the pages laid out on sheets of the chosen paper, at print resolution
       const plan = planSheets(picked.pages, picked.settings, sizes);
       const only = scaledPages(picked.settings, urls.length);
-      const pictures = await loadPictures(picked.urls, sizes, (n, total) => progress(n, total));
+      const pictures = await loadPictures(urls, sizes, (n, total) => progress(n, total));
       const canvas = document.createElement('canvas');
       for (const sheet of plan.sheets) {
         drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
         const url = URL.createObjectURL(await jpeg(canvas));
-        made.push(url);
+        spare.push(url);
         root.append(h('img', { src: url, alt: '' }));
       }
       canvas.width = canvas.height = 0;
@@ -153,17 +261,28 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     document.body.append(root);
     await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
     document.documentElement.classList.add('printing');
-    const result = await window.inkleaf.print(paper ? { widthMm: paper.w, heightMm: paper.h } : undefined);
+    const result = await window.inkleaf.print({
+      ...(paper ? { widthMm: paper.w, heightMm: paper.h } : {}),
+      ...(picked.deviceName ? { deviceName: picked.deviceName } : {}),
+      copies: picked.copies,
+    });
     if (!result.ok && result.reason && !/cancel/i.test(result.reason)) throw new Error(t('Printing didn’t work: {reason}', { reason: result.reason }));
   } finally {
     document.documentElement.classList.remove('printing');
     root.remove();
     sizeRule.remove();
-    urls.forEach((u) => URL.revokeObjectURL(u));
-    made.forEach((u) => URL.revokeObjectURL(u));
-    made.length = 0;
-    pdf.loadingTask.destroy();
+    spare.forEach((u) => URL.revokeObjectURL(u));
+    spare.length = 0;
+    pages.release();
   }
+}
+
+/** A picture made from one of the page pictures, at the size it was drawn. */
+async function pictureOf(url: string, pt: { w: number; h: number }): Promise<PagePicture> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return { image, px: { w: image.naturalWidth, h: image.naturalHeight }, pt };
 }
 
 function jpeg(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -184,57 +303,268 @@ async function loadPictures(urls: string[], sizes: { w: number; h: number }[], p
   return out;
 }
 
-/** Page pictures made with toner saved, and sheets, to free once printing is done. */
-const made: string[] = [];
+/** Pictures made for the window (toner versions, laid-out sheets), freed with the print. */
+const spare: string[] = [];
+
+/** What the window came to: the pages to print, and how to lay them out. */
+interface Picked {
+  pages: number[];
+  settings: PrintSettings;
+  /** The printer chosen in the window, empty when the system has none to list. */
+  deviceName: string;
+  copies: number;
+  /** The pages as the toner choice leaves them, when one was chosen. */
+  urls?: string[];
+}
 
 /**
- * The preview: every page as it will print, which of them to print, how they
- * go on the paper, and whether to save toner. Returns the chosen pages
- * (zero-based, in order), the page pictures to print them from and the
- * settings, or null if cancelled.
+ * The window: one page at a time in the preview, the settings beside it. It is
+ * opened before the copy is made, and the pages are made while it is open -
+ * the page it shows first, the rest behind it - so the person is looking at a
+ * window with a counter and a progress line from the first moment, never at a
+ * cover that may or may not have registered the click.
  */
-async function choosePages(urls: string[], sizes: { w: number; h: number }[], current: number, remembered: PrintSettings, selected: number[] = []): Promise<{ pages: number[]; urls: string[]; settings: PrintSettings } | null> {
-  const total = urls.length;
-  // the picked pages that still exist, in order: what "Selected pages" prints
-  const picked = selected.filter((i) => i >= 0 && i < total).sort((a, b) => a - b);
+async function choosePages(
+  doc: EditorDoc,
+  pages: PagePictures,
+  shapes: { w: number; h: number }[],
+  prepare: () => Promise<void>,
+  current: number,
+  selected: number[] = [],
+): Promise<Picked | null> {
+  // how many pages there are: the document's own count until the copy says otherwise
+  const total = () => pages.total || doc.pages.length;
+  let settings: PrintSettings = rememberedSettings(doc.path, null);
+  let touched = false;
+  const picked = selected.filter((i) => i >= 0 && i < total()).sort((a, b) => a - b);
   const hasPicked = picked.length > 1;
-  let chosen = hasPicked ? [...picked] : urls.map((_, i) => i);
-  const settings: PrintSettings = { ...remembered, custom: { ...remembered.custom } };
-  // the page pictures for each way of saving toner, made when first chosen
-  const versions = new Map<TonerMode, string[]>([['off', urls]]);
-  let toner: TonerMode = 'off';
-  let preparing: Promise<void> | null = null;
+  let chosen = hasPicked ? [...picked] : Array.from({ length: total() }, (_, i) => i);
+  // the page the preview is showing, and the pages the choice means
+  // a page's picture in a way of saving toner, made when it is first asked for
+  const tonerJobs = new Map<string, Promise<string>>();
+  const tonerUrl = (mode: TonerMode, i: number): Promise<string> => {
+    const url = pages.url(i);
+    if (mode === 'off' || !url) return Promise.resolve(url ?? '');
+    const key = `${mode}:${i}`;
+    let job = tonerJobs.get(key);
+    if (!job) {
+      job = (async () => {
+        const lighter = URL.createObjectURL(await tonerPicture(url, mode));
+        spare.push(lighter);
+        return lighter;
+      })();
+      tonerJobs.set(key, job);
+    }
+    return job;
+  };
+  let shown = Math.max(0, Math.min(total() - 1, current));
+  let drawing = 0;
+  let waitingToPrint = false;
+  let handle: ModalHandle | null = null;
 
-  // the preview: the pages themselves, or the sheets they're laid out on
-  const sheets = urls.map((url, i) => h('figure', { class: 'print-sheet' },
-    h('img', { src: url, alt: t('Page {n}', { n: i + 1 }), loading: 'lazy' }),
-    h('figcaption', {}, String(i + 1))));
-  const pages = h('div', { class: 'print-preview', role: 'list' }, ...sheets);
-  const laidOut = h('div', { class: 'print-preview print-laid-out', role: 'list', hidden: true });
-  const previewSize = h('p', { class: 'field-hint print-paper-note' });
+  // --- the preview: one page, at a size its text can be read at ---------------
+  const sheet = h('canvas', { class: 'print-page' }) as HTMLCanvasElement;
+  const waitNote = h('p', { class: 'print-wait', hidden: true });
+  const stage = h('div', { class: 'print-stage' }, sheet, waitNote);
+  const facts = h('p', { class: 'print-facts' });
+  const progressLine = h('p', { class: 'print-progress', role: 'status' });
+  const meterBar = h('span');
+  const meter = h('span', { class: 'meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, meterBar);
+  const currentText = h('b', { class: 'print-current' });
+  const totalText = h('b', { class: 'print-total' });
+  const pageField = h('input', { class: 'field-input print-page-number', type: 'text', inputmode: 'numeric', dir: 'ltr', 'aria-label': t('Page') }) as HTMLInputElement;
+  const previous = h('button', { class: 'btn small print-prev', type: 'button', 'aria-label': t('Previous page'), title: t('Previous page') }, icon('chevron-left'));
+  const next = h('button', { class: 'btn small print-next', type: 'button', 'aria-label': t('Next page'), title: t('Next page') }, icon('chevron-right'));
+  const slider = h('input', { class: 'print-slider', type: 'range', min: '1', max: String(Math.max(1, total())), value: String(shown + 1), 'aria-label': t('Page') }) as HTMLInputElement;
+  const counter = h('div', { class: 'print-counter' }, pageField, h('span', { class: 'print-of' }, '/', totalText));
+  const pager = h('div', { class: 'print-pager' }, previous, counter, next);
+  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), facts, stage, progressLine, pager, slider);
 
-  // which pages to print: the shared page-range control (page-range.ts), the
-  // same one every page-marking window carries. Its modes are the Print
-  // dialog's own: the page on screen, all pages, the pages picked in the
-  // document, and a typed range with odd/even and reverse.
-  const range = pageRange({
-    pageCount: total,
-    current,
-    selected: picked,
-    value: { mode: hasPicked ? 'selected' : 'all' },
-    inputClass: 'print-range',
-    summary: (value) => t('{count, plural, one {# page will print.} other {# pages will print.}}', { count: value.count }),
-    onChange: () => update(),
+  /** The size the preview draws at: the page fitted to the pane, at twice the pixels. */
+  const fitTo = (size: { w: number; h: number }) => {
+    const box = stage.getBoundingClientRect();
+    const maxW = Math.max(120, (box.width || 420) - 20);
+    const maxH = Math.max(120, (box.height || 480) - 20);
+    const scale = Math.min(maxW / size.w, maxH / size.h);
+    return { w: Math.max(60, Math.floor(size.w * scale)), h: Math.max(60, Math.floor(size.h * scale)) };
+  };
+
+  const showProgress = () => {
+    const all = total();
+    const made = pages.done;
+    const percent = all ? Math.round((made / all) * 100) : 0;
+    meter.setAttribute('aria-valuenow', String(percent));
+    meterBar.style.width = `${percent}%`;
+    if (pages.error) {
+      progressLine.textContent = t('The pages couldn’t be prepared: {message}', { message: pages.error });
+      return;
+    }
+    if (pages.finished) {
+      progressLine.textContent = t('{count, plural, one {# page is ready to print.} other {# pages are ready to print.}}', { count: all });
+      return;
+    }
+    progressLine.textContent = t('Preparing page {page} of {total}…', { page: pageText(Math.min(made + 1, all)), total: pageText(all) });
+  };
+
+  /** The counter under the page: the page it shows, and how many there are. */
+  const showCounter = () => {
+    // a page being typed is left alone: the pages being made must not overwrite it
+    if (document.activeElement !== pageField) pageField.value = pageText(shown + 1);
+    totalText.textContent = pageText(total());
+    currentText.textContent = pageText(shown + 1);
+    slider.max = String(Math.max(1, total()));
+    slider.value = String(shown + 1);
+    previous.disabled = shown <= 0;
+    next.disabled = shown >= total() - 1;
+  };
+
+  const drawPage = async () => {
+    const run = ++drawing;
+    shown = Math.max(0, Math.min(shown, total() - 1));
+    showCounter();
+    const plain = isPlain(settings);
+    const size = pages.size(shown) ?? shapes[shown] ?? { w: 595, h: 842 };
+    const fitted = fitTo(size);
+    // the page it shows is drawn on demand; nothing waits for the rest
+    if (plain) {
+      if (!pages.url(shown)) {
+        waitNote.hidden = false;
+        waitNote.textContent = t('Preparing page {page} of {total}…', { page: pageText(shown + 1), total: pageText(total()) });
+        await pages.picture(shown).catch(() => undefined);
+        if (run !== drawing) return;
+      }
+      const url = toner === 'off' ? pages.url(shown) : await tonerUrl(toner, shown).catch(() => null);
+      if (!url) {
+        waitNote.hidden = false;
+        waitNote.textContent = pages.error ?? t('Preparing page {page} of {total}…', { page: pageText(shown + 1), total: pageText(total()) });
+        return;
+      }
+      const image = await pictureOf(url, size);
+      if (run !== drawing) return;
+      sheet.width = fitted.w * 2;
+      sheet.height = fitted.h * 2;
+      sheet.style.width = `${fitted.w}px`;
+      sheet.style.height = `${fitted.h}px`;
+      const ctx = sheet.getContext('2d', { alpha: false })!;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image.image, 0, 0, sheet.width, sheet.height);
+      sheet.hidden = false;
+      waitNote.hidden = true;
+      sheet.dataset.page = String(shown);
+      sheet.dataset.toner = toner;
+      // the picture the page was drawn from, for anyone checking what it shows
+      sheet.dataset.src = url;
+      previewSize.textContent = '';
+      return;
+    }
+    // laid out on paper: the sheet this page lands on, as it will print
+    const sizes = Array.from({ length: total() }, (_, i) => pages.size(i) ?? shapes[i] ?? { w: 595, h: 842 });
+    const plan = planSheets(chosen, settings, sizes);
+    const onSheet = plan.sheets.find((one) => one.includes(shown)) ?? plan.sheets[0];
+    if (!onSheet) return;
+    const pictures = new Map<number, PagePicture>();
+    for (const page of onSheet) {
+      if (page === null) continue;
+      if (!pages.url(page)) await pages.picture(page).catch(() => undefined);
+      const url = pages.url(page);
+      if (!url) continue;
+      pictures.set(page, await pictureOf(url, sizes[page]));
+    }
+    if (run !== drawing) return;
+    const only = scaledPages(settings, total());
+    drawSheet(sheet, plan, onSheet, settings, only, PREVIEW_DPI * 2, (page) => pictures.get(page) ?? null);
+    const paperFit = fitTo({ w: plan.paper.w, h: plan.paper.h });
+    sheet.style.width = `${paperFit.w}px`;
+    sheet.style.height = `${paperFit.h}px`;
+    sheet.hidden = false;
+    waitNote.hidden = true;
+    sheet.dataset.page = String(shown);
+    sheet.dataset.toner = toner;
+    previewSize.textContent = t('{count, plural, one {# sheet} other {# sheets}} of {paper}, {orientation}', {
+      count: plan.sheets.length, paper: plan.paper.name, orientation: plan.paper.landscape ? t('landscape') : t('portrait'),
+    });
+  };
+
+  /** What the page on paper is, and the paper it is going on. */
+  const showFacts = () => {
+    const size = pages.size(shown) ?? shapes[shown] ?? { w: 595, h: 842 };
+    const inches = usesInches(settings.paper === 'auto' ? localPaper() : settings.paper);
+    const one = (pt: number) => (inches ? (Math.round((pt / 72) * 100) / 100).toString() : (Math.round((pt / 72) * 25.4 * 10) / 10).toString());
+    const unit = inches ? t('inch') : t('mm');
+    facts.textContent = t('Document: {w} × {h} {unit}', { w: one(size.w), h: one(size.h), unit });
+  };
+
+  const goTo = (index: number) => {
+    shown = Math.max(0, Math.min(total() - 1, index));
+    void drawPage();
+    showFacts();
+  };
+
+  previous.addEventListener('click', () => goTo(shown - 1));
+  next.addEventListener('click', () => goTo(shown + 1));
+  slider.addEventListener('input', () => goTo(Number(slider.value) - 1));
+  // a page typed in Arabic-Indic digits is read in the app's own digits
+  const commitPage = () => {
+    const typed = parseWhole(pageField.value, shown + 1, 1, total());
+    pageField.value = pageText(typed);
+    goTo(typed - 1);
+  };
+  pageField.addEventListener('change', commitPage);
+  // Enter belongs to the window's own button, so a page typed here is taken
+  // when the typing stops, without waiting for the field to lose focus
+  let typing = 0;
+  pageField.addEventListener('input', () => {
+    window.clearTimeout(typing);
+    typing = window.setTimeout(commitPage, 400);
   });
-  // how preparing the pages is going, and anything the layout settings need to say
-  const progress = h('p', { class: 'field-hint print-progress', role: 'status' });
-  const error = h('p', { class: 'field-error' });
+  pageField.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    commitPage();
+  });
 
-  // --- the layout settings ---
+  // --- the printer, which is where Foxit's window starts ----------------------
+  const printerSelect = h('select', { class: 'field-input print-printer', 'aria-label': t('Printer') }) as HTMLSelectElement;
+  const properties = h('button', { class: 'btn small print-properties', type: 'button' }, t('Properties'));
+  const copies = h('input', { class: 'field-input print-copies', type: 'number', min: '1', max: '999', step: '1', value: '1', 'aria-label': t('Copies') }) as HTMLInputElement;
+  const printerNote = h('p', { class: 'field-hint print-printer-note', hidden: true });
+  let deviceName = '';
+  const loadPrinters = async () => {
+    const list = (await window.inkleaf.printers?.().catch(() => [])) ?? [];
+    printerSelect.replaceChildren();
+    if (!list.length) {
+      // nothing to choose: the system's own dialog is what asks for one
+      printerSelect.append(new Option(t('No printer found on this system'), ''));
+      printerSelect.disabled = true;
+      properties.disabled = true;
+      printerNote.hidden = false;
+      printerNote.textContent = t('No printer is installed, so the system’s own dialog asks for one.');
+      return;
+    }
+    for (const one of list) printerSelect.append(new Option(one.displayName || one.name, one.name));
+    const usual = list.find((one) => one.isDefault) ?? list[0];
+    printerSelect.value = usual.name;
+    deviceName = usual.name;
+  };
+  printerSelect.addEventListener('change', () => { deviceName = printerSelect.value; });
+  properties.addEventListener('click', async () => {
+    // the driver's own window: paper source, quality and the rest come from it
+    const result = await window.inkleaf.printerProperties?.(printerSelect.value);
+    if (result && !result.ok) {
+      printerNote.hidden = false;
+      printerNote.textContent = result.reason === 'not-windows'
+        ? t('The printer’s own properties open on Windows.')
+        : t('This printer’s properties could not be opened.');
+    }
+  });
+
+  // --- the settings, in Foxit's groups and Foxit's order ----------------------
   const select = (cls: string, label: string, options: [string, string][]) =>
     h('select', { class: `field-input ${cls}`, 'aria-label': label }, ...options.map(([v, l]) => new Option(l, v))) as HTMLSelectElement;
   const row = (label: string, ...controls: (Node | string)[]) =>
-    h('label', { class: 'print-row' }, h('span', {}, label), h('span', { class: 'print-row-controls' }, ...controls));
+    h('label', { class: 'print-row' }, h('span', { class: 'print-row-label' }, label), h('span', { class: 'print-row-controls' }, ...controls));
   const local = localPaper();
   const paper = select('print-paper', t('Paper'), [
     ['auto', t('Usual ({paper})', { paper: local })],
@@ -261,12 +591,13 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     h('label', {}, h('span', {}, t('Top')), mTop), h('label', {}, h('span', {}, t('Bottom')), mBottom),
     h('label', {}, h('span', {}, t('Left')), mLeft), h('label', {}, h('span', {}, t('Right')), mRight), unit);
   const reset = h('button', { class: 'btn small print-reset', type: 'button' }, t('Reset'));
+  const previewSize = h('p', { class: 'field-hint print-paper-note' });
+  const error = h('p', { class: 'field-error' });
 
   const inches = () => usesInches(settings.paper === 'auto' ? local : settings.paper);
   const toShown = (mm: number) => (inches() ? Math.round((mm / 25.4) * 100) / 100 : Math.round(mm * 10) / 10);
   const fromShown = (v: number) => (inches() ? v * 25.4 : v);
 
-  /** The controls showing `settings`. */
   const showSettings = () => {
     paper.value = settings.paper;
     orientation.value = settings.orientation;
@@ -286,7 +617,6 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     unit.textContent = inches() ? t('inches') : t('mm');
     enable();
   };
-  /** What depends on what: a custom scale needs its percentage, a booklet has its own layout. */
   const enable = () => {
     percent.disabled = settings.scale !== 'custom';
     scaleRange.hidden = scaleFor.value !== 'some';
@@ -296,7 +626,6 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     bookletHint.hidden = !settings.booklet;
     reset.hidden = isPlain(settings);
   };
-  /** `settings` from the controls. */
   const readSettings = () => {
     settings.paper = paper.value as PrintSettings['paper'];
     settings.orientation = orientation.value as PrintSettings['orientation'];
@@ -317,70 +646,7 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     enable();
   };
 
-  // --- the preview of laid-out sheets ---
-  /** Small page pictures for the preview, made once for each toner version. */
-  const previewPictures = new Map<string, Promise<PagePicture>>();
-  const previewPicture = (url: string, i: number) => {
-    let p = previewPictures.get(url);
-    if (!p) {
-      p = (async () => {
-        const blob = await (await fetch(url)).blob();
-        const width = Math.max(1, Math.round((sizes[i].w / 72) * PREVIEW_DPI * 2));
-        const image = await createImageBitmap(blob, { resizeWidth: width, resizeQuality: 'medium' });
-        return { image, px: { w: image.width, h: image.height }, pt: sizes[i] };
-      })();
-      previewPictures.set(url, p);
-    }
-    return p;
-  };
-  let drawing = 0;
-  let plan: SheetPlan | null = null;
-  const drawPreview = async () => {
-    const run = ++drawing;
-    const plain = isPlain(settings);
-    pages.hidden = !plain;
-    laidOut.hidden = plain;
-    if (plain) {
-      previewSize.textContent = '';
-      return;
-    }
-    plan = planSheets(chosen, settings, sizes);
-    const only = scaledPages(settings, total);
-    const list = versions.get(toner) ?? urls;
-    const p = plan.paper;
-    previewSize.textContent = t('{count, plural, one {# sheet} other {# sheets}} of {paper}, {orientation}', {
-      count: plan.sheets.length, paper: p.name, orientation: p.landscape ? t('landscape') : t('portrait'),
-    });
-    const figures: HTMLElement[] = [];
-    for (const sheet of plan.sheets) {
-      const pics = new Map<number, PagePicture>();
-      for (const pg of sheet) if (pg !== null) pics.set(pg, await previewPicture(list[pg] ?? urls[pg], pg));
-      if (run !== drawing) return;
-      const canvas = document.createElement('canvas');
-      drawSheet(canvas, plan, sheet, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
-      figures.push(h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, canvas, h('figcaption', {}, sheetCaption(sheet))));
-    }
-    if (run !== drawing) return;
-    laidOut.replaceChildren(...figures);
-  };
-  let pending = 0;
-  const redraw = () => {
-    window.clearTimeout(pending);
-    // back to plain pages shows them straight away; sheets take a moment to draw
-    if (isPlain(settings)) {
-      void drawPreview();
-      return;
-    }
-    pending = window.setTimeout(() => void drawPreview(), 120);
-  };
-
-  const update = () => {
-    error.textContent = '';
-    chosen = range.value().pages;
-    const on = new Set(chosen);
-    sheets.forEach((sheet, i) => sheet.classList.toggle('skipped', !on.has(i)));
-    redraw();
-  };
+  // --- saving toner ----------------------------------------------------------
   const tonerChoice = h('select', { class: 'field-input print-toner', 'aria-label': t('Save toner') },
     new Option(t('Off'), 'off'),
     new Option(t('Lighter colours'), 'light'),
@@ -391,116 +657,167 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     light: t('Coloured areas print much lighter; text and lines stay dark.'),
     text: t('Prints in black and white, leaving out coloured areas and shading.'),
   };
-  const showToner = async (mode: TonerMode) => {
-    toner = mode;
-    tonerHint.textContent = tonerHints[mode];
-    let list = versions.get(mode);
-    if (!list) {
-      list = [];
-      versions.set(mode, list);
-      const job = (async () => {
-        for (let i = 0; i < urls.length; i++) {
-          progress.textContent = t('Preparing page {n} of {total}…', { n: i + 1, total: urls.length });
-          const url = URL.createObjectURL(await tonerPicture(urls[i], mode));
-          made.push(url);
-          list![i] = url;
-          if (toner === mode) (sheets[i].querySelector('img') as HTMLImageElement).src = url;
-        }
-      })();
-      preparing = job;
-      await job.catch(() => versions.delete(mode));
-      if (preparing === job) preparing = null;
-      progress.textContent = '';
-      update();
-      return;
-    }
-    sheets.forEach((sheet, i) => { (sheet.querySelector('img') as HTMLImageElement).src = list![i] ?? urls[i]; });
-    redraw();
-  };
+  let toner: TonerMode = 'off';
+  const tonerHintText = () => { tonerHint.textContent = tonerHints[toner]; };
   tonerChoice.addEventListener('change', () => {
-    const mode = tonerChoice.value as TonerMode;
-    rememberToner(mode);
-    void showToner(mode);
+    toner = tonerChoice.value as TonerMode;
+    rememberToner(toner);
+    tonerHintText();
+    void drawPage();
   });
-  const tonerBox = h('div', { class: 'print-toner-box' },
-    h('label', { class: 'field-label' }, t('Save toner'), tonerChoice), tonerHint);
+  // --- the window ------------------------------------------------------------
+  const range = pageRange({
+    pageCount: total(),
+    current,
+    selected: picked,
+    value: { mode: hasPicked ? 'selected' : 'all' },
+    inputClass: 'print-range',
+    summary: (value) => t('{count, plural, one {# page will print.} other {# pages will print.}}', { count: value.count }),
+    onChange: () => update(),
+  });
+  const update = () => {
+    error.textContent = '';
+    chosen = range.value().pages;
+    void drawPage();
+  };
 
-  const layoutBox = h('div', { class: 'print-layout' },
-    h('h3', { class: 'print-heading' }, t('Layout'), reset),
+  const printerGroup = h('section', { class: 'print-group' },
+    h('h3', { class: 'print-heading' }, t('Printer')),
+    h('div', { class: 'print-printer-row' }, printerSelect, properties),
+    row(t('Copies'), copies),
+    printerNote);
+  const rangeGroup = h('section', { class: 'print-group' }, h('h3', { class: 'print-heading' }, t('Print Range')), range.el);
+  const pageGroup = h('section', { class: 'print-group' },
+    h('h3', { class: 'print-heading' }, t('Page Setting')),
     row(t('Paper'), paper),
     row(t('Orientation'), orientation),
+    row(t('Margins'), margins),
+    customMargins,
+    previewSize);
+  const handlingGroup = h('section', { class: 'print-group' },
+    h('h3', { class: 'print-heading' }, t('Print Handling')),
+    row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
+    row(t('Scale applies to'), scaleFor),
+    scaleRange,
     row(t('Pages per sheet'), perSheet),
     row(t('Page order'), order),
     h('label', { class: 'print-check' }, border, h('span', {}, t('Border around each page'))),
     h('label', { class: 'print-check' }, booklet, h('span', {}, t('Print as a booklet'))),
     bookletHint,
-    row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
-    row(t('Scale applies to'), scaleFor),
-    scaleRange,
-    row(t('Margins'), margins),
-    customMargins,
-    previewSize);
-  layoutBox.addEventListener('input', (e) => {
+    reset);
+  const outputGroup = h('section', { class: 'print-group' },
+    h('h3', { class: 'print-heading' }, t('Output')),
+    row(t('Save toner'), tonerChoice),
+    tonerHint,
+    error);
+  // two columns of settings, as Foxit's window has: the first reads down the
+  // printer, the pages and the paper; the second the handling and the output
+  const options = h('div', { class: 'print-options' },
+    h('div', { class: 'print-col' }, printerGroup, rangeGroup, pageGroup),
+    h('div', { class: 'print-col' }, handlingGroup, outputGroup));
+
+  options.addEventListener('input', (e) => {
+    touched = true;
     if (e.target === scaleRange || (e.target as HTMLElement).classList.contains('print-margin') || e.target === percent) {
       readSettings();
-      redraw();
+      void drawPage();
     }
   });
-  layoutBox.addEventListener('change', () => {
+  options.addEventListener('change', () => {
+    touched = true;
     const paperBefore = inches();
     readSettings();
-    // a different paper may count in other units: show the margins in them
     if (inches() !== paperBefore) showSettings();
-    redraw();
+    void drawPage();
   });
   reset.addEventListener('click', () => {
+    // what the person chose here is not overwritten by what was remembered
+    touched = true;
     Object.assign(settings, { ...DEFAULT_SETTINGS, custom: { ...DEFAULT_SETTINGS.custom } });
     showSettings();
-    redraw();
+    void drawPage();
   });
 
-  const pagesForm = h('div', { class: 'print-options' }, range.el, progress, error, layoutBox, tonerBox);
-  // clicking a page in the preview prints just that one
-  sheets.forEach((sheet, i) => sheet.addEventListener('click', () => {
-    if (total < 2) return;
-    range.setValue({ mode: 'range', text: String(i + 1), subset: 'all', reverse: false });
-    update();
-  }));
   showSettings();
-  update();
   tonerChoice.value = rememberedToner();
-  void showToner(tonerChoice.value as TonerMode);
+  toner = tonerChoice.value as TonerMode;
+  tonerHintText();
+  showCounter();
+  showProgress();
+  showFacts();
+
+  // the copy is made while the window is open; the window says how far it has got
+  pages.changed = () => {
+    showProgress();
+    showCounter();
+    if (pages.fingerprint && !touched) {
+      // the settings remembered for this document, now that the copy names it
+      Object.assign(settings, rememberedSettings(doc.path, pages.fingerprint));
+      showSettings();
+    }
+    if (pages.url(shown) && sheet.dataset.page !== String(shown)) void drawPage();
+  };
 
   const answer = await modal({
-    title: t('Print preview'),
-    size: 'lg',
+    title: t('Print'),
+    size: 'xl',
     remember: 'print',
-    body: h('div', { class: 'print-dialog' }, h('div', { class: 'print-previews' }, pages, laidOut), pagesForm),
+    body: h('div', { class: 'print-dialog' }, options, pane),
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Print…'), value: 'print', primary: true }],
     validate: async (value) => {
       if (value !== 'print') return true;
-      // pages still being prepared for saving toner: wait for them
-      while (preparing) await preparing;
+      // nothing is printed before every page is made: the window stays open,
+      // says which page it is on, and finishes the job by itself
+      if (!pages.finished) {
+        if (!waitingToPrint) {
+          waitingToPrint = true;
+          void pages.all().then(() => {
+            if (waitingToPrint) {
+              waitingToPrint = false;
+              handle?.close('print');
+            }
+          });
+        }
+        return false;
+      }
       readSettings();
-      // a range typed in Arabic-Indic digits is taken in the app's own digits
       range.commit();
       update();
-      if (settings.scaleOnly && !scaledPages(settings, total)) {
+      if (settings.scaleOnly && !scaledPages(settings, total())) {
         error.textContent = t('Check the pages the scale applies to.');
         scaleRange.focus();
         return false;
       }
-      // the control itself says why the choice came to nothing
       if (chosen.length) return true;
       range.focus();
       return false;
     },
-    onOpen: () => sheets[current]?.scrollIntoView({ block: 'nearest' }),
+    onOpen: (_close, own) => {
+      handle = own;
+      // the page on show first, then the rest: the copy is made from here, so
+      // the window is already on screen when any of it starts
+      void loadPrinters();
+      void drawPage();
+      void prepare()
+        .then(() => drawPage())
+        .catch((err) => {
+          pages.error = err instanceof Error ? err.message : String(err);
+          showProgress();
+        });
+    },
   });
-  window.clearTimeout(pending);
+  pages.stopped = true;
+  waitingToPrint = false;
   drawing++;
-  for (const p of previewPictures.values()) void p.then((pic) => (pic.image as ImageBitmap).close?.()).catch(() => {});
-  return answer === 'print' ? { pages: chosen, urls: versions.get(toner) ?? urls, settings: { ...settings } } : null;
+  return answer === 'print'
+    ? {
+        pages: chosen,
+        settings: { ...settings },
+        deviceName,
+        copies: Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1))),
+        urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => tonerUrl(toner, i).catch(() => ''))),
+      }
+    : null;
 }
 
 /** For tests and the curious: the paper sizes InkLeaf knows, in millimetres. */

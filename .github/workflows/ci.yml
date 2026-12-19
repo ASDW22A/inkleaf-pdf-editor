@@ -122,6 +122,10 @@ jobs:
       - name: A print the form refuses
         run: npm run test:print-refused
 
+      # the window comes first, one page at a time, and every page still prints
+      - name: The print window comes first
+        run: npm run test:print-first
+
       - name: Prepare to send on a signed original
         run: npm run test:prepare-signed
 
