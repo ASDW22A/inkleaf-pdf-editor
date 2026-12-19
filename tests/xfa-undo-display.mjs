@@ -32,7 +32,17 @@ const check = (label, ok, extra = '') => {
   console.log(`${ok ? '  ✓' : '  ✗'} ${label}${!ok && extra ? `\n      ${extra}` : ''}`);
   if (!ok) failures++;
 };
-const shots = process.env.INKLEAF_SHOTS ?? '/downloads';
+// the pictures are for whoever is looking; a machine without /downloads keeps
+// them in a temporary folder instead of dying on the first screenshot
+const shots = (() => {
+  const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
+  try {
+    fs.mkdirSync(wanted, { recursive: true });
+    return wanted;
+  } catch {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-xfa-shots-'));
+  }
+})();
 
 /** The form's own data inside a saved file, as the file holds it. */
 async function savedFormData(bytes) {
