@@ -3265,7 +3265,10 @@ async function ribbonTest() {
   const classes = () => win.evaluate(() => document.getElementById('app').className);
   check('a new profile starts with the ribbon', (await classes()).includes('ribbon') && (await win.isVisible('#ribbon')) && !(await win.isVisible('#rail')));
   check('page and zoom move to the status bar', (await win.locator('#statusbar #page-input').count()) === 1 && (await win.locator('#statusbar #zoom-label').count()) === 1);
-  check('the font controls sit in Home › Font', await win.isVisible('#ribbon .rb-font .text-toolbar.docked'));
+  // Home is Foxit's row now: no font group (Foxit has none there), and the
+  // text style controls live in the properties panel, where Foxit's Format
+  // tab keeps them
+  check('the ribbon has no font group, as Foxit’s Home has not', (await win.locator('#ribbon .rb-font').count()) === 0);
 
   await win.click('.rb-tab[data-tab="review"]');
   await win.click('#ribbon [data-tool="highlight"]');
@@ -3279,10 +3282,11 @@ async function ribbonTest() {
 
   await win.click('.rb-tab[data-tab="home"]');
   await win.click('#ribbon [data-tool="text"]');
-  await win.fill('#ribbon .tt-size', '22');
-  await win.press('#ribbon .tt-size', 'Enter');
+  const sizeBox = win.locator('#inspector .stepper input.number');
+  await sizeBox.fill('22');
+  await sizeBox.press('Enter');
   await win.waitForTimeout(150);
-  check('the docked font size sets up the next text box', (await win.evaluate(() => window.__inkleaf.editor.styles.text.size)) === 22);
+  check('the properties panel’s font size sets up the next text box', (await win.evaluate(() => window.__inkleaf.editor.styles.text.size)) === 22);
 
   await win.keyboard.press('Control+F1');
   await win.waitForTimeout(150);
@@ -3301,6 +3305,29 @@ async function ribbonTest() {
   await win.evaluate(() => { void window.__inkleaf.run('combine-files'); });
   await win.waitForFunction(() => window.__inkleaf.tabCount() === 2, null, { timeout: 15000 }).catch(() => {});
   check('combine files makes one PDF of them', (await win.evaluate(() => window.__inkleaf.getDoc().pages.length)) === 4);
+
+  // every word on the Arabic ribbon is translated: no Latin run anywhere in it,
+  // gaps and tool labels included
+  const arabicProfile = fs.mkdtempSync(path.join(out, 'profile-ar-'));
+  fs.writeFileSync(path.join(arabicProfile, 'settings.json'), JSON.stringify({ language: 'ar' }));
+  const ar = await launch(path.join(fixtures, 'sample.pdf'), { ribbon: true, profile: arabicProfile });
+  await waitForPages(ar.win);
+  const latin = await ar.win.evaluate(() => {
+    const found = [];
+    const walk = (el) => {
+      for (const n of el.childNodes) {
+        if (n.nodeType === 3) {
+          const s = n.textContent.trim();
+          if (/[A-Za-z]{2,}/.test(s)) found.push(s);
+        } else if (n.nodeType === 1 && !/script|style/i.test(n.tagName)) walk(n);
+      }
+    };
+    walk(document.getElementById('ribbon'));
+    return found;
+  });
+  check('the Arabic ribbon carries no Latin word', latin.length === 0, JSON.stringify(latin));
+  check('and it reads right to left', (await ar.win.evaluate(() => getComputedStyle(document.body).direction)) === 'rtl');
+  await quit(ar.app, ar.win);
 
   // back to the classic layout, which is then remembered
   await win.evaluate(() => { void window.__inkleaf.run('toggle-ribbon'); });

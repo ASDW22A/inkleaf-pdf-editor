@@ -6,7 +6,7 @@ import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAnnot, Tool } from './types';
+import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAlign, TextAnnot, Tool } from './types';
 import { linkDialog, linkSummary } from './link-dialog';
 import { namedDestinationsIn } from './link-targets';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
@@ -228,9 +228,12 @@ export class Inspector {
   // --- building blocks --------------------------------------------------------
 
   private header(iconName: string, title: string, hint: string | null) {
+    // Foxit's Format panel opens straight on the controls; the sentence that
+    // explains the tool is learned once, so it lives on the header's own card
+    // instead of taking three lines above them
     return h('header', { class: 'insp-head' },
-      h('div', { class: 'insp-title' }, h('span', { class: 'insp-icon' }, icon(iconName)), h('h2', {}, t(title))),
-      hint ? h('p', { class: 'insp-hint' }, t(hint)) : null,
+      h('div', { class: 'insp-title', title: hint ? t(hint) : undefined },
+        h('span', { class: 'insp-icon' }, icon(iconName)), h('h2', {}, t(title))),
     );
   }
 
@@ -243,6 +246,13 @@ export class Inspector {
 
   private apply<K extends keyof ToolStyles>(group: K, patch: Partial<ToolStyles[K]>) {
     this.editor.applyStyle(group, patch);
+  }
+
+  /** The text presets and the custom chip on one row, so no control sits alone. */
+  private swatchRow(current: string) {
+    const row = this.swatches(INK_COLORS, current, (color) => this.apply('text', { color }));
+    row.classList.add('swatch-row');
+    return row;
   }
 
   private swatches(colors: string[], current: string, onPick: (c: string) => void, allowCustom = true) {
@@ -536,11 +546,37 @@ export class Inspector {
       return b;
     };
 
+    // The colour control sits on the first row with the font and the size, as
+    // Foxit's Format tab has it: the chip shows the colour in use and opens the
+    // picker for any colour, and the presets stay under it, never behind a menu.
+    const colour = h('input', {
+      class: 'insp-colour', type: 'color', title: t('Colour'),
+      value: /^#[0-9a-f]{6}$/i.test(String(v.color)) ? String(v.color) : '#1a1a1a',
+    });
+    colour.addEventListener('input', () => this.apply('text', { color: colour.value }));
+
+    // Foxit puts the alignment on the row under the style toggles; a box with
+    // no alignment of its own sits on the left
+    const currentAlign = (v.align as TextAlign | undefined) ?? 'left';
+    const alignButton = (value: TextAlign, title: string) => {
+      const b = h('button', { class: 'seg', title, 'aria-pressed': String(currentAlign === value) }, icon(`align-${value}`));
+      b.addEventListener('click', () => this.apply('text', { align: value }));
+      return b;
+    };
+
     return [
-      this.section(msg('Font'), font, h('div', { class: 'insp-row' },
-        h('div', { class: 'stepper' }, smaller, size, larger),
-        h('div', { class: 'segmented compact' }, toggle('bold', t('Bold')), toggle('italic', t('Italic')), toggle('underline', t('Underline'))))),
-      this.section(msg('Colour'), this.swatches(INK_COLORS, v.color as string, (color) => this.apply('text', { color }))),
+      this.section(msg('Text Style'),
+        h('div', { class: 'insp-row' },
+          font,
+          h('div', { class: 'stepper compact' }, smaller, size, larger),
+          colour),
+        h('div', { class: 'insp-row' },
+          h('div', { class: 'segmented compact' },
+            toggle('bold', t('Bold')), toggle('italic', t('Italic')), toggle('underline', t('Underline'))),
+          h('div', { class: 'segmented compact' },
+            alignButton('left', t('Align left')), alignButton('center', t('Centre')),
+            alignButton('right', t('Align right')), alignButton('justify', t('Justify')))),
+        this.swatchRow(v.color as string)),
     ];
   }
 

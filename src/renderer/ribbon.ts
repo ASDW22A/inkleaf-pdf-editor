@@ -27,6 +27,13 @@ interface Button {
   key?: string;
   /** Longer explanation for the tooltip. */
   tip?: string;
+  /**
+   * A command Foxit PDF Editor has in this spot and InkLeaf PDF has no feature
+   * for. It is drawn as a gap: the name where Foxit puts it, over a dashed
+   * square, muted, and not clickable, so the row keeps Foxit's order and the
+   * hole is honest instead of a button that does nothing.
+   */
+  gap?: boolean;
 }
 
 interface Group {
@@ -35,6 +42,8 @@ interface Group {
   large?: Button[];
   /** Small buttons, stacked three to a column. */
   small?: Button[];
+  /** One row of compact buttons, icon over a one- or two-word label, as Foxit draws its ribbon. */
+  row?: Button[];
   /** Something built elsewhere (the font controls). */
   slot?: string;
 }
@@ -42,6 +51,8 @@ interface Group {
 interface Tab {
   id: string;
   label: string;
+  /** The tab draws one row of compact buttons and names its groups with rules alone. */
+  compact?: boolean;
   groups: Group[];
 }
 
@@ -49,56 +60,73 @@ const TABS: Tab[] = [
   {
     id: 'home',
     label: msg('Home'),
+    // Foxit's Home tab, in Foxit's order: one row of compact buttons, groups
+    // divided by rules and never captioned. Where Foxit has a command InkLeaf
+    // PDF has no feature for, the slot stays and shows the name as a gap.
+    compact: true,
     groups: [
       {
         label: msg('File'),
-        large: [{ label: msg('Open'), icon: 'folder-open', menu: 'open', tip: msg('Open a PDF, a recent file, or make a new one.') }],
-        small: [
+        row: [
+          { label: msg('Open'), icon: 'folder-open', menu: 'open', tip: msg('Open a PDF, a recent file, or make a new one.') },
           { label: msg('Save'), icon: 'save', command: 'save', key: 'Ctrl+S' },
-          { label: msg('Save as'), icon: 'file-down', command: 'save-as', key: 'Ctrl+Shift+S' },
           { label: msg('Print'), icon: 'printer', command: 'print', key: 'Ctrl+P' },
         ],
       },
       {
+        label: msg('Tools'),
+        row: [
+          { label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' },
+          { label: msg('Select'), icon: 'mouse-pointer-2', tool: 'select', key: 'V' },
+          // Foxit's Snapshot (copy a piece of the page as a picture)
+          { label: msg('Snapshot'), icon: 'camera', gap: true },
+        ],
+      },
+      {
         label: msg('Clipboard'),
-        large: [{ label: msg('Paste'), icon: 'clipboard-paste', command: 'paste', key: 'Ctrl+V' }],
-        small: [
+        row: [
+          { label: msg('Paste'), icon: 'clipboard-paste', command: 'paste', key: 'Ctrl+V' },
           { label: msg('Cut'), icon: 'scissors', command: 'cut', key: 'Ctrl+X' },
           { label: msg('Copy'), icon: 'copy', command: 'copy', key: 'Ctrl+C' },
           { label: msg('Duplicate'), icon: 'layers', command: 'duplicate', key: 'Ctrl+D' },
+          // Foxit's Bookmark (add the current view as a bookmark)
+          { label: msg('Bookmark'), icon: 'bookmark', gap: true },
         ],
       },
-      { label: msg('Font'), slot: 'font' },
       {
-        label: msg('Tools'),
-        large: [
-          { label: msg('Select'), icon: 'mouse-pointer-2', tool: 'select', key: 'V' },
-          { label: msg('Edit text'), icon: 'text-cursor-input', tool: 'edit-text', key: 'E' },
-          { label: msg('Add text'), icon: 'type', tool: 'text', key: 'T' },
+        label: msg('Zoom'),
+        row: [
+          { label: msg('Zoom in'), icon: 'zoom-in', command: 'zoom-in', key: 'Ctrl+=' },
+          { label: msg('Zoom out'), icon: 'zoom-out', command: 'zoom-out', key: 'Ctrl+-' },
+          { label: msg('Fit width'), icon: 'maximize-2', command: 'zoom-fit-width', key: 'Ctrl+1' },
+          { label: msg('Fit page'), icon: 'file-text', command: 'zoom-fit-page', key: 'Ctrl+2' },
         ],
-        small: [
-          { label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' },
-          { label: msg('Link'), icon: 'link', tool: 'link', key: 'I' },
+      },
+      {
+        label: msg('Edit'),
+        row: [
+          { label: msg('Edit text'), icon: 'text-cursor-input', tool: 'edit-text', key: 'E' },
           { label: msg('Edit object'), icon: 'layers', tool: 'object', key: 'G' },
         ],
       },
       {
-        label: msg('Edit object'),
-        small: [
-          { label: msg('All'), icon: 'layers', command: 'object-filter-all' },
-          { label: msg('Text'), icon: 'type', command: 'object-filter-text' },
-          { label: msg('Images'), icon: 'image', command: 'object-filter-image' },
-          { label: msg('Shapes'), icon: 'shapes', command: 'object-filter-shape' },
-          { label: msg('Shading'), icon: 'paint-bucket', command: 'object-filter-shading' },
+        label: msg('Mark up'),
+        row: [
+          { label: msg('Add text'), icon: 'type', tool: 'text', key: 'T' },
+          { label: msg('Highlight'), icon: 'highlighter', tool: 'highlight', key: 'M' },
         ],
       },
       {
-        label: msg('Editing'),
-        small: [
-          { label: msg('Find'), icon: 'search', command: 'find', key: 'Ctrl+F' },
-          { label: msg('Undo'), icon: 'undo-2', command: 'undo', key: 'Ctrl+Z' },
-          { label: msg('Redo'), icon: 'redo-2', command: 'redo', key: 'Ctrl+Y' },
+        label: msg('Pages'),
+        row: [
+          { label: msg('Rotate left'), icon: 'rotate-ccw', command: 'rotate-left' },
+          { label: msg('Rotate right'), icon: 'rotate-cw', command: 'rotate-right' },
+          { label: msg('Blank page'), icon: 'file-plus-2', command: 'insert-blank' },
         ],
+      },
+      {
+        label: msg('Sign'),
+        row: [{ label: msg('Sign'), icon: 'signature', tool: 'sign' }],
       },
     ],
   },
@@ -299,7 +327,6 @@ const TABS: Tab[] = [
         small: [
           { label: msg('Zoom in'), icon: 'zoom-in', command: 'zoom-in', key: 'Ctrl+=' },
           { label: msg('Zoom out'), icon: 'zoom-out', command: 'zoom-out', key: 'Ctrl+-' },
-          { label: msg('Actual size'), icon: 'ratio', command: 'zoom-reset', key: 'Ctrl+0' },
         ],
       },
       {
@@ -369,7 +396,17 @@ function tooltip(b: Button): string {
   return tip ? `${head}\n${t(tip)}` : head;
 }
 
-function button(b: Button, size: 'large' | 'small'): HTMLElement {
+function button(b: Button, size: 'large' | 'small' | 'compact'): HTMLElement {
+  if (b.gap) {
+    // a slot Foxit fills and InkLeaf PDF has nothing for: the name is in the
+    // right place, the square is dashed and empty, and nothing happens on a
+    // click, so it reads as a gap rather than a button that is broken
+    return h('span', {
+      class: 'rb-btn rb-compact rb-gap',
+      'aria-disabled': 'true',
+      'data-tip': `${t(b.label)}\n${t('Not in InkLeaf PDF yet')}`,
+    }, h('span', { class: 'rb-gap-mark' }), h('span', { class: 'rb-label' }, t(b.label)));
+  }
   const el = h('button', {
     class: `rb-btn rb-${size}`,
     type: 'button',
@@ -452,6 +489,7 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
 
   const drawPanel = () => {
     const tab = TABS.find((x) => x.id === current)!;
+    panel.classList.toggle('compact', !!tab.compact);
     panel.replaceChildren(...tab.groups.map((g) => {
       const body = h('div', { class: 'rb-group-body' });
       if (g.slot === 'font') body.append(fontSlot);
@@ -460,8 +498,12 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
       for (let i = 0; i < small.length; i += 3) {
         body.append(h('div', { class: 'rb-stack' }, ...small.slice(i, i + 3).map((b) => button(b, 'small'))));
       }
+      for (const b of g.row ?? []) body.append(button(b, 'compact'));
       if (!body.childElementCount) return null;
-      return h('section', { class: 'rb-group', 'aria-label': t(g.label) }, body, h('div', { class: 'rb-group-label' }, t(g.label)));
+      // a compact tab names its groups with the rule between them, as Foxit
+      // does; the captions are the Word-style part of the old ribbon
+      return h('section', { class: 'rb-group', 'aria-label': t(g.label) }, body,
+        tab.compact ? null : h('div', { class: 'rb-group-label' }, t(g.label)));
     }).filter((g): g is HTMLElement => !!g));
     panel.setAttribute('aria-label', t(tab.label));
     requestAnimationFrame(scrollHints);
@@ -480,6 +522,13 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
     fold.replaceChildren(icon(isCollapsed ? 'chevron-down' : 'chevron-up'));
     fold.dataset.tip = isCollapsed ? `${t('Show the ribbon')} (Ctrl+F1)` : `${t('Collapse the ribbon')} (Ctrl+F1)`;
     fold.setAttribute('aria-label', fold.dataset.tip);
+    // Foxit keeps its search box at this end of the tab row; ours is the Find
+    // command in the same place, so it is one click away from every tab.
+    const find = h('button', {
+      class: 'rb-find', type: 'button', 'data-command': 'find',
+      'data-tip': `${t('Find')} (Ctrl+F)`,
+    }, icon('search'), h('span', { class: 'rb-label' }, t('Find')));
+    tabEnd.replaceChildren(find);
     tabRow.replaceChildren(...tabs, h('span', { class: 'rb-spacer' }), tabEnd, fold);
   };
 
