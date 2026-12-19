@@ -25,6 +25,8 @@ const watchdog = setTimeout(() => {
   writeReport();
   process.exit(1);
 }, 150_000);
+// write from the very first moment: a launch that fails must still leave a file
+writeReport();
 
 const blank = await PDFDocument.create();
 blank.addPage([595, 842]);
@@ -32,8 +34,23 @@ const file = path.join(outDir, 'blank.pdf');
 fs.writeFileSync(file, await blank.save());
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-diag-face-'));
-const app = await electron.launch({ args: ['--no-sandbox', root, file], cwd: root, env: { ...process.env, INKLEAF_USER_DATA: profile } });
-const win = await app.firstWindow();
+let app;
+try {
+  app = await electron.launch({ args: ['--no-sandbox', root, file], cwd: root, env: { ...process.env, INKLEAF_USER_DATA: profile } });
+} catch (err) {
+  report.stage = 'the app would not launch';
+  report.threw = String(err?.stack ?? err);
+  writeReport();
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(1);
+}
+const win = await app.firstWindow().catch((err) => {
+  report.stage = 'no window came up';
+  report.threw = String(err?.stack ?? err);
+  writeReport();
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(1);
+});
 const errors = [];
 const console_ = [];
 win.on('pageerror', (e) => errors.push(e.message));
