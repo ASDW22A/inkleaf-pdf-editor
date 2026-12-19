@@ -170,7 +170,7 @@ export class AutoSave {
       if (t.recovered === version.snapshot) continue;
       try {
         const { exportPdf } = await import('./exporter');
-        const { bytes } = await exportPdf(doc, undefined, { allowMissingFaces: true });
+        const { bytes } = await exportPdf(doc, undefined, { allowUnsearchableText: true });
         // saved or closed while exporting: the copy would outlive its document
         if (t.generation !== generation) continue;
         await window.inkleaf.writeRecovery(t.recoveryId, doc.name, doc.path, bytes);

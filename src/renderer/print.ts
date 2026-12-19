@@ -225,7 +225,7 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
   const form = xfaOf(doc);
   const copy = async () => (form
     ? await xfaToRegularPdf(form, (html) => window.inkleaf.htmlToPdf(html, { margin: 0 }))
-    : (await exportPdf(doc, undefined, { allowMissingFaces: true })).bytes);
+    : (await exportPdf(doc, undefined, { allowUnsearchableText: true })).bytes);
   // phones print the PDF itself, which is sharper and lighter than pictures of the pages
   if (window.inkleaf.printPdf) {
     progress(1, 1);

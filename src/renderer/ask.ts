@@ -43,7 +43,7 @@ async function documentText(doc: EditorDoc): Promise<string[]> {
   const cached = texts.get(doc);
   if (cached && cached.key === version.snapshot) return cached.pages;
   const [{ exportPdf }, { loadPdf }] = await Promise.all([import('./exporter'), import('./pdf')]);
-  const pdf = await loadPdf((await exportPdf(doc, undefined, { allowMissingFaces: true })).bytes);
+  const pdf = await loadPdf((await exportPdf(doc, undefined, { allowUnsearchableText: true })).bytes);
   const pages: string[] = [];
   try {
     for (let n = 1; n <= pdf.numPages; n++) {

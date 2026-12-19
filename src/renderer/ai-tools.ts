@@ -271,7 +271,7 @@ async function ensureReady(): Promise<boolean> {
 
 async function exported(doc: EditorDoc): Promise<PDFDocumentProxy> {
   const [{ exportPdf }, { loadPdf }] = await Promise.all([import('./exporter'), import('./pdf')]);
-  return loadPdf((await exportPdf(doc, undefined, { allowMissingFaces: true })).bytes);
+  return loadPdf((await exportPdf(doc, undefined, { allowUnsearchableText: true })).bytes);
 }
 
 async function pageTexts(pdf: PDFDocumentProxy): Promise<string[]> {
@@ -592,7 +592,7 @@ export async function translate(doc: EditorDoc, host: AiHost) {
 
   if (asWord) {
     const bytes = await host.withBusy(t('Reading the document…'), async () => {
-      const pdf = await loadPdf((await exportPdf(doc, pageIds, { allowMissingFaces: true })).bytes);
+      const pdf = await loadPdf((await exportPdf(doc, pageIds, { allowUnsearchableText: true })).bytes);
       try {
         const { documentStructure } = await import('./pdf-structure');
         const pages: PageStructure[] = await documentStructure(pdf, (n, total) => host.progress(t('Reading page {n} of {total}…', { n, total })));
@@ -618,7 +618,7 @@ export async function translate(doc: EditorDoc, host: AiHost) {
 
   let missed = 0;
   const translatedDoc = await host.withBusy(t('Reading the document…'), async () => {
-    const bytes = (await exportPdf(doc, pageIds, { allowMissingFaces: true })).bytes;
+    const bytes = (await exportPdf(doc, pageIds, { allowUnsearchableText: true })).bytes;
     const { EditorDoc } = await import('./document');
     const copy = await EditorDoc.open(bytes, `${doc.name.replace(/\.pdf$/i, '')} (${target}).pdf`, null);
     const source = copy.sources.get(copy.mainSource)!;

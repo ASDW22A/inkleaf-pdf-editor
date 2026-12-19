@@ -76,22 +76,22 @@ async function exportPdf(target: EditorDoc, pageIds?: string[], options?: Export
  * writes it and says so afterwards; cancel leaves the document unsaved.
  */
 async function exportForSave(target: EditorDoc, options: ExportOptions): Promise<ExportResult | null> {
-  const { exportPdf: run, MissingFaceError } = await import('./exporter');
+  const { exportPdf: run, MissingFaceError, UnreadableTextError } = await import('./exporter');
   for (;;) {
     try {
       return await run(target, undefined, options);
     } catch (err) {
-      if (!(err instanceof MissingFaceError)) throw err;
+      if (!(err instanceof MissingFaceError) && !(err instanceof UnreadableTextError)) throw err;
       const choice = await modal({
         title: t('Some text will not be searchable'),
-        body: t('Part of this text is in a language whose font is not on this computer. Saved now, its words would be shapes no other program can read or search. Wait until the font is available and save again, or save anyway.'),
+        body: t('Part of this text would be saved as shapes, so no other program could read or search its words. That happens when the font it needs is not on this computer, or when the text cannot be written as letters. Save anyway, or wait and save again.'),
         buttons: [
           { label: t('Save Anyway'), value: 'anyway' },
           { label: t('Wait and Save Later'), value: 'cancel', primary: true },
         ],
       });
       if (choice !== 'anyway') return null;
-      options = { ...options, allowMissingFaces: true };
+      options = { ...options, allowUnsearchableText: true };
     }
   }
 }

@@ -364,6 +364,10 @@ class Writer {
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
     const missing = new Set<FontScript>();
+    // what of this line a reader will be able to find: codes in a shaped run,
+    // or a plain drawText. A line with letters and none of these is shapes
+    // only, and its words cannot be searched or copied.
+    let written = 0;
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
@@ -374,11 +378,12 @@ class Writer {
         if (run.face?.bytes) {
           const fakeBold = a.bold && !run.face.bold;
           const fakeItalic = a.italic && !run.face.italic;
-          await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
+          written += await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
         } else if (run.text.trim()) {
           if (run.pending) missing.add(run.pending);
           const font = await this.standardFont({ ...a, text: run.text });
           page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
+          written++;
         }
         cursor += w;
       }
@@ -390,11 +395,18 @@ class Writer {
         page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.5, a.size * UNDERLINE_THICKNESS), color: ink, opacity });
       }
     }
+    const hasLetters = /\p{L}/u.test(a.text ?? '');
+    if (hasLetters && written === 0) {
+      // the same harm as a missing face, by another road: the words are drawn
+      // and nothing in the file says what they are
+      if (!this.options.allowUnsearchableText) throw new UnreadableTextError(1);
+      this.warnings.add(t('Some text was saved as shapes, so its words cannot be searched or copied.'));
+    }
     if (missing.size) {
       // a face that never arrived would be swapped for one with none of these
       // letters: the words would be drawn as boxes and saved as glyphs no
       // other reader can find, so the save stops here and asks
-      if (!this.options.allowMissingFaces) throw new MissingFaceError([...missing]);
+      if (!this.options.allowUnsearchableText) throw new MissingFaceError([...missing]);
       this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so its words will not be searchable. Save again once you are online to fix it.'));
     }
   }
@@ -407,7 +419,7 @@ class Writer {
    */
   private async drawShapedRun(page: PDFPage, run: TextRun, font: PDFFont, o: {
     x: number; y: number; size: number; angle: number; ink: RGB; opacity: number; fakeBold: boolean; fakeItalic: boolean;
-  }) {
+  }): Promise<number> {
     const embedder = (font as unknown as { embedder: ShapedEmbedder }).embedder;
     const fk = embedder.font;
     const shaped = shape(fk, run.text, run.rtl);
@@ -416,6 +428,7 @@ class Writer {
     const s = o.size / fk.unitsPerEm;
     const context = this.out.context;
     const items: (PDFHexString | number)[] = [];
+    let codes = 0;
     const ops: PDFOperator[] = [];
     const shapes: PDFOperator[] = [];
     const num = (n: number) => Math.round(n * 1000) / 1000;
@@ -453,6 +466,7 @@ class Writer {
       // TJ numbers move left by thousandths of the font size
       if (p.xOffset) items.push(num(-p.xOffset * k));
       items.push(PDFHexString.of(hex4(code)));
+      codes++;
       const extra = p.xAdvance - p.xOffset - glyph.advanceWidth;
       if (Math.abs(extra) > 0.01) items.push(num(-extra * k));
     });
@@ -480,6 +494,7 @@ class Writer {
       ...shapes,
       popGraphicsState(),
     );
+    return codes;
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {
@@ -1303,7 +1318,7 @@ export interface ExportOptions {
    * no other reader can find. Set this only when the person has been told
    * that and chosen to save regardless.
    */
-  allowMissingFaces?: boolean;
+  allowUnsearchableText?: boolean;
 }
 
 /**
@@ -1315,6 +1330,18 @@ export class MissingFaceError extends Error {
   constructor(readonly scripts: FontScript[]) {
     super(`missing font for ${scripts.join(', ')}`);
     this.name = 'MissingFaceError';
+  }
+}
+
+/**
+ * A line with letters in it would be written as shapes alone, so a reader
+ * could see the words and never find them. The same harm as a missing face,
+ * by a different road, and it stops the save the same way.
+ */
+export class UnreadableTextError extends Error {
+  constructor(readonly lines: number) {
+    super(`${lines} line(s) would be saved as shapes, with no text to search`);
+    this.name = 'UnreadableTextError';
   }
 }
 
