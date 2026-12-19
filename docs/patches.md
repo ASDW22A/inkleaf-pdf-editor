@@ -628,6 +628,64 @@ a file. The five orphan commits on the build clone's local main are not merged.
 The Arabic-password patch stays out of the queue. The ribbon tabs for Insert,
 Pages and Review are gated and go into 3.4.94.
 
+## The Foxit pass, second batch - v3.4.94
+
+Four changes and one repair, each gated on the tree it landed on, then the whole
+tree gated once in CI before the tag.
+
+- **Insert, Pages and Review in the Home tab's shape.** One row of small buttons,
+  thin-rule groups, no captions, in Foxit's order, with gaps only where Foxit has
+  a command this app does not. The page operations fold into Pages, so the
+  Organize button and its menu leave the command bar - every command it held is on
+  that tab, checked by walking the running window rather than the source. Labels
+  are shortened to one line each and the suite now proves it: it walks each label
+  character by character with a text range and fails if a break falls inside a
+  word or a label sits on two lines, at 1440 and 1280, in the English window and
+  in an Arabic one.
+- **Two guards born from a catalogue that lost sixteen English lines.** The window
+  now records any string it looks up in a non-English language with no catalogue
+  line, and the Arabic pass fails on anything in that list and asserts the five
+  Edit object chips carry no Latin letters; and `scripts/i18n.mjs` follows tables
+  and keeps the lines it cannot see, reporting how many it kept. The catalogue is
+  checked key by key against the tree it lands on - 2254 English and 2301 Arabic,
+  none lost - and re-running the collector on the merged tree changes nothing.
+- **Highlight and Note carry an opacity, and the screen matches the file.** Both
+  get the 100/75/50/25 row the Draw tool already had, and the value rides on the
+  mark, so three highlights at three strengths save as three ExtGState alphas.
+  The canvas drew highlights as a solid fill while the file already stored them at
+  0.5, so a highlight looked solid while you placed it and translucent after a
+  save and reopen; the canvas now multiplies by the mark's own alpha, and a
+  highlight no longer changes appearance when the file is saved.
+- **The app icon, rebuilt from one master.** `build/icon-master.png` is the single
+  source and `scripts/make_icon.py` generates every other size from it - the 1024
+  PNG, the ICO, the flatpak 256, the four Store tiles, the website favicon and its
+  32/48/180 - so they cannot drift; re-running it reproduces all fourteen files
+  byte for byte. The ICO carries eight entries, 16 to 256, including the 20px one
+  Windows asks the shell for at 125 percent scaling. The title-bar mark is redrawn
+  as inline SVG so the app's header stops disagreeing with its icon. His artwork
+  had arrived as a 256px PNG renamed to `.ico` with no icon directory, so nothing
+  could ever have loaded it as an icon, which is why it is rebuilt rather than
+  converted.
+- **The Select panel says what the document is.** Pages, page size, PDF Version,
+  size, location, Producer and whether the file is encrypted - every value read
+  from the document, with the tests asserting them against pikepdf rather than
+  against the panel - and no buttons at all, since the page commands now live on
+  the Pages tab. Seven English and seven Arabic lines came with it, five of which
+  had been dropped from the English catalogue in an earlier attempt to keep the
+  patch small, so English was quietly falling back while Arabic looked right.
+
+**Repair:** every release note from 3.4.52 to 3.4.93 said it mirrored upstream
+`priyanshdas/inkleaf` at the same version. It never did - upstream's newest tag is
+v3.4.1, and this fork's numbering has been its own since - so all eighty-five
+published bodies were corrected and the workflow that generated the sentence was
+fixed, so no later release can repeat it.
+
+**Not in this build, recorded:** the replace-deletes-text-under-a-picture fix, the
+Add text box growing away from the edge it was clicked on, and the Convert and
+View tabs are all gated and go into 3.4.95. The redaction reply-note fix held out
+of 3.4.92 is still held. The five orphan commits on the build clone's local main
+are not merged. The Arabic-password patch stays out of the queue.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -658,6 +716,7 @@ Pages and Review are gated and go into 3.4.94.
 | 3.4.91 | Micro-refinement, first batch | shipped |
 | 3.4.92 | The overnight batch (replace picture, two windows, protected save, Arabic password, scan, layout) | shipped |
 | 3.4.93 | The Foxit pass (print window, Home tab, text panel, pages strip, picture move, picture panel) | shipped |
+| 3.4.94 | The Foxit pass, second batch (Insert/Pages/Review tabs, mark opacity, the app icon, the Select panel) | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
