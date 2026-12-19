@@ -539,7 +539,10 @@ be retyped. Form fields were never affected.
 `replace-picture`, `protected-save`, plus CI steps for `layout-narrow` and
 `dialog-frame`, which had suites that nothing ran. `tests/arabic-textlayer.mjs`
 is the one that closes the hole the ligature suite left: 42 words covering the
-shared glyph body of ب ت ث ن ي.
+shared glyph body of ب ت ث ن ي - it runs here in about 100 seconds, and it is the
+one suite of the batch that is not wired into CI, because on the runner it ran
+past 29 minutes without finishing and blocked the run. Its step comes back when
+the hang is understood; the test file is in the tree and runs by hand.
 
 **Held back after CI caught it:** an Arabic password with bidi punctuation that
 could not protect or open a file is fixed and out of this build. Its own check -

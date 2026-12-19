@@ -146,10 +146,6 @@ jobs:
       # an Arabic password that mixes scripts protects a copy qpdf opens, and a
       # file qpdf protected with it opens in the app (SASLprep's bidi rule)
 
-      # every word typed into an Arabic text box survives the save, including
-      # the letters that share one glyph body (ب ت ث ن ي)
-      - name: The Arabic text layer keeps its words
-        run: npm run test:arabic-textlayer
 
       # two windows on one file: the second save asks instead of replacing
       - name: Two windows on one file
