@@ -49,6 +49,7 @@ import {
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, GlyphPath, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
+import type { FontScript } from './script-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
 
 import { placementsOn } from './placement';
@@ -298,7 +299,7 @@ class Writer {
   /** Pages given InkLeaf marks that can be read back (own-marks.ts). */
   markedPages = 0;
 
-  constructor(private out: PDFDocument, private doc: EditorDoc) {}
+  constructor(private out: PDFDocument, private doc: EditorDoc, private options: ExportOptions = {}) {}
 
   async unicodeFont(): Promise<PDFFont> {
     if (!this.unicode) {
@@ -362,7 +363,7 @@ class Writer {
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
-    let missing = false;
+    const missing = new Set<FontScript>();
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
@@ -375,7 +376,7 @@ class Writer {
           const fakeItalic = a.italic && !run.face.italic;
           await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
         } else if (run.text.trim()) {
-          if (run.pending) missing = true;
+          if (run.pending) missing.add(run.pending);
           const font = await this.standardFont({ ...a, text: run.text });
           page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
         }
@@ -389,7 +390,13 @@ class Writer {
         page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.5, a.size * UNDERLINE_THICKNESS), color: ink, opacity });
       }
     }
-    if (missing) this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so it may not show correctly. Connect to the internet and save again.'));
+    if (missing.size) {
+      // a face that never arrived would be swapped for one with none of these
+      // letters: the words would be drawn as boxes and saved as glyphs no
+      // other reader can find, so the save stops here and asks
+      if (!this.options.allowMissingFaces) throw new MissingFaceError([...missing]);
+      this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so its words will not be searchable. Save again once you are online to fix it.'));
+    }
   }
 
   /**
@@ -1289,6 +1296,26 @@ export interface ExportOptions {
    * wait.
    */
   beforeWrite?: () => void;
+  /**
+   * Write text whose font is not on this computer anyway. Without it the
+   * export refuses: a face that never arrived would be replaced with one that
+   * has none of the letters, and the words would land in the file as glyphs
+   * no other reader can find. Set this only when the person has been told
+   * that and chosen to save regardless.
+   */
+  allowMissingFaces?: boolean;
+}
+
+/**
+ * Text in the document needs a font this computer does not have. Thrown
+ * before anything is written, so a save can ask what to do instead of
+ * producing a file whose words cannot be searched.
+ */
+export class MissingFaceError extends Error {
+  constructor(readonly scripts: FontScript[]) {
+    super(`missing font for ${scripts.join(', ')}`);
+    this.name = 'MissingFaceError';
+  }
 }
 
 /**
@@ -1411,7 +1438,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       pending = PDFDocument.load(bytesFor(srcId), { updateMetadata: false, parseSpeed: PDF_LIB_STEP }).then(async (pdf) => {
         if (srcId === doc.mainSource) {
           pdf.registerFontkit(fontkit);
-          formsWriter = new Writer(pdf, doc);
+          formsWriter = new Writer(pdf, doc, options);
           await fillForms(pdf, doc, formsWriter);
         }
         return pdf;
@@ -1429,7 +1456,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       //     bookmarks and metadata survive.
       const out = await PDFDocument.load(bytesFor(doc.mainSource), { updateMetadata: false, parseSpeed: PDF_LIB_STEP });
       out.registerFontkit(fontkit);
-      const writer = new Writer(out, doc);
+      const writer = new Writer(out, doc, options);
       await fillForms(out, doc, writer);
 
       const mainPages = out.getPages();
@@ -1465,7 +1492,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
     //     pointing at them), so this gets the clean-up pass too.
     const out = await PDFDocument.create();
     out.registerFontkit(fontkit);
-    const writer = new Writer(out, doc);
+    const writer = new Writer(out, doc, options);
     const copiedPages: PDFPage[] = new Array(pages.length);
     for (const srcId of new Set(pages.map((p) => p.src))) {
       const positions = pages.map((p, i) => (p.src === srcId ? i : -1)).filter((i) => i >= 0);

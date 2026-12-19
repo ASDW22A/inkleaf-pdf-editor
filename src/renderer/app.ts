@@ -69,6 +69,33 @@ async function exportPdf(target: EditorDoc, pageIds?: string[], options?: Export
   return exportPdf(target, pageIds, options);
 }
 
+/**
+ * An export for a save. When text needs a font this computer does not have,
+ * the words would be written as glyphs no other reader can find, so the
+ * person is asked before anything is written. A save that answers "anyway"
+ * writes it and says so afterwards; cancel leaves the document unsaved.
+ */
+async function exportForSave(target: EditorDoc, options: ExportOptions): Promise<ExportResult | null> {
+  const { exportPdf: run, MissingFaceError } = await import('./exporter');
+  for (;;) {
+    try {
+      return await run(target, undefined, options);
+    } catch (err) {
+      if (!(err instanceof MissingFaceError)) throw err;
+      const choice = await modal({
+        title: t('Some text will not be searchable'),
+        body: t('Part of this text is in a language whose font is not on this computer. Saved now, its words would be shapes no other program can read or search. Wait until the font is available and save again, or save anyway.'),
+        buttons: [
+          { label: t('Save Anyway'), value: 'anyway' },
+          { label: t('Wait and Save Later'), value: 'cancel', primary: true },
+        ],
+      });
+      if (choice !== 'anyway') return null;
+      options = { ...options, allowMissingFaces: true };
+    }
+  }
+}
+
 // --- tabs -------------------------------------------------------------------
 // Each tab is one open document. Only the active one is on screen; the others
 // keep their edits, undo history and scroll position until you come back.
@@ -1302,13 +1329,15 @@ async function save(saveAs = false): Promise<boolean> {
     // exception: its answers are added after the original bytes, which keeps
     // its signatures (see keepSignatures)
     const brokeSignatures = !kept && !xfaOf(current) && (await signatureState(current, trustedRoots)).checks.length > 0;
-    const { bytes, warnings } = kept
+    const exported = kept
       ? { bytes: kept, warnings: [] as string[] }
-      : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
+      : await withBusy(t('Saving…'), () => exportForSave(current, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
     // in an unpackaged build a test may hold the save here, between the
     // snapshot above and the write below, so it can prove an answer typed in
     // that window still leaves the document dirty. A packaged build has no
     // such channel, so this is a no-op there.
+    if (!exported) return false;
+    const { bytes, warnings } = exported;
     await api.devSaveHold?.();
     if (protection === 'keep') return await saveKeepingProtection(current, bytes, warnings, saveAs, at);
     // the file is written out unprotected, so it isn't protected any more
