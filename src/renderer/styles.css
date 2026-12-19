@@ -4319,3 +4319,27 @@ html.mobile .wm-preview { position: static; }
   text-overflow: clip;
   line-height: 1.45;
 }
+
+/* A document fact that can be long: the location wraps instead of ending in an
+   ellipsis, because a path cut off with no way to read the rest is not a fact. */
+.facts dd.facts-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.45;
+}
+
+/* Machine text - a path, a file name, a producer - reads left to right and
+   starts at the left edge in both languages, so the place a path begins does
+   not move when the window is Arabic. Breaks come from the <wbr> the panel
+   puts after each separator; a segment only splits when it is longer than the
+   whole column. */
+.facts dd.machine,
+.doc-name,
+/* the right-to-left rule for facts values sets end alignment; machine text
+   keeps the left edge in both languages, so it has to say so at the same weight */
+:root[dir="rtl"] .facts dd.machine {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}

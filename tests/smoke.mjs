@@ -1981,6 +1981,114 @@ async function selectTextTest() {
   console.log('Selecting the PDF’s own text');
   const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
   await waitForPages(win);
+  // The Select panel says what the document is. Every one of those values is
+  // checked against the file itself - parsed here, not read back from the panel
+  // or from the app's own idea of what it opened - because a panel that agrees
+  // with itself proves nothing.
+  await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+  await win.waitForTimeout(900);
+  const panel = await win.evaluate(() => {
+    const facts = {};
+    for (const dt of document.querySelectorAll('#inspector .facts dt')) facts[dt.textContent] = dt.nextElementSibling?.textContent ?? '';
+    const name = document.querySelector('#inspector .doc-name')?.textContent ?? '';
+    const actions = document.querySelectorAll('#inspector .insp-actions button').length;
+    return { facts, name, actions };
+  });
+  const truth = JSON.parse(py(`
+import json, os, sys, pikepdf
+path = sys.argv[1]
+pdf = pikepdf.open(path)
+info = pdf.docinfo
+print(json.dumps({
+  'pages': len(pdf.pages),
+  'bytes': os.path.getsize(path),
+  'producer': str(info.get('/Producer', '')) if info is not None else '',
+  'encrypted': '/Encrypt' in pdf.trailer,
+  'version': str(pdf.pdf_version),
+  'page_mm': [round((float(pdf.pages[0].MediaBox[2]) - float(pdf.pages[0].MediaBox[0])) * 25.4 / 72, 1),
+              round((float(pdf.pages[0].MediaBox[3]) - float(pdf.pages[0].MediaBox[1])) * 25.4 / 72, 1)],
+}))
+`, path.join(fixtures, 'sample.pdf')));
+  const kb = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+  check('the panel counts the pages the file has', panel.facts.Pages === String(truth.pages), `${panel.facts.Pages} vs ${truth.pages}`);
+  check('and gives the size the file has', panel.facts.Size === kb(truth.bytes), `${panel.facts.Size} vs ${kb(truth.bytes)}`);
+  check('and the producer the file names', panel.facts.Producer === truth.producer, `${panel.facts.Producer} vs ${truth.producer}`);
+  // a page size is a fact about the sheet, so it is measured from the page box
+  // the file declares and shown the way someone reads it: named when the file
+  // matches a size with a name, in millimetres either way
+  const [wMm, hMm] = truth.page_mm;
+  const near = (a, b) => Math.abs(a - b) <= 0.5;
+  const a4 = (near(wMm, 210) && near(hMm, 297)) || (near(wMm, 297) && near(hMm, 210));
+  const expectedSize = a4 ? 'A4 · 210 × 297 mm' : `${wMm} × ${hMm} mm`;
+  check('and the page size the file declares, named and in millimetres', panel.facts['Page size'] === expectedSize, `${panel.facts['Page size']} vs ${expectedSize}`);
+  // the version is what the file declares, which is what decides how it behaves
+  const version = await win.evaluate(() => {
+    const dt = [...document.querySelectorAll('#inspector .facts dt')].find((d) => d.textContent === 'PDF Version');
+    return dt?.nextElementSibling?.textContent ?? null;
+  });
+  check('and the PDF version the file declares', version === truth.version, `${version} vs ${truth.version}`);
+  check('and says whether the file is encrypted', panel.facts.Encryption === (truth.encrypted ? 'Protected' : 'Not protected'), panel.facts.Encryption);
+  check('and names the file it has open', panel.name === 'sample.pdf', panel.name);
+  // page operations moved to the Pages tab, so the panel holds facts only
+  check('and offers no page operations of its own', panel.actions === 0, String(panel.actions));
+  // a path that breaks inside a segment reads as two different paths, so the
+  // breaks have to land on the separators
+  const pathBreaks = await win.evaluate(() => {
+    const dd = [...document.querySelectorAll('#inspector .facts dd')].find((d) => d.textContent?.startsWith('/'));
+    if (!dd) return null;
+    const walker = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+    const range = document.createRange();
+    const chars = [];
+    for (const node of nodes) {
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        chars.push({ ch: node.data[i], top: Math.round(range.getBoundingClientRect().top) });
+      }
+    }
+    const bad = [];
+    for (let i = 1; i < chars.length; i++) {
+      if (chars[i].top !== chars[i - 1].top && !/[/\\-\s]/.test(chars[i - 1].ch)) bad.push(chars[i - 1].ch + chars[i].ch);
+    }
+    return { lines: new Set(chars.map((c) => c.top)).size, bad };
+  });
+  check('the path breaks at its separators, not inside a folder name', !!pathBreaks && pathBreaks.bad.length === 0, JSON.stringify(pathBreaks));
+  const machineLeft = await win.evaluate(() => {
+    const dd = [...document.querySelectorAll('#inspector .facts dd')].find((d) => d.textContent?.startsWith('/'));
+    return dd ? getComputedStyle(dd).textAlign : null;
+  });
+  check('and machine text starts at the left edge in either language', machineLeft === 'left', String(machineLeft));
+
+  // and the same two hold when the interface is mirrored: the app sets this
+  // attribute itself, so setting it here is the same layout Arabic gets
+  await win.evaluate(() => { document.documentElement.dir = 'rtl'; });
+  await win.waitForTimeout(120);
+  const mirrored = await win.evaluate(() => {
+    const dd = [...document.querySelectorAll('#inspector .facts dd')].find((d) => d.textContent?.startsWith('/'));
+    if (!dd) return null;
+    const walker = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+    const range = document.createRange();
+    const chars = [];
+    for (const node of nodes) {
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        chars.push({ ch: node.data[i], top: Math.round(range.getBoundingClientRect().top) });
+      }
+    }
+    const bad = [];
+    for (let i = 1; i < chars.length; i++) {
+      if (chars[i].top !== chars[i - 1].top && !/[/\\-\s]/.test(chars[i - 1].ch)) bad.push(chars[i - 1].ch + chars[i].ch);
+    }
+    return { align: getComputedStyle(dd).textAlign, bad };
+  });
+  await win.evaluate(() => { document.documentElement.dir = 'ltr'; });
+  check('mirrored, the path still breaks at its separators', !!mirrored && mirrored.bad.length === 0, JSON.stringify(mirrored));
+  check('and mirrored, it still starts at the left edge', !!mirrored && mirrored.align === 'left', JSON.stringify(mirrored));
   await win.waitForSelector('.page-text-layer span', { timeout: 10000 });
   const line = await win.evaluate(() => {
     const span = [...document.querySelectorAll('.page-text-layer span')].find((s) => s.textContent.startsWith('Invoice number'));
@@ -6995,9 +7103,75 @@ async function gripEscapeTest() {
   await quit(app, win);
 }
 
+async function panelFitsTest() {
+  // A panel is read, not looked at. Three faults in one day - a path cut to
+  // "…/t", a producer cut to "ReportLab PDF Library -", a label clipped at the
+  // edge - were all caught by eye after the fact, so this walks every label and
+  // value in the panel in both languages and both themes and measures it
+  // against the box it is supposed to fit in.
+  console.log('The Select panel fits its own column, in every language and theme');
+  for (const [language, theme] of [['en', 'light'], ['en', 'dark'], ['ar', 'light'], ['ar', 'dark']]) {
+    const profile = fs.mkdtempSync(path.join(out, `panelfit-${language}-${theme}-`));
+    fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language, theme }));
+    const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { profile });
+    await waitForPages(win);
+    await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+    await win.waitForTimeout(900);
+    const measure = () => win.evaluate(() => {
+      const panel = document.getElementById('inspector');
+      if (!panel) return { missing: true };
+      const cs = getComputedStyle(panel);
+      const box = panel.getBoundingClientRect();
+      const inner = { left: box.left + parseFloat(cs.paddingLeft), right: box.right - parseFloat(cs.paddingRight) };
+      const overflow = [];
+      for (const el of panel.querySelectorAll('.facts dt, .facts dd, .doc-name')) {
+        const r = el.getBoundingClientRect();
+        // where the letters actually land, which is not the same as the box
+        // they are in: a label can be wider than its column and paint outside
+        // it without the element's own scrollWidth ever growing
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const problems = [];
+        if (el.scrollWidth > el.clientWidth + 1) problems.push('cut off inside its own box');
+        if (r.width <= 0) problems.push('not drawn at all');
+        if (text.width > 0 && text.left < r.left - 1) problems.push(`its text starts ${Math.round(r.left - text.left)}px left of its box`);
+        if (text.width > 0 && text.right > r.right + 1) problems.push(`its text runs ${Math.round(text.right - r.right)}px past its box`);
+        if (r.left < inner.left - 1) problems.push('past the left edge of the panel');
+        if (r.right > inner.right + 1) problems.push('past the right edge of the panel');
+        if (text.width > 0 && text.left < inner.left - 1) problems.push('its text runs past the left edge of the panel');
+        if (text.width > 0 && text.right > inner.right + 1) problems.push('its text runs past the right edge of the panel');
+        if (problems.length) overflow.push({ tag: el.tagName, text: (el.textContent || '').slice(0, 40), problems });
+      }
+      const overlaps = [];
+      for (const dt of panel.querySelectorAll('.facts dt')) {
+        const dd = dt.nextElementSibling;
+        if (!dd || dd.tagName !== 'DD') continue;
+        const a = dt.getBoundingClientRect();
+        const b = dd.getBoundingClientRect();
+        const across = a.right > b.left + 1 && b.right > a.left + 1;
+        const down = a.bottom > b.top + 1 && b.bottom > a.top + 1;
+        if (across && down) overlaps.push({ label: dt.textContent, value: (dd.textContent || '').slice(0, 40) });
+      }
+      return { overflow, overlaps, count: panel.querySelectorAll('.facts dt').length };
+    });
+    const at = `${language} ${theme}`;
+    for (const width of [1440, 1280]) {
+      await win.setViewportSize({ width, height: 860 });
+      await win.waitForTimeout(250);
+      const got = await measure();
+      check(`${at} at ${width}: the panel has its facts`, !got.missing && got.count >= 6, JSON.stringify(got).slice(0, 200));
+      check(`${at} at ${width}: every label and value fits where it is drawn`, got.overflow.length === 0, JSON.stringify(got.overflow).slice(0, 900));
+      check(`${at} at ${width}: no label runs into its value`, got.overlaps.length === 0, JSON.stringify(got.overlaps).slice(0, 500));
+    }
+    check(`${at}: no errors`, errors.length === 0, errors.join('\n').slice(0, 300));
+    await quit(app, win);
+  }
+}
+
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

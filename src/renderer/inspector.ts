@@ -99,6 +99,54 @@ const OBJECT_NAMES: Record<ObjectSelection['kind'], string> = {
   text: msg('Text'), image: msg('Image'), shape: msg('Shape'), shading: msg('Shading'),
 };
 
+/**
+ * The page sizes a person names out loud, in millimetres. A file whose page
+ * matches one of these is shown by its name, because "A4" is what someone
+ * reads before printing; anything else is shown as the measurement it is.
+ */
+const PAGE_SIZES: { name: string; w: number; h: number }[] = [
+  { name: 'A3', w: 297, h: 420 },
+  { name: 'A4', w: 210, h: 297 },
+  { name: 'A5', w: 148, h: 210 },
+  { name: 'Letter', w: 215.9, h: 279.4 },
+  { name: 'Legal', w: 215.9, h: 355.6 },
+  { name: 'Tabloid', w: 279.4, h: 431.8 },
+];
+
+const PT_TO_MM = 25.4 / 72;
+
+/** "A4 · 210 × 297 mm", or just the millimetres when the size has no name. */
+function pageSizeText(widthPt: number, heightPt: number): string {
+  const w = widthPt * PT_TO_MM;
+  const h = heightPt * PT_TO_MM;
+  const mm = (v: number) => String(Math.round(v * 10) / 10);
+  const found = PAGE_SIZES.flatMap((size) => {
+    const straight = Math.abs(size.w - w) <= 2 && Math.abs(size.h - h) <= 2;
+    const turned = Math.abs(size.h - w) <= 2 && Math.abs(size.w - h) <= 2;
+    if (straight) return [{ size, w: size.w, h: size.h }];
+    if (turned) return [{ size, w: size.h, h: size.w }];
+    return [];
+  })[0];
+  if (!found) return `${mm(w)} × ${mm(h)} mm`;
+  // a named size reads as the whole millimetres it is: 595.2756 pt is 210 mm,
+  // not 209.9 mm, and the tenth is the point measure showing through
+  const tidy = (measured: number, canonical: number) =>
+    (Math.abs(measured - canonical) <= 0.5 ? String(canonical) : mm(measured));
+  return `${found.size.name} · ${tidy(w, found.w)} × ${tidy(h, found.h)} mm`;
+}
+
+/** A path or a producer name breaks after "/", "-" and at spaces, never inside a segment. */
+function machineValue(value: string): Node[] {
+  const out: Node[] = [];
+  const parts = value.split(/([\/\-\s]+)/);
+  parts.forEach((part, i) => {
+    if (!part) return;
+    out.push(document.createTextNode(part));
+    if (i < parts.length - 1 && /^[\/\-\s]+$/.test(part)) out.push(document.createElement('wbr'));
+  });
+  return out;
+}
+
 function groupForTool(tool: Tool): keyof ToolStyles | null {
   switch (tool) {
     case 'pen': return 'pen';
@@ -907,28 +955,64 @@ export class Inspector {
     return parts;
   }
 
+  /**
+   * The size of the page, not of the file. A document whose pages differ has no
+   * single size, so it says so and keeps the sizes it does have in the tooltip
+   * rather than naming one page's as if it were the document's.
+   */
+  private pageSizeFact(doc: EditorDoc): HTMLElement {
+    const sizes = new Map<string, string>();
+    for (const page of doc.pages) {
+      const info = doc.info(page);
+      const text = pageSizeText(info.width, info.height);
+      sizes.set(text, text);
+    }
+    const all = [...sizes.keys()];
+    if (!all.length) return h('dd', { class: 'facts-wrap machine' }, '—');
+    if (all.length === 1) return h('dd', { class: 'facts-wrap machine' }, all[0]);
+    return h('dd', { class: 'facts-wrap machine', title: all.join(', ') }, t('Mixed'));
+  }
+
   private documentPanel(doc: EditorDoc): HTMLElement[] {
     const main = doc.sources.get(doc.mainSource);
-    const facts: [string, string][] = [
-      [t('Pages'), String(doc.pages.length)],
-      [t('Size'), main ? formatBytes(main.bytes.length) : '—'],
-      [t('Location'), doc.path ?? t('Not saved yet')],
+    // A path is machine text: left to right whatever the window's language is,
+    // left-aligned in both, and broken after a separator rather than inside a
+    // segment - "/tmp/inkleaf-pdf-" over "editor/..." reads as two paths.
+    const machine = (value: string) => h('dd', { class: 'facts-wrap machine' }, ...machineValue(value));
+    const row = (label: string, value: string) => [h('dt', {}, label), h('dd', { title: value }, value)];
+    // a document fact is only a fact if it can be read: the path wraps rather
+    // than ending in an ellipsis with no way to see the rest of it
+    const facts: HTMLElement[] = [
+      ...row(t('Pages'), String(doc.pages.length)),
+      h('dt', {}, t('Page size')),
+      this.pageSizeFact(doc),
+      h('dt', {}, t('PDF Version')),
+      versionFact(doc),
+      ...row(t('Size'), main ? formatBytes(main.bytes.length) : '—'),
+      h('dt', {}, t('Location')),
+      doc.path ? machine(doc.path) : h('dd', {}, t('Not saved yet')),
     ];
-    if (doc.wasProtected) facts.push([t('Protection'), t('Was protected; saving asks first')]);
-    if (doc.dirty) facts.push([t('Changes'), t('Not saved')]);
+    // the version is read from the file, so it fills in a moment after the row
+    function versionFact(doc: EditorDoc): HTMLElement {
+      const dd = h('dd', { class: 'machine' }, '—');
+      void doc.pdfVersion().then((version) => { dd.textContent = version ?? t('Not stated'); });
+      return dd;
+    }
+
+    // a producer name is as long as it likes: it breaks like the path, for the same reason
+    const producer = h('dd', { class: 'facts-wrap machine' }, '—');
+    void doc.producerName().then((name) => {
+      producer.replaceChildren(...(name ? machineValue(name) : [document.createTextNode(t('Not stated'))]));
+    });
+    facts.push(h('dt', {}, t('Producer')), producer);
+    facts.push(h('dt', {}, t('Encryption')), h('dd', {}, doc.wasProtected || doc.protection ? t('Protected') : t('Not protected')));
+    if (doc.dirty) facts.push(...row(t('Changes'), t('Not saved')));
 
     return [
       this.section(msg('Document'),
-        h('p', { class: 'doc-name', title: doc.name, dir: 'auto' }, doc.name),
-        h('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { title: v }, v)])),
+        h('p', { class: 'doc-name', title: doc.name }, doc.name),
+        h('dl', { class: 'facts' }, ...facts),
       ),
-      this.section(msg('Pages'), h('div', { class: 'insp-actions' },
-        this.actionButton('rotate-cw', msg('Rotate current page'), () => this.run('rotate-right')),
-        this.actionButton('file-plus-2', msg('Insert blank page'), () => this.run('insert-blank')),
-        this.actionButton('file-plus', msg('Merge another PDF'), () => this.run('insert-pdf')),
-        this.actionButton('file-output', msg('Extract pages'), () => this.run('extract')),
-        this.actionButton('scissors', msg('Split document'), () => this.run('split')),
-      )),
     ];
   }
 }

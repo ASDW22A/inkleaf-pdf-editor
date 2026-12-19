@@ -429,6 +429,37 @@ export class EditorDoc extends EventTarget {
     this.emit({ kind: 'annots', pageIds: [...gone.keys()] });
   }
 
+  /**
+   * The program that made the file, as the file itself says. Read once from
+   * the main source and kept: the properties panel shows it as a document
+   * fact, and a fact has to come from the file rather than from this app's
+   * own idea of what it wrote.
+   */
+  private producerCache: string | null | undefined;
+  async producerName(): Promise<string | null> {
+    if (this.producerCache !== undefined) return this.producerCache;
+    const source = this.sources.get(this.mainSource);
+    const meta = await source?.pdf.getMetadata().catch(() => null);
+    const info = meta?.info as { Producer?: string } | undefined;
+    this.producerCache = info?.Producer?.trim() || null;
+    return this.producerCache;
+  }
+
+  /**
+   * The PDF version the file declares ("1.7", "2.0"), as the file itself says.
+   * A 1.3 file and a 2.0 file behave differently, so it is worth knowing which
+   * one is open before wondering why something will not work.
+   */
+  private versionCache: string | null | undefined;
+  async pdfVersion(): Promise<string | null> {
+    if (this.versionCache !== undefined) return this.versionCache;
+    const source = this.sources.get(this.mainSource);
+    const meta = await source?.pdf.getMetadata().catch(() => null);
+    const info = meta?.info as { PDFFormatVersion?: string } | undefined;
+    this.versionCache = info?.PDFFormatVersion?.trim() || null;
+    return this.versionCache;
+  }
+
   async addSource(bytes: Uint8Array, name: string): Promise<Source> {
     const pdf = await loadPdf(bytes);
     const source: Source = { id: newId('s'), name, bytes, pdf, pages: await readPageInfo(pdf) };
