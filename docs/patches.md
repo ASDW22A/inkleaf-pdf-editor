@@ -571,6 +571,63 @@ comment's replies for comments the app has not adopted; a saved reply loses its
 normal-use controls is still owed. Not run in this environment: the smoke
 suite's PDF/A step (pikepdf 9.5.2 has no `pdfa` extra).
 
+## The Foxit pass - v3.4.93
+
+Six changes, merged one at a time and each gated on the tree it landed on: the
+print window rebuilt, the three surfaces the parity work asked for, the picture
+move fix in its second attempt, the picture panel, and one repair that the
+parity work itself made necessary.
+
+- **The print window opens at once.** A long document used to show a blank
+  window for about four seconds while every page was drawn; the window now opens
+  before anything is drawn and draws pages on demand, so it is usable in about
+  half a second. One page at a time, with a slider, arrows and a typeable
+  counter; the settings sit in two columns in Foxit's arrangement and fit
+  without a scrollbar at 1440x960 and at 1280x720 in both languages; the
+  machine's real printers are listed, with Properties and copies. The form's
+  refusal still comes first and in its approved words.
+  *Proven only as far as its empty state:* the printer list and the Properties
+  button, because there is no printer in the build sandbox. Nothing here claims
+  they work on a real machine.
+- **The Home tab in Foxit's order, and the text properties beside it.** The Home
+  tab is a compact row of small buttons in Foxit's order, with gaps kept where
+  Foxit has a command this app lacks; the font, size and colour row, B/I/U, the
+  four alignments, the presets and the custom chip moved to the text panel. The
+  two land together because the Home tab gives up the ribbon's font group and
+  the panel is where those controls now live. The first version of this was sent
+  back: at 1280 the row was 50px wider than the window and the end of it hid
+  behind a chevron.
+- **The pages strip in Foxit's order.** The strip's icon row and its thumbnail
+  menu follow Foxit's order. Nothing is dropped and nothing added.
+- **Moving a picture no longer cuts it, and replacing one still replaces it.**
+  The first attempt at this shipped and was reverted the same morning: a picture
+  being redacted was lifted under the cleaned copy's name, so the blanked copy
+  was drawn twice and the replacement landed beside it, and a lifted picture
+  kept its resource name in the page's `/XObject` dict, so the old bytes stayed
+  reachable. Both are fixed, the second by pruning names nothing draws any more.
+  The counts are the whole claim and were counted by hand, not read off the
+  patch's table: a moved file holds one image, a replaced file holds two, a
+  moved-then-replaced file holds two and not three.
+- **The picture panel says what the picture is.** Picked a picture and the panel
+  names it: its pixel size read from the page's own operators, so it is known
+  before the picture has ever been moved, plus the box in points, the kind, and
+  whether it can be replaced or only removed. The picture controls sit on the
+  panel instead of the command bar.
+- **Repair: the foreign-mark panel says where the mark came from.** The panel
+  rework above moved every hint into the header's tooltip, so the sentence that
+  explains a mark another app drew - "Made in another PDF app. You can delete
+  it; to change it, use the app it came from." - was only reachable by hovering.
+  That one panel renders it as text again, and a check reads the rendered panel,
+  not the source: the hint must have a real box and the same sentence must be
+  absent from the tooltip, so it cannot drift back. Reverting the fix turns both
+  that check and the original one red.
+
+**Not in this build, recorded:** the redaction reply-note fix held out of 3.4.92
+is still held - the reply's geometry cannot be trusted for a reply read back from
+a file. The five orphan commits on the build clone's local main are not merged.
+The Arabic-password patch stays out of the queue. The ribbon tabs for Insert,
+Pages and Review are gated and go into 3.4.94.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -600,6 +657,7 @@ suite's PDF/A step (pikepdf 9.5.2 has no `pdfa` extra).
 | 3.4.90 | Micro-refinement, first batch (ribbon, drag, dialogs, Arabic) | **withdrawn** - CI red on a check, not the app |
 | 3.4.91 | Micro-refinement, first batch | shipped |
 | 3.4.92 | The overnight batch (replace picture, two windows, protected save, Arabic password, scan, layout) | shipped |
+| 3.4.93 | The Foxit pass (print window, Home tab, text panel, pages strip, picture move, picture panel) | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
