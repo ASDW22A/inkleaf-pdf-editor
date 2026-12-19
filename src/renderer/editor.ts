@@ -328,6 +328,7 @@ export class Editor extends EventTarget {
       const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
       const annot: MarkupAnnot = {
         id: newId('mk'), type: 'markup', kind, color, lines: boxes,
+        opacity: kind === 'highlight' ? this.styles.highlight.opacity : 1,
         x: x0, y: y0, w: x1 - x0, h: y1 - y0, angle: doc.displayRotation(view.ref),
       };
       doc.addAnnot(view.ref.id, annot);
@@ -1907,7 +1908,7 @@ export class Editor extends EventTarget {
         const s = this.styles.note;
         const note: NoteAnnot = {
           id: newId('note'), type: 'note', x: ux - 4, y: uy - 16, w: 20, h: 20,
-          text: '', color: s.color, author: commentAuthor(), created: Date.now(),
+          text: '', color: s.color, opacity: s.opacity, author: commentAuthor(), created: Date.now(),
         };
         doc.addAnnot(pageId, note);
         doc.commit();

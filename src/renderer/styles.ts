@@ -6,7 +6,7 @@ import type { FieldKind, FontFamily, LinkBorder, TextAlign } from './types';
 
 export interface ToolStyles {
   pen: { color: string; width: number; opacity: number };
-  highlight: { color: string };
+  highlight: { color: string; opacity: number };
   shape: { color: string; width: number; fill: string | null };
   line: { color: string; width: number };
   text: {
@@ -25,7 +25,7 @@ export interface ToolStyles {
   /** The Shading tool: a box the page shows through, so the words stay readable. */
   shade: { color: string; opacity: number };
   redact: { color: string };
-  note: { color: string };
+  note: { color: string; opacity: number };
   stamp: { label: string; color: string; date: boolean };
   field: { kind: FieldKind };
   /** The Link tool: what a new link's box looks like, and the next one's. */
@@ -36,7 +36,8 @@ export interface ToolStyles {
 
 export const DEFAULT_STYLES: ToolStyles = {
   pen: { color: '#1d3f91', width: 2, opacity: 1 },
-  highlight: { color: '#ffe169' },
+  // half strength: a highlight that covers the words it marks is no use
+  highlight: { color: '#ffe169', opacity: 0.5 },
   shape: { color: '#d1345b', width: 2, fill: null },
   line: { color: '#d1345b', width: 2 },
   // no alignment in the pen, and none is ever put there: alignment belongs to
@@ -47,7 +48,7 @@ export const DEFAULT_STYLES: ToolStyles = {
   whiteout: { color: '#ffffff' },
   shade: { color: '#ffe169', opacity: 0.35 },
   redact: { color: '#000000' },
-  note: { color: '#ffd166' },
+  note: { color: '#ffd166', opacity: 1 },
   stamp: { label: 'APPROVED', color: '#1f8a5b', date: true },
   field: { kind: 'text' },
   // no border by default: links look like the words they sit on, and a box

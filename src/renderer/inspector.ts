@@ -321,7 +321,13 @@ export class Inspector {
       case 'highlight': {
         // a mark on selected words can also be an underline or a strike-out
         const kind = v.kind as MarkupKind | undefined;
-        if (!kind) return [this.section(msg('Colour'), this.swatches(HIGHLIGHT_COLORS, v.color as string, (color) => this.apply('highlight', { color })))];
+        const strength = this.section(msg('Opacity'), this.segmented(
+          [{ label: msg('25%'), value: 0.25 }, { label: msg('50%'), value: 0.5 }, { label: msg('75%'), value: 0.75 }, { label: msg('100%'), value: 1 }],
+          (v.opacity as number | undefined) ?? 0.5, (opacity) => this.apply('highlight', { opacity })));
+        if (!kind) return [
+          this.section(msg('Colour'), this.swatches(HIGHLIGHT_COLORS, v.color as string, (color) => this.apply('highlight', { color }))),
+          strength,
+        ];
         const lined = kind !== 'highlight';
         const recolour = (color: string) => this.editor.applyStyle('highlight', { color }, { remember: !lined });
         return [
@@ -330,6 +336,7 @@ export class Inspector {
             this.editor.applyStyle('highlight', { kind: next, color } as never, { remember: false });
           })),
           this.section(msg('Colour'), this.swatches(lined ? INK_COLORS.slice(0, 7) : HIGHLIGHT_COLORS, v.color as string, recolour)),
+          strength,
         ];
       }
       case 'shape': {
@@ -389,7 +396,12 @@ export class Inspector {
       case 'redact':
         return [this.section(msg('Box colour'), this.swatches(['#000000', '#ffffff'], v.color as string, (color) => this.apply('redact', { color }), false))];
       case 'note':
-        return [this.section(msg('Colour'), this.swatches(NOTE_COLORS, v.color as string, (color) => this.apply('note', { color }), false))];
+        return [
+          this.section(msg('Colour'), this.swatches(NOTE_COLORS, v.color as string, (color) => this.apply('note', { color }), false)),
+          this.section(msg('Opacity'), this.segmented(
+            [{ label: msg('25%'), value: 0.25 }, { label: msg('50%'), value: 0.5 }, { label: msg('75%'), value: 0.75 }, { label: msg('100%'), value: 1 }],
+            (v.opacity as number | undefined) ?? 1, (opacity) => this.apply('note', { opacity }))),
+        ];
       case 'stamp':
         return this.stampControls(v);
       case 'field':

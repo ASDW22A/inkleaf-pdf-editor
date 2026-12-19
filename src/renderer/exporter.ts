@@ -952,6 +952,7 @@ function replaceNotes(page: PDFPage, notes: NoteAnnot[], adopted: boolean) {
       Contents: PDFHexString.fromText(n.text),
       T: PDFHexString.fromText(n.author || 'InkLeaf PDF'),
       C: hexColour(n.color),
+      CA: n.opacity ?? 1,
       Name: 'Comment',
       F: 4 | 16 | 8, // print, no zoom, no rotate: an icon that stays icon-sized
       Open: false,
@@ -1004,7 +1005,8 @@ function markupAppearance(ctx: PDFContext, m: MarkupAnnot): PDFRawStream {
     }
   }
   ops.push('Q');
-  const alpha = ctx.obj({ Type: 'ExtGState', ca: m.kind === 'highlight' ? 0.5 : 1, CA: m.kind === 'highlight' ? 0.5 : 1 });
+  const solid = m.opacity ?? (m.kind === 'highlight' ? 0.5 : 1);
+  const alpha = ctx.obj({ Type: 'ExtGState', ca: solid, CA: solid });
   const stream = ctx.stream(ops.join('\n'), {
     Type: 'XObject',
     Subtype: 'Form',

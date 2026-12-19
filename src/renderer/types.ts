@@ -77,6 +77,8 @@ export interface MarkupAnnot extends Base, Box {
   type: 'markup';
   kind: MarkupKind;
   color: string;
+  /** How solid the mark is, 0 to 1. A highlight defaults to half, so the words stay readable. */
+  opacity?: number;
   /** One box for each line of words, in user space. */
   lines: Box[];
   /** Which way the words read: the page's rotation when the mark was made, like pictures. */
@@ -223,6 +225,8 @@ export interface NoteAnnot extends Base, Box {
   type: 'note';
   text: string;
   color: string;
+  /** How solid the icon is, 0 to 1. */
+  opacity?: number;
   author: string;
   /** Milliseconds since 1970. */
   created: number;

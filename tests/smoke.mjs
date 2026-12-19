@@ -5380,6 +5380,52 @@ async function shortcutsTest() {
   check('without changing tool', (await tool()) === 'select');
   check('or the Highlight tool\'s own colour', await win.evaluate(() => window.__inkleaf.editor.styles.highlight.color) === '#ffe169');
 
+  // how solid a mark is: the row the Draw tool already had, now on Highlight
+  // and Note, where a panel with one row of colour dots looked unfinished
+  await win.evaluate(() => window.__inkleaf.editor.setTool('highlight'));
+  await win.waitForTimeout(250);
+  const panelRows = await win.evaluate(() => [...document.querySelectorAll('#inspector .insp-section h3')].map((h) => h.textContent));
+  check('the Highlight panel offers an Opacity row', panelRows.includes('Opacity'), JSON.stringify(panelRows));
+  await win.evaluate(() => window.__inkleaf.editor.setTool('note'));
+  await win.waitForTimeout(250);
+  const noteRows = await win.evaluate(() => [...document.querySelectorAll('#inspector .insp-section h3')].map((h) => h.textContent));
+  check('and so does the Note panel', noteRows.includes('Opacity'), JSON.stringify(noteRows));
+
+  // picking 25% restyles the mark in hand and the next one, and the saved file
+  // carries that number rather than the half strength it used to be fixed at
+  await win.evaluate(() => {
+    const { getDoc, editor } = window.__inkleaf;
+    const doc = getDoc();
+    const mark = doc.annots(doc.pages[0].id).find((a) => a.type === 'markup' && a.kind === 'highlight');
+    editor.setTool('highlight');
+    editor.select({ pageId: doc.pages[0].id, id: mark.id });
+  });
+  await win.waitForTimeout(250);
+  await win.click('#inspector .segmented button:has-text("25%")');
+  await win.waitForTimeout(250);
+  const picked = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const m = d.annots(d.pages[0].id).find((a) => a.type === 'markup' && a.kind === 'highlight');
+    return { opacity: m.opacity, pen: window.__inkleaf.editor.styles.highlight.opacity };
+  });
+  check('25% restyles the mark and becomes the pen for the next one', picked.opacity === 0.25 && picked.pen === 0.25, JSON.stringify(picked));
+  const faded = path.join(out, 'highlight-opacity.pdf');
+  await save(win, faded);
+  // the underline made earlier is solid, so 1 is expected in the same file:
+  // what matters is that the highlight's own strength reached the file
+  const alphas = py(`
+import pikepdf, sys
+pdf = pikepdf.open(sys.argv[1])
+out = set()
+for o in pdf.objects:
+    try:
+        if isinstance(o, pikepdf.Dictionary) and '/ca' in o: out.add(round(float(o['/ca']), 2))
+    except Exception:
+        pass
+print(' '.join(str(a) for a in sorted(out)))
+`, faded).trim().split(/\s+/);
+  check('and the saved highlight is drawn at 25% in the file', alphas.includes('0.25'), alphas.join(' '));
+
   // give the Draw tool Q instead of P
   await win.keyboard.press('Control+/');
   await win.waitForSelector('.modal .keys-list');
