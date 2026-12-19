@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { currentLocale, isRtl, msg, t } from '../shared/i18n';
+import { currentLocale, i18nMisses, isRtl, msg, t } from '../shared/i18n';
 import { TextToolbar } from './text-toolbar';
 import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
@@ -3541,25 +3541,6 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
     'separator',
     { label: t('All tools'), icon: 'layout-grid', hint: displayShortcut('Mod+K', isMac), command: 'all-tools', action: () => run('all-tools') },
   ],
-  pages: () => {
-    const count = thumbs.chosenPages().length;
-    const several = thumbs.selected.size > 1;
-    return [
-      { label: t('Merge another PDF…'), icon: 'file-plus', command: 'insert-pdf', action: () => run('insert-pdf') },
-      { label: t('Insert blank page'), icon: 'file-plus-2', command: 'insert-blank', action: () => run('insert-blank') },
-      ...(supports('insert-scan') ? [{ label: t('Insert from scanner…'), icon: 'printer', command: 'insert-scan', action: () => run('insert-scan') }] : []),
-      'separator',
-      { label: several ? t('Rotate {count} selected pages left', { count }) : t('Rotate current page left'), icon: 'rotate-ccw', command: 'rotate-left', action: () => run('rotate-left') },
-      { label: several ? t('Rotate {count} selected pages right', { count }) : t('Rotate current page right'), icon: 'rotate-cw', command: 'rotate-right', action: () => run('rotate-right') },
-      { label: several ? t('Delete {count} selected pages', { count }) : t('Delete current page'), icon: 'trash-2', command: 'delete-pages', action: () => run('delete-pages') },
-      'separator',
-      { label: t('Extract pages…'), icon: 'file-output', command: 'extract', action: () => run('extract') },
-      { label: t('Split document…'), icon: 'scissors', command: 'split', action: () => run('split') },
-      'separator',
-      { label: t('Crop pages'), icon: 'crop', command: 'crop', action: () => run('crop') },
-      { label: t('Remove crop from all pages'), icon: 'maximize-2', disabled: !doc?.pages.some((p) => p.crop), command: 'uncrop-all', action: () => run('uncrop-all') },
-    ];
-  },
   zoom: () => [
     ...[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((z) => ({
       label: `${z * 100}%`, checked: Math.abs(viewer.scale - z) < 0.005, action: () => viewer.setScale(z),
@@ -4251,6 +4232,8 @@ async function start() {
   // for automated tests only: exposes internals without touching the UI
   (window as unknown as { __inkleaf: unknown }).__inkleaf = {
     getDoc, viewer, editor, exportPdf, autosave, t, tabCount: () => tabs.length, run: (c: Command) => run(c),
+    // every string the window asked for in a language that had no line for it
+    i18nMisses,
     // the shared page-range control, so a test can stand it up in a window of its own
     pageRange: (options?: Parameters<typeof pageRange>[0]) => pageRange(options),
     // the picture drawn under the pointer while a page picture is moved

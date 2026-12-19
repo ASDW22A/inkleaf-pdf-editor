@@ -55,9 +55,54 @@ function calls(src, kotlin = false) {
   return found;
 }
 
+/**
+ * Labels that reach the window through a table rather than a literal at the
+ * call site: `for (const f of OBJECT_FILTERS) ... t(f.label)`. The plain-string
+ * pass above cannot see those, and a label it cannot see is a label with no
+ * key - which shows up as English inside the Arabic window while every count
+ * still looks right. So: index the tables, follow the loop variables that walk
+ * them, and collect a label only where something actually translates it.
+ */
+function tableIndex(files) {
+  const tables = new Map();
+  for (const file of files) {
+    const src = fs.readFileSync(file, 'utf8');
+    // a top-level array of objects, from its opening bracket to the line that
+    // closes it in the first column
+    for (const m of src.matchAll(/^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*\[([\s\S]*?)\n\];/gm)) {
+      const entries = [];
+      for (const l of m[2].matchAll(/\b(?:label|title)\s*:\s*(['"])((?:[^'"\\]|\\.)*)\1/g)) entries.push(l[2]);
+      if (entries.length) tables.set(m[1], entries);
+    }
+  }
+  return tables;
+}
+
+/** The labels of those tables this file translates, directly or through a loop. */
+function tableLabels(src, tables) {
+  const bound = new Map();
+  for (const m of src.matchAll(/for\s*\(\s*const\s+([A-Za-z_$][\w$]*)\s+of\s+([A-Za-z_$][\w$]*)\s*\)/g)) {
+    if (tables.has(m[2])) bound.set(m[1], m[2]);
+  }
+  for (const m of src.matchAll(/\.(?:forEach|map|filter|find)\(\s*\(?\s*([A-Za-z_$][\w$]*)\s*\)?\s*=>/g)) {
+    const owner = /([A-Za-z_$][\w$]*)\s*$/.exec(src.slice(Math.max(0, m.index - 60), m.index));
+    if (owner && tables.has(owner[1])) bound.set(m[1], owner[1]);
+  }
+  const found = [];
+  for (const m of src.matchAll(/(?<![\w$.])(?:t|msg)\(\s*([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)?\s*\)/g)) {
+    const name = bound.get(m[1]) ?? m[1];
+    for (const label of tables.get(name) ?? []) found.push(label);
+  }
+  return found;
+}
+
 const strings = new Map();
-for (const file of sources(path.join(root, 'src'))) {
-  for (const text of calls(fs.readFileSync(file, 'utf8'))) strings.set(key(text), text);
+const sourceFiles = sources(path.join(root, 'src'));
+const tables = tableIndex(sourceFiles);
+for (const file of sourceFiles) {
+  const src = fs.readFileSync(file, 'utf8');
+  for (const text of calls(src)) strings.set(key(text), text);
+  for (const text of tableLabels(src, tables)) strings.set(key(text), text);
 }
 const androidScreens = path.join(root, 'mobile', 'android', 'ui', 'src', 'main', 'java');
 if (fs.existsSync(androidScreens)) {
@@ -78,8 +123,18 @@ for (const m of body.matchAll(/>([^<>]*[A-Za-z][^<>]*)</g)) {
 }
 
 fs.mkdirSync(dir, { recursive: true });
+// A key the scan cannot see is not a key nobody uses. Translations live in the
+// language files, keyed by the English text, so dropping an English line here
+// silently orphans a translation that is still being looked up at run time.
+// Keep what was there, and say how much of it the scan did not account for.
+const before = fs.existsSync(path.join(dir, 'strings.json'))
+  ? JSON.parse(fs.readFileSync(path.join(dir, 'strings.json'), 'utf8'))
+  : {};
+const kept = Object.keys(before).filter((k) => !strings.has(k));
+for (const k of kept) strings.set(k, before[k]);
 const sorted = Object.fromEntries([...strings].sort((a, b) => a[1].localeCompare(b[1])));
 fs.writeFileSync(path.join(dir, 'strings.json'), JSON.stringify(sorted, null, 1) + '\n');
+if (kept.length) console.log(`i18n: ${kept.length} line(s) kept that the scan did not find (a label built from a table or passed through a variable)`);
 
 // Two things a catalogue must never do. It must not list the same key twice: a
 // JSON reader keeps the last one, so a duplicate quietly drops a translation and

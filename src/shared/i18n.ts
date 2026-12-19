@@ -109,9 +109,22 @@ export function format(message: string, vars: Vars = {}): string {
   return out;
 }
 
+/**
+ * Every string looked up in a language other than English that the catalogue
+ * had no line for. The fallback is the English text, which is right for the
+ * window but invisible to a count: this is what a test can read to prove that
+ * nothing reaches a translated window without a translation.
+ */
+const misses = new Set<string>();
+export const i18nMisses = (): string[] => [...misses];
+
 /** The interface text in the current language. */
 export function t(english: string, vars?: Vars): string {
-  return format(strings[key(english)] ?? english, vars);
+  const found = strings[key(english)];
+  // only English text can be missing from a catalogue: a string that is
+  // already in another script is a label on its way back through t()
+  if (found === undefined && locale !== 'en' && /[A-Za-z]/.test(english) && !/[^\x00-\x7F]/.test(english)) misses.add(english);
+  return format(found ?? english, vars);
 }
 
 // --- numbers -------------------------------------------------------------------

@@ -80,7 +80,11 @@ const menu = await win.evaluate(() => {
 check('the » opens a menu', !!menu);
 check('with one entry for every button it took', !!menu && menu.labels.length === at820.folded.length, menu && `${menu.labels.length} entries for ${at820.folded.length} folded`);
 check('in the interface’s direction', !!menu && menu.dir === 'rtl', menu && menu.dir);
-check('and the two menu buttons keep their own menus', !!menu && menu.subs.length === 2, menu && JSON.stringify(menu.subs));
+// every menu button the bar has still opens its own menu, counted from the bar
+// itself so the check follows the bar instead of a number written here
+// a folded button is hidden on purpose (`.is-folded`), so it is counted by its class, not its display
+const menuButtons = await win.evaluate(() => document.querySelectorAll('#commandbar [data-menu].is-folded').length);
+check('and every menu button keeps its own menu', !!menu && menuButtons > 0 && menu.subs.length === menuButtons, menu && `${menu.subs.length} submenus for ${menuButtons} menu buttons: ${JSON.stringify(menu.subs)}`);
 // a command that folded away still runs from it
 const findAt = await win.evaluate(() => {
   const m = [...document.querySelectorAll('#menus .menu')].pop();

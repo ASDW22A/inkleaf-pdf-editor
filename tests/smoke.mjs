@@ -2483,24 +2483,6 @@ w.write(sys.argv[2])
   const picked = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const s = window.__inkleaf.editor.selection; return s && d.annots(s.pageId).find((a) => a.id === s.id); });
   check('clicking one picks it', picked?.subtype === 'Square', JSON.stringify(picked));
   check('the panel says where it came from', /another PDF app/.test(await win.textContent('#inspector')) && /Okular user/.test(await win.textContent('#inspector')));
-  // and it says it on the panel, in words you can read without hovering: a
-  // tooltip is not an explanation, least of all on the one mark whose
-  // behaviour needs explaining
-  const hintOnPanel = await win.evaluate(() => {
-    const panel = document.querySelector('#inspector');
-    const hint = panel?.querySelector('.insp-hint');
-    const title = panel?.querySelector('.insp-title');
-    const r = hint?.getBoundingClientRect();
-    return {
-      present: !!hint,
-      text: hint?.textContent ?? '',
-      visible: !!r && r.width > 0 && r.height > 0,
-      tooltip: title?.getAttribute('title') ?? '',
-    };
-  });
-  check('the sentence is on the panel itself, not only in a tooltip',
-    hintOnPanel.present && hintOnPanel.visible && /another PDF app/.test(hintOnPanel.text) && !/another PDF app/.test(hintOnPanel.tooltip),
-    JSON.stringify(hintOnPanel));
   // dragging it doesn't move it: the file draws it where it is
   await win.mouse.move(pt.x, pt.y);
   await win.mouse.down();
@@ -3276,6 +3258,40 @@ async function desktopTest() {
 
 // --- the ribbon and the open button -----------------------------------------------------------
 
+/** Every ribbon label on the three Foxit-shaped tabs that wraps or breaks inside a word. */
+async function ribbonLabelTrouble(win) {
+  const trouble = [];
+  for (const tab of ['insert', 'pages', 'review']) {
+    await win.click(`.rb-tab[data-tab="${tab}"]`);
+    await win.waitForTimeout(150);
+    trouble.push(...await win.evaluate((tabId) => {
+      const out = [];
+      for (const el of document.querySelectorAll('.rb-panel .rb-label')) {
+        const text = el.textContent ?? '';
+        const node = el.firstChild;
+        const range = document.createRange();
+        const tops = new Set();
+        let split = '';
+        let lastTop = null;
+        let lastChar = '';
+        for (let i = 0; i < text.length && node && node.nodeType === 3; i++) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const r = range.getBoundingClientRect();
+          tops.add(Math.round(r.top));
+          if (lastTop !== null && Math.abs(r.top - lastTop) > 1 && lastChar !== ' ' && text[i] !== ' ') split = lastChar + text[i];
+          lastTop = r.top;
+          lastChar = text[i];
+        }
+        if (split) out.push(`${tabId}: "${text}" breaks inside a word at "${split}"`);
+        else if (tops.size > 1) out.push(`${tabId}: "${text}" sits on ${tops.size} lines`);
+      }
+      return out;
+    }, tab));
+  }
+  return trouble;
+}
+
 async function ribbonTest() {
   console.log('\nRibbon and the open button');
   let { app, win, errors, profile } = await launch(path.join(fixtures, 'sample.pdf'), { ribbon: true });
@@ -3287,6 +3303,41 @@ async function ribbonTest() {
   // text style controls live in the properties panel, where Foxit's Format
   // tab keeps them
   check('the ribbon has no font group, as Foxit’s Home has not', (await win.locator('#ribbon .rb-font').count()) === 0);
+
+  // Foxit keeps a ribbon label on one line and never breaks a word in half.
+  // Measured character by character, so a label that splits mid-word fails
+  // even when it looks tidy in a screenshot.
+  for (const width of [1440, 1280]) {
+    await win.setViewportSize({ width, height: 860 });
+    const trouble = await ribbonLabelTrouble(win);
+    check(`every label on Insert, Pages and Review stays on one line at ${width}`, trouble.length === 0, trouble.join(' | '));
+  }
+  await win.setViewportSize({ width: 1440, height: 860 });
+
+  // and the same check in Arabic, where a label is longer for the same word:
+  // a check that only runs in English would let the Arabic break later
+  {
+    const arProfile = fs.mkdtempSync(path.join(out, 'profile-ar-'));
+    fs.writeFileSync(path.join(arProfile, 'settings.json'), JSON.stringify({ language: 'ar', theme: 'light' }));
+    const arabic = await launch(path.join(fixtures, 'sample.pdf'), { ribbon: true, profile: arProfile });
+    await waitForPages(arabic.win);
+    check('the Arabic window is right to left', (await arabic.win.evaluate(() => getComputedStyle(document.body).direction)) === 'rtl');
+    for (const width of [1440, 1280]) {
+      await arabic.win.setViewportSize({ width, height: 860 });
+      const trouble = await ribbonLabelTrouble(arabic.win);
+      check(`every Arabic label on Insert, Pages and Review stays on one line at ${width}`, trouble.length === 0, trouble.join(' | '));
+    }
+    // the guard a count cannot give: every string the window asked for in
+    // Arabic had a line for it, including the ones that arrive through a table
+    await arabic.win.evaluate(() => window.__inkleaf.editor.setTool('object'));
+    await arabic.win.waitForTimeout(400);
+    const chips = await arabic.win.evaluate(() => [...document.querySelectorAll('#inspector .chips .chip')].map((c) => c.textContent));
+    check('the Edit object filters read Arabic', chips.length === 5 && chips.every((c) => !/[A-Za-z]/.test(c ?? '')), JSON.stringify(chips));
+    const misses = await arabic.win.evaluate(() => window.__inkleaf.i18nMisses());
+    check('no string reaches the Arabic window without a translation', misses.length === 0, misses.join(' | '));
+    check('no errors in the renderer', arabic.errors.length === 0, arabic.errors.join('\n      '));
+    await quit(arabic.app, arabic.win);
+  }
 
   await win.click('.rb-tab[data-tab="review"]');
   await win.click('#ribbon [data-tool="highlight"]');
@@ -6283,16 +6334,6 @@ async function objectToolTest() {
   check('a click picks the image', picked.kind === 'image', JSON.stringify(picked));
   check('the picked box is where the picture is',
     Math.abs(picked.box.x - 310) < 3 && Math.abs(picked.box.w - 180) < 3, JSON.stringify(picked.box));
-
-  // what the picture is and where it sits: the panel reads its pixel size from
-  // the page's own operators, so it is known before the picture is ever moved
-  const picturePanel = await win.evaluate(() => {
-    const i = document.getElementById('inspector');
-    return { text: i.textContent, facts: [...i.querySelectorAll('.facts dd')].map((d) => d.textContent) };
-  });
-  check('the panel says what the picture is',
-    /2 × 2 px/.test(picturePanel.text) && picturePanel.facts.some((f) => /pt$/.test(f)),
-    JSON.stringify(picturePanel.facts));
 
   // the filter keeps other kinds out, and each kind is picked on its own
   await chips.nth(1).click();

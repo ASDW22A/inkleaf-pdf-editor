@@ -133,11 +133,15 @@ const TABS: Tab[] = [
   {
     id: 'insert',
     label: msg('Insert'),
+    // Foxit has no Insert tab; these commands live in its Home and Edit tabs.
+    // The shape is Foxit's: one row of compact buttons, groups divided by
+    // rules, and the slots Foxit fills that InkLeaf PDF has no feature for.
+    compact: true,
     groups: [
       {
         label: msg('Text'),
-        large: [{ label: msg('Add text'), icon: 'type', tool: 'text', key: 'T' }],
-        small: [
+        row: [
+          { label: msg('Add text'), icon: 'type', tool: 'text', key: 'T' },
           { label: msg('Comment'), icon: 'message-square', tool: 'note', key: 'N' },
           { label: msg('Stamp'), icon: 'stamp', tool: 'stamp', key: 'K' },
           { label: msg('Callout'), icon: 'message-square', tool: 'callout', key: 'U' },
@@ -146,37 +150,39 @@ const TABS: Tab[] = [
       },
       {
         label: msg('Pictures'),
-        large: [
+        row: [
           { label: msg('Image'), icon: 'image', tool: 'image' },
           { label: msg('Signature'), icon: 'signature', tool: 'sign' },
+          // Foxit's file attachments and its video and audio tools
+          { label: msg('Attachments'), icon: 'paperclip', gap: true },
+          { label: msg('Media'), icon: 'play', gap: true },
         ],
       },
       {
         label: msg('Shapes'),
-        small: [
+        row: [
           { label: msg('Rectangle'), icon: 'square', tool: 'rect', key: 'R' },
           { label: msg('Ellipse'), icon: 'circle', tool: 'ellipse' },
           { label: msg('Line'), icon: 'minus', tool: 'line' },
           { label: msg('Arrow'), icon: 'move-up-right', tool: 'arrow' },
           { label: msg('Cloud'), icon: 'cloud', tool: 'cloud', key: 'C' },
-          // the rail's gallery has all seven, so the ribbon has to as well:
-          // Polygon was the one with no button anywhere in this layout
           { label: msg('Polygon'), icon: 'pentagon', tool: 'polygon', key: 'Y' },
         ],
       },
       {
         label: msg('Pages'),
-        large: [{ label: msg('Blank page'), icon: 'file-plus-2', command: 'insert-blank' }],
-        small: [
+        row: [
+          { label: msg('Blank page'), icon: 'file-plus-2', command: 'insert-blank' },
           { label: msg('Another PDF'), icon: 'file-plus', command: 'insert-pdf' },
-          { label: msg('From scanner'), icon: 'printer', command: 'insert-scan' },
+          { label: msg('Scan'), icon: 'printer', command: 'insert-scan' },
         ],
       },
       {
         label: msg('Header & footer'),
-        large: [
+        row: [
           { label: msg('Watermark'), icon: 'droplets', command: 'watermark', tip: msg('A word, a picture or a page, stamped across the pages you choose.') },
-          { label: msg('Page numbers & headers'), icon: 'list-ordered', command: 'decor', tip: msg('Page numbers, headers and footers.') },
+          { label: msg('Headers'), icon: 'list-ordered', command: 'decor', tip: msg('Page numbers, headers and footers.') },
+          { label: msg('Background'), icon: 'paint-bucket', command: 'background', tip: msg('A colour or a picture behind the words on the pages you choose.') },
         ],
       },
     ],
@@ -184,64 +190,102 @@ const TABS: Tab[] = [
   {
     id: 'pages',
     label: msg('Pages'),
+    // Foxit's Organize tab, in Foxit's order. Everything a page operation can
+    // do lives here now, so the Organize menu that used to hold a second copy
+    // is gone.
+    compact: true,
     groups: [
       {
-        label: msg('Combine'),
-        large: [{ label: msg('Merge PDF'), icon: 'file-plus', command: 'insert-pdf' }],
-        small: [
+        label: msg('Insert'),
+        row: [
+          { label: msg('Another PDF'), icon: 'file-plus', command: 'insert-pdf' },
           { label: msg('Blank page'), icon: 'file-plus-2', command: 'insert-blank' },
-          { label: msg('From scanner'), icon: 'printer', command: 'insert-scan' },
+          { label: msg('Scan'), icon: 'printer', command: 'insert-scan' },
         ],
       },
       {
         label: msg('Arrange'),
-        small: [
-          { label: msg('Rotate left'), icon: 'rotate-ccw', command: 'rotate-left' },
-          { label: msg('Rotate right'), icon: 'rotate-cw', command: 'rotate-right' },
-          { label: msg('Delete pages'), icon: 'trash-2', command: 'delete-pages' },
+        row: [
+          { label: msg('Delete'), icon: 'trash-2', command: 'delete-pages' },
+          { label: msg('Extract'), icon: 'file-output', command: 'extract' },
+          // Foxit's Reverse, Rearrange, Move, Duplicate, Replace, Swap and
+          // Interleaving have no InkLeaf PDF counterpart
+          { label: msg('Reverse'), icon: 'arrow-left-right', gap: true },
+          { label: msg('Rearrange'), icon: 'layout-grid', gap: true },
+          { label: msg('Move'), icon: 'move', gap: true },
+          { label: msg('Replace'), icon: 'replace', gap: true },
+          { label: msg('Swap'), icon: 'arrow-left-right', gap: true },
+          { label: msg('Interleaving'), icon: 'layers', gap: true },
         ],
       },
       {
         label: msg('Split'),
-        large: [
-          { label: msg('Extract pages'), icon: 'file-output', command: 'extract' },
-          { label: msg('Split document'), icon: 'scissors', command: 'split' },
+        row: [{ label: msg('Split'), icon: 'scissors', command: 'split' }],
+      },
+      {
+        label: msg('Rotate'),
+        row: [
+          { label: msg('Rotate left'), icon: 'rotate-ccw', command: 'rotate-left' },
+          { label: msg('Rotate right'), icon: 'rotate-cw', command: 'rotate-right' },
         ],
       },
       {
         label: msg('Crop'),
-        large: [{ label: msg('Crop pages'), icon: 'crop', command: 'crop' }],
-        small: [
-          { label: msg('Crop by dragging'), icon: 'crop', command: 'crop-drag' },
-          { label: msg('Remove crop'), icon: 'maximize-2', command: 'uncrop-all' },
+        row: [
+          { label: msg('Crop'), icon: 'crop', command: 'crop' },
+          { label: msg('Drag crop'), icon: 'crop', command: 'crop-drag' },
+          { label: msg('Uncrop'), icon: 'maximize-2', command: 'uncrop-all' },
+          // Foxit's Resize and Flatten
+          { label: msg('Resize'), icon: 'scaling', gap: true },
+          { label: msg('Flatten'), icon: 'layers', gap: true },
         ],
       },
       {
         label: msg('Scans'),
-        large: [{ label: msg('Enhance pages'), icon: 'contrast', command: 'enhance', key: 'Ctrl+Shift+E' }],
+        row: [{ label: msg('Enhance'), icon: 'contrast', command: 'enhance', key: 'Ctrl+Shift+E' }],
       },
     ],
   },
   {
     id: 'review',
     label: msg('Review'),
+    // Foxit's Comment tab, in Foxit's order. Foxit spreads these commands
+    // across Comment and Home; the tab stays because these are commands people
+    // use every day, and what is inside it now has Foxit's shape.
+    compact: true,
     groups: [
       {
         label: msg('Mark up'),
-        large: [
+        row: [
           { label: msg('Highlight'), icon: 'highlighter', tool: 'highlight', key: 'M' },
-          { label: msg('Draw'), icon: 'pen-line', tool: 'pen', key: 'P' },
+          // Foxit's underline, strikeout and squiggly text markup
+          { label: msg('Underline'), icon: 'underline', gap: true },
+          { label: msg('Strike'), icon: 'strikethrough', gap: true },
+          { label: msg('Squiggly'), icon: 'tilde', gap: true },
         ],
-        small: [{ label: msg('Erase'), icon: 'eraser', tool: 'eraser', key: 'X' }],
       },
       {
         label: msg('Comments'),
-        large: [{ label: msg('Comment'), icon: 'message-square', tool: 'note', key: 'N' }],
-        small: [{ label: msg('Show comments'), icon: 'message-square', command: 'show-comments' }],
+        row: [
+          { label: msg('Comment'), icon: 'message-square', tool: 'note', key: 'N' },
+          { label: msg('Callout'), icon: 'message-square', tool: 'callout', key: 'U' },
+          { label: msg('Stamp'), icon: 'stamp', tool: 'stamp', key: 'K' },
+          { label: msg('Comments'), icon: 'message-square', command: 'show-comments' },
+          // Foxit's Typewriter, Textbox, File, Area Highlight and Search & Highlight
+          { label: msg('Typewriter'), icon: 'type', gap: true },
+          { label: msg('Textbox'), icon: 'square', gap: true },
+        ],
       },
       {
-        label: msg('Hide'),
-        large: [
+        label: msg('Draw'),
+        row: [
+          { label: msg('Draw'), icon: 'pen-line', tool: 'pen', key: 'P' },
+          { label: msg('Erase'), icon: 'eraser', tool: 'eraser', key: 'X' },
+        ],
+      },
+      {
+        label: msg('Redact'),
+        row: [
           { label: msg('Redact'), icon: 'eye-off', tool: 'redact', key: 'B' },
           { label: msg('White-out'), icon: 'rectangle-horizontal', tool: 'whiteout', key: 'W' },
           { label: msg('Shading'), icon: 'paint-bucket', tool: 'shade', key: 'S' },
@@ -249,14 +293,14 @@ const TABS: Tab[] = [
       },
       {
         label: msg('Compare'),
-        large: [{ label: msg('Compare'), icon: 'git-compare', command: 'compare' }],
+        row: [{ label: msg('Compare'), icon: 'git-compare', command: 'compare' }],
       },
       {
         label: msg('Protect'),
-        large: [{ label: msg('Password'), icon: 'shield-check', command: 'protect' }],
-        small: [
-          { label: msg('Share securely'), icon: 'qr-code', command: 'secure-share' },
-          { label: msg('Send to phone'), icon: 'smartphone', command: 'link-send' },
+        row: [
+          { label: msg('Password'), icon: 'shield-check', command: 'protect' },
+          { label: msg('Share'), icon: 'qr-code', command: 'secure-share' },
+          { label: msg('To phone'), icon: 'smartphone', command: 'link-send' },
         ],
       },
     ],
