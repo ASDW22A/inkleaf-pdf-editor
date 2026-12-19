@@ -856,6 +856,9 @@ export class Editor extends EventTarget {
       }
       const annot = replacementFor(this.viewer, view, run);
       doc.addAnnot(view.ref.id, annot);
+      // the page object is a mark now: its own box is the selection, not the
+      // page-object box left where the picture used to be
+      this.setObjectSelection(null);
       // the original words have to leave the page as well as the file, or they
       // stay where they were while the copy moves away from them
       const cover = runBox(run);
@@ -896,6 +899,9 @@ export class Editor extends EventTarget {
       asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
     };
     doc.addAnnot(view.ref.id, annot);
+    // the page object is a mark now: its own box is the selection, not the
+    // page-object box left where the picture used to be
+    this.setObjectSelection(null);
     // A click that picks a picture up is not a change to the document, so it
     // is not an undo step of its own: the mark is recorded with whatever the
     // click leads to (a replace, a turn), or with the next edit, and undoing

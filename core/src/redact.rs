@@ -183,6 +183,15 @@ pub struct StreamReport {
     pub touched_mcids: Vec<i64>,
     /// Pictures drawn somewhere else, from a placement.
     pub placed: usize,
+    /// Pictures taken out of the place they were drawn and left for the page
+    /// to draw again at the top of its content: the resource name to lift and
+    /// the matrix to draw it through, in page space.
+    #[serde(skip)]
+    pub lifted: Vec<(Vec<u8>, Matrix)>,
+    /// `q`s the stream left open. A layer added after the stream has to close
+    /// them, or it inherits whatever clip was in force where the stream ended.
+    #[serde(skip)]
+    pub unclosed_saves: usize,
 }
 
 /// One open marked-content section (BMC/BDC ... EMC).
@@ -396,11 +405,11 @@ impl<'a> Redactor<'a> {
                 let nth = self.report.drawn.len();
                 self.report.drawn.push((name.clone(), self.gs.ctm));
                 let renamed = self.edits.renames.get(&nth).cloned();
-                // A picture the user moved: the same bytes, drawn through
-                // another matrix, inside a `q`/`Q` of its own so nothing else
-                // on the page is affected.
-                let mut before = Vec::new();
-                let mut moved = false;
+                // A picture the user moved: its bytes stay as they are, but it
+                // is not drawn here any more. The page draws it again at the
+                // top of its own content (see redact_doc::lift_pictures), so
+                // the place it came from keeps nothing of it, and no clip path
+                // or later drawing on the page reaches the moved copy.
                 if self.edits.image_names.contains(&name) {
                     let area = bounds(&self.gs.ctm, 0.0, 0.0, 1.0, 1.0);
                     let hit = self
@@ -411,26 +420,20 @@ impl<'a> Redactor<'a> {
                         .find(|(i, p)| !self.edits.used[*i] && same_area(p.box4, area, 1.5))
                         .map(|(i, p)| (i, p.matrix));
                     if let Some((i, matrix)) = hit {
-                        if let Some(back) = invert(&self.gs.ctm) {
-                            before.extend_from_slice(b"q ");
-                            before.extend_from_slice(fmt_matrix(&mul(&matrix, &back)).as_bytes());
-                            before.extend_from_slice(b" cm ");
-                            moved = true;
-                            self.edits.used[i] = true;
-                            self.report.placed += 1;
-                        }
+                        self.edits.used[i] = true;
+                        self.report.placed += 1;
+                        // a picture that also got a cleaned copy is lifted
+                        // under the copy's name, so a redacted area stays out
+                        let lift = renamed.clone().unwrap_or_else(|| name.clone());
+                        self.report.lifted.push((lift, matrix));
+                        return Some(Vec::new());
                     }
                 }
-                if renamed.is_none() && !moved {
-                    return None;
-                }
-                let mut out = before;
+                let fresh = renamed?;
+                let mut out = Vec::new();
                 out.push(b'/');
-                out.extend(renamed.as_ref().unwrap_or(&name).iter().flat_map(|&c| name_byte(c)));
+                out.extend(fresh.iter().flat_map(|&c| name_byte(c)));
                 out.extend_from_slice(b" Do");
-                if moved {
-                    out.extend_from_slice(b" Q");
-                }
                 return Some(out);
             }
             "BI" => {
@@ -546,7 +549,7 @@ fn push_shift(pieces: &mut Vec<Piece>, amount: f64) {
     }
 }
 
-fn fmt_matrix(m: &Matrix) -> String {
+pub fn fmt_matrix(m: &Matrix) -> String {
     m.iter().map(|v| fmt_num(*v)).collect::<Vec<_>>().join(" ")
 }
 
@@ -632,6 +635,9 @@ pub fn redact_stream_edits(
     for (i, bytes) in std::mem::take(&mut redactor.rewrite_marks) {
         replacements[i] = Some(bytes);
     }
+    // how many `q`s the stream left open, so a layer drawn after it starts
+    // from the state the page began with rather than inside a clip
+    redactor.report.unclosed_saves = redactor.stack.len();
 
     let mut out = Vec::with_capacity(data.len());
     let mut cursor = 0;
