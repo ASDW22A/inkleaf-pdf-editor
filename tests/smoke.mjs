@@ -6284,6 +6284,16 @@ async function objectToolTest() {
   check('the picked box is where the picture is',
     Math.abs(picked.box.x - 310) < 3 && Math.abs(picked.box.w - 180) < 3, JSON.stringify(picked.box));
 
+  // what the picture is and where it sits: the panel reads its pixel size from
+  // the page's own operators, so it is known before the picture is ever moved
+  const picturePanel = await win.evaluate(() => {
+    const i = document.getElementById('inspector');
+    return { text: i.textContent, facts: [...i.querySelectorAll('.facts dd')].map((d) => d.textContent) };
+  });
+  check('the panel says what the picture is',
+    /2 × 2 px/.test(picturePanel.text) && picturePanel.facts.some((f) => /pt$/.test(f)),
+    JSON.stringify(picturePanel.facts));
+
   // the filter keeps other kinds out, and each kind is picked on its own
   await chips.nth(1).click();
   p = await at(win, 0, 100, 786);

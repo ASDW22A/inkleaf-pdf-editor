@@ -27,6 +27,8 @@ export interface ObjectSelection {
   box: Box;
   /** Picked inside a Form XObject: shown, but E1 cannot change it. */
   unavailable: boolean;
+  /** Images only: the picture's own pixel size, read from the page's operators. */
+  image?: { widthPx?: number; heightPx?: number };
 }
 
 export function matching(objects: readonly PageObject[], filter: ObjectFilter): PageObject[] {

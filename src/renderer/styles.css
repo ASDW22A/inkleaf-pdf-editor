@@ -4305,3 +4305,16 @@ html.mobile .wm-preview { position: static; }
 }
 .page-tools .cmd.small { width: 22px; height: 22px; }
 .page-tools .cmd-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--line); }
+
+/* The Edit object filters wrap rather than run off the panel: five chips are
+   wider than the 264px panel on one line. */
+.insp-section .chips { flex-wrap: wrap; }
+
+/* A note in the facts list is a sentence, not a value: it wraps rather than
+   being cut with an ellipsis mid-word. Numbers keep their single line. */
+.facts dd.facts-note {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.45;
+}

@@ -217,6 +217,7 @@ export class Inspector {
       this.actionButton('maximize-2', msg('Remove crop from this page'), () => this.run('uncrop-page')),
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
     )));
+    if (active?.annot.type === 'image') parts.push(this.pictureFacts(active.annot));
     if (active?.annot.type === 'image') parts.push(this.imageAngle(active.pageId, active.annot));
     if (active?.annot.type === 'text') parts.push(this.textWidth(active.pageId, active.annot));
     if (active && !editor.text.active) parts.push(this.section(msg('Actions'), this.actions(active.annot)));
@@ -650,24 +651,39 @@ export class Inspector {
     const b = live ?? sel.box;
     const round = (n: number) => Math.round(n * 10) / 10;
     const kind = t(OBJECT_NAMES[sel.kind]);
+    // a picked picture is also a mark of ours, so its pixels and format are
+    // known; a shape or shading has nothing of its own to say
+    const lift = sel.kind === 'image' ? this.editor.selectedAnnot() : null;
+    const asset = lift?.type === 'image' ? this.getDoc()?.assets.get(lift.asset) : null;
+    const format = asset ? /^data:image\/([a-z0-9.+-]+)/i.exec(asset.dataUrl)?.[1]?.toUpperCase() ?? null : null;
+    // the page's own operators carry the picture's pixel size, so it is known
+    // before the picture has ever been moved
+    const px = sel.image?.widthPx && sel.image?.heightPx ? { w: sel.image.widthPx, h: sel.image.heightPx } : asset ? { w: asset.width, h: asset.height } : null;
+    const dpi = px && b.w > 0 ? Math.round(px.w / (b.w / 72)) : null;
     return h('dl', { class: 'facts' },
       h('dt', {}, t('Type')), h('dd', {}, kind),
+      px ? h('dt', {}, t('Pixels')) : null,
+      px ? h('dd', {}, `${px.w} × ${px.h} px`) : null,
+      format ? h('dt', {}, t('Format')) : null,
+      format ? h('dd', {}, format) : null,
       h('dt', {}, t('Position')), h('dd', {}, `${round(b.x)}, ${round(b.y)} pt`),
       h('dt', {}, t('Size')), h('dd', {}, `${round(b.w)} × ${round(b.h)} pt`),
+      dpi ? h('dt', {}, t('Resolution')) : null,
+      dpi ? h('dd', {}, `${dpi} dpi`) : null,
       sel.unavailable ? h('dt', {}, t('Note')) : null,
-      sel.unavailable ? h('dd', {}, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null,
+      sel.unavailable ? h('dd', { class: 'facts-note' }, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null,
       live ? h('dt', {}, t('Note')) : null,
-      live ? h('dd', {}, t('Where the picture is on the page now; the file keeps its own place until you save.')) : null,
+      live ? h('dd', { class: 'facts-note' }, t('Where the picture is on the page now; the file keeps its own place until you save.')) : null,
       sel.kind === 'image' && !sel.unavailable ? h('dt', {}, t('Note')) : null,
       sel.kind === 'image' && !sel.unavailable
-        ? h('dd', {}, t('Replacing this picture removes it, and anything underneath it, from the file.'))
+        ? h('dd', { class: 'facts-note' }, t('Replacing removes it and anything under it.'))
         : null,
       // a shape is a drawing, not words or a picture: nothing the app can draw
       // holds a vector path, so there is nothing to move it into. Say so rather
       // than offering a drag that does nothing.
       (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable ? h('dt', {}, t('Note')) : null,
       (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable
-        ? h('dd', {}, t('This is a drawing rather than words or a picture, so it can be picked and deleted but not moved.'))
+        ? h('dd', { class: 'facts-note' }, t('This is a drawing rather than words or a picture, so it can be picked and deleted but not moved.'))
         : null);
   }
 
@@ -714,6 +730,29 @@ export class Inspector {
    * Shown clockwise, the way people describe turning something; PDF counts
    * the other way round.
    */
+  /**
+   * What a placed picture is, and where it sits: the pixels it holds, the
+   * format, its place and size on the page, and how many dots per inch that
+   * works out to. The cut-picture fix lifted a picture into its own layer, so
+   * the panel says where that layer is rather than only how it is styled.
+   */
+  private pictureFacts(a: ImageAnnot) {
+    const asset = this.getDoc()?.assets.get(a.asset);
+    const round = (n: number) => Math.round(n * 10) / 10;
+    const format = asset ? /^data:image\/([a-z0-9.+-]+)/i.exec(asset.dataUrl)?.[1]?.toUpperCase() ?? null : null;
+    const dpi = asset && a.w > 0 ? Math.round(asset.width / (a.w / 72)) : null;
+    return this.section(msg('Picture'), h('dl', { class: 'facts' },
+      asset ? h('dt', {}, t('Pixels')) : null,
+      asset ? h('dd', {}, `${asset.width} × ${asset.height} px`) : null,
+      format ? h('dt', {}, t('Format')) : null,
+      format ? h('dd', {}, format) : null,
+      h('dt', {}, t('Position')), h('dd', {}, `${round(a.x)}, ${round(a.y)} pt`),
+      h('dt', {}, t('Size')), h('dd', {}, `${round(a.w)} × ${round(a.h)} pt`),
+      dpi ? h('dt', {}, t('Resolution')) : null,
+      dpi ? h('dd', {}, `${dpi} dpi`) : null,
+    ));
+  }
+
   private imageAngle(pageId: string, a: ImageAnnot) {
     const doc = this.getDoc();
     const start = String(Math.round(clockwiseDegrees(a.angle)));

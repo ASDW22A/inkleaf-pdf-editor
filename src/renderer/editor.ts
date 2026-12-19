@@ -772,7 +772,7 @@ export class Editor extends EventTarget {
     this.scanObjects(view).then((objects) => {
       if (this.tool !== 'object') return;
       const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
-      this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable } : null);
+      this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable, image: hit.image } : null);
     });
   }
 
@@ -782,7 +782,7 @@ export class Editor extends EventTarget {
       if (this.tool !== 'object') return;
       const from = this.objectSelection?.pageId === view.ref.id ? this.objectSelection : null;
       const next = stepObject(objects, this.objectFilter, from, delta);
-      this.setObjectSelection(next ? { pageId: view.ref.id, kind: next.kind, box: next.box, unavailable: !!next.unavailable } : null);
+      this.setObjectSelection(next ? { pageId: view.ref.id, kind: next.kind, box: next.box, unavailable: !!next.unavailable, image: next.image } : null);
     });
   }
 

@@ -1484,7 +1484,7 @@
  "0fxwu99": "Replace with",
  "017c8li": "Replace your answers?",
  "0ye1okq": "Replaced {count, plural, one {# match} other {# matches}}.",
- "1h1eo7x": "Replacing this picture removes it, and anything underneath it, from the file.",
+ "0nup1nw": "Replacing removes it and anything under it.",
  "0y5il7r": "Report a problem",
  "0fe3x6b": "Report a Problem…",
  "06uy558": "Rescue a damaged file.",
@@ -2216,5 +2216,6 @@
  "0j6srwp": "Not in InkLeaf PDF yet",
  "19ekl6h": "Bookmark",
  "1l7tp65": "Snapshot",
- "15wrmnj": "Text Style"
+ "15wrmnj": "Text Style",
+ "0gnthzg": "Pixels"
 }
