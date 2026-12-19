@@ -6906,7 +6906,10 @@ async function pictureRedrawTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, gripescape) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, gripescape) runs just that part.
+// A name that is not one of them exits 2 and prints the list: an unknown
+// name used to run nothing and still print "All good". A section that throws
+// is counted as a failure and named, and the sections after it still run.
 
 // --- the grips that widen a text box while it is being typed in --------------
 // The box being typed in under Add text shows two grips just outside its ends.
@@ -7309,11 +7312,36 @@ async function printWindowTest() {
   await run('ar', 'dark');
 }
 
-const only = process.env.ONLY;
-for (const [name, test] of Object.entries({
+const sections = {
   editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
-})) {
-  if (!only || only.split(',').includes(name)) await test();
+};
+
+// ONLY=a,b runs just those sections. A name that is not a section is a
+// mistake, not an empty run: it used to match nothing, print "All good" and
+// exit zero, so a gate could pass having checked nothing at all.
+const only = process.env.ONLY;
+const names = only ? only.split(',').map((n) => n.trim()).filter(Boolean) : [];
+const known = Object.keys(sections);
+const unknown = names.filter((n) => !known.includes(n));
+if (unknown.length) {
+  console.error(`ONLY=${only} names no section: ${unknown.join(', ')}`);
+  console.error(`The sections are: ${known.join(', ')}`);
+  console.error('Nothing ran: a name that matches no section has checked nothing.');
+  process.exit(2);
+}
+
+for (const [name, test] of Object.entries(sections)) {
+  if (names.length && !names.includes(name)) continue;
+  // One section throwing used to end the process, so every section after it
+  // never ran and a run that stopped early looked like a run that passed.
+  try {
+    await test();
+  } catch (err) {
+    failures++;
+    console.error(`\n✗ the "${name}" section threw before it finished, so its checks are incomplete:`);
+    console.error(String(err?.stack ?? err).split('\n').slice(0, 6).join('\n'));
+    console.error('  the run carries on with the sections after it');
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) failed. Output kept in ${out}` : `\nAll good. Output in ${out}`);
