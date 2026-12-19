@@ -700,22 +700,18 @@ are not merged. The Arabic-password patch stays out of the queue.
   against, fails with "the words under the picture are still in the file" for
   both replace and delete; with the fix, both read the whole line back and the
   old picture is out of the file.
-- **A text box grows away from the edge it was clicked on.** The box did widen
-  while typing, but always to the right whatever the alignment: fine in English,
-  and in Arabic - which is what he types - it grew towards the page's right edge
-  while the words ran leftward, so it froze after a dozen letters and wrapped
-  into a column. Clicking within about four letters of the right edge set no
-  wrap at all. It now grows away from the edge the click gave it and the
-  page-edge rule measures room in the direction the words actually grow.
-  *Proven before it landed:* reverting the one file turns four of the ten checks
-  red, including the Arabic box growing left and the wrap near the right edge.
 - **Convert and View in the ribbon's shape.** One row of compact buttons, thin
   rules between groups, no captions, and every slot that carries no command
   drawn as a declared gap rather than left out - so the tab says what it does
   not do. Their four icons come through the build script, because the generated
   icon module is not tracked.
 
-**Not in this build, recorded:** the print window's third version is held - the
+**Not in this build, recorded:** the Add text grow fix is held - it landed and was
+reverted the same morning: its suite fails on a runner at "the saved page holds
+every word of the line", where an Arabic text box saves with its words intact and
+reopens with them, but the saved page extracts as a space. Whether that is the
+file or the runner's poppler is being settled on a real file before it goes back
+in. The print window's third version is held - the
 second one overflowed its settings column by 74 to 81 px at 1440x960 and 266 to
 274 px at 1280x720, failing the window's own shipped suite, and it comes back
 when that is fixed. Word Count is gated and goes in with the button that opens
