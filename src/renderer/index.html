@@ -108,11 +108,20 @@
             <button class="side-tab" role="tab" data-side="search" title="Search a folder"><i data-icon="search"></i></button>
           </div>
           <span class="spacer"></span>
-          <span class="side-only" data-for="pages">
-            <button class="cmd small" data-command="insert-blank" title="Insert blank page"><i data-icon="file-plus-2"></i></button>
-            <button class="cmd small" data-command="insert-pdf" title="Insert PDF"><i data-icon="file-plus"></i></button>
-          </span>
         </header>
+        <!-- Page actions, in Foxit's Pages-panel order: insert, delete,
+             extract, rotate, then print and select all. Icon only, like
+             Foxit's, so the strip keeps its width for the thumbnails. -->
+        <div class="page-tools side-only" data-for="pages" role="toolbar" aria-label="Pages">
+          <button class="cmd small" data-command="insert-blank" title="Insert blank page"><i data-icon="file-plus-2"></i></button>
+          <button class="cmd small" data-command="insert-pdf" title="Insert PDF"><i data-icon="file-plus"></i></button>
+          <button class="cmd small" data-command="delete-pages" title="Delete pages"><i data-icon="trash-2"></i></button>
+          <button class="cmd small" data-command="extract" title="Extract pages"><i data-icon="file-output"></i></button>
+          <button class="cmd small" data-command="rotate-left" title="Rotate page left"><i data-icon="rotate-ccw"></i></button>
+          <button class="cmd small" data-command="rotate-right" title="Rotate page right"><i data-icon="rotate-cw"></i></button>
+          <button class="cmd small" data-command="print" title="Print"><i data-icon="printer"></i></button>
+          <button class="cmd small" data-command="select-all-pages" title="Select all pages"><i data-icon="layout-grid"></i></button>
+        </div>
         <div class="sidebar-scroll side-pane" data-for="pages">
           <div id="thumbs" class="thumbs" role="listbox" aria-multiselectable="true"></div>
         </div>

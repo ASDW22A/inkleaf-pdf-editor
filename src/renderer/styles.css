@@ -4293,3 +4293,15 @@ html.mobile .wm-preview { position: static; }
   margin-top: 8px;
 }
 .insp-section .swatch-grid.swatch-row .swatch { max-width: none; }
+
+/* The page actions under the strip's tabs, in Foxit's Pages-panel order: a
+   row of icon buttons, so the width stays with the thumbnails. */
+.page-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.page-tools .cmd.small { width: 22px; height: 22px; }
+.page-tools .cmd-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--line); }

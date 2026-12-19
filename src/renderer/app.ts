@@ -1779,13 +1779,16 @@ $('#thumbs').addEventListener('contextmenu', (e) => {
   const count = thumbs.selectedPages().length;
   const several = count > 1;
   showMenu(null, [
+    // Foxit's order on a page thumbnail: insert, delete, extract, rotate,
+    // then print; select all stays at the end where it has always been
     { label: t('Insert blank page'), icon: 'file-plus-2', command: 'insert-blank', action: () => run('insert-blank') },
     { label: t('Merge another PDF…'), icon: 'file-plus', command: 'insert-pdf', action: () => run('insert-pdf') },
     'separator',
+    { label: several ? t('Delete {count} selected pages', { count }) : t('Delete page'), icon: 'trash-2', command: 'delete-pages', action: () => run('delete-pages') },
+    { label: t('Extract pages…'), icon: 'file-output', command: 'extract', action: () => run('extract') },
+    'separator',
     { label: several ? t('Rotate {count} selected pages left', { count }) : t('Rotate page left'), icon: 'rotate-ccw', command: 'rotate-left', action: () => run('rotate-left') },
     { label: several ? t('Rotate {count} selected pages right', { count }) : t('Rotate page right'), icon: 'rotate-cw', command: 'rotate-right', action: () => run('rotate-right') },
-    { label: t('Extract pages…'), icon: 'file-output', command: 'extract', action: () => run('extract') },
-    { label: several ? t('Delete {count} selected pages', { count }) : t('Delete page'), icon: 'trash-2', command: 'delete-pages', action: () => run('delete-pages') },
     'separator',
     { label: several ? t('Print selected pages ({count})…', { count }) : t('Print…'), icon: 'printer', command: 'print', action: () => run('print') },
     'separator',
