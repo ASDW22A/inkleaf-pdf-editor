@@ -41,6 +41,19 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+
+      # DIAGNOSTIC (scratch branch): save one Arabic text box on this runner
+      # and upload what the file carries, so it can be read off the machine.
+      - name: Diagnostic - what the saved Arabic file carries
+        if: always()
+        run: xvfb-run -a node tests/diag-face.mjs || true
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: diag-face
+          path: tests/.diag
+          retention-days: 1
+
       - run: npm run typecheck
       # the two failures that used to be silent: a settings write that cannot
       # happen, and a switch the profile will not keep
