@@ -1175,6 +1175,7 @@ export class Editor extends EventTarget {
       // white: the save strips what is under the box, so the page is left as
       // it was around it, and the screen shows the object gone at once
       id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
+      objectKind: sel.kind,
     });
     doc.commit();
     this.objectCache.delete(sel.pageId);

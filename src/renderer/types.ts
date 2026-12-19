@@ -136,6 +136,11 @@ export interface RedactAnnot extends Base, Box {
    * from the file on save.
    */
   objectDelete?: true;
+  /**
+   * What a delete box is taking out. A picture is taken out of the page without
+   * touching what it was drawn over; words, shapes and shadings go with the box.
+   */
+  objectKind?: 'text' | 'image' | 'shape' | 'shading';
 }
 
 /**

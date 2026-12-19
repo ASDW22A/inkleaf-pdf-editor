@@ -748,14 +748,24 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
   const bySource = new Map<string, RedactJob[]>();
   for (const page of pages) {
     const annots = doc.annots(page.id);
+    const box = (b: { x: number; y: number; w: number; h: number }) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
+    // A box round a picture takes the picture out and nothing else: the words
+    // the picture was drawn over stay in the file. A redaction box, and a box
+    // that deletes words or a shape, take out everything inside them.
+    const picturesOnly = annots.flatMap((a) =>
+      a.type === 'image' && a.cover ? [a.cover]
+        : a.type === 'redact' && a.objectDelete && a.objectKind === 'image' ? [a] : []);
     const rects = annots
-      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : a.type === 'image' && a.cover ? [a.cover] : []))
-      .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
+      .flatMap((a) => (a.type === 'replace' ? [a.cover]
+        : a.type === 'redact' && !(a.objectDelete && a.objectKind === 'image') ? [a]
+          : []))
+      .map(box);
+    const pictureRects = picturesOnly.map(box);
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
-    if (!rects.length && !placements.length) continue;
+    if (!rects.length && !pictureRects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;

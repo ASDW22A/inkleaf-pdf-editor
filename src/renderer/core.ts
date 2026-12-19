@@ -11,6 +11,12 @@ export interface RedactJob {
   page: number;
   rects: { x0: number; y0: number; x1: number; y1: number }[];
   /**
+   * Boxes that take pictures out and leave the rest of the page alone: the
+   * white box a replaced or deleted picture carries. Words under such a box
+   * stay in the file (see redactionJobs in exporter.ts).
+   */
+  pictureRects?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
    * Pictures to draw somewhere else, with their own bytes left alone: `box` is
    * where one sits now and `matrix` where its unit square should land. Both are
    * in the page's own space (see exporter.ts imagePlacement).

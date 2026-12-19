@@ -93,6 +93,11 @@ pub struct RedactJob {
     /// Zero-based page index.
     pub page: usize,
     pub rects: Vec<Rect>,
+    /// Boxes that take pictures out and leave the rest of the page alone: the
+    /// white box a replaced or deleted picture carries. Words under such a box
+    /// stay in the file (exporter.ts, `pictureRects`).
+    #[serde(default, rename = "pictureRects")]
+    pub picture_rects: Vec<Rect>,
     /// Pictures to draw somewhere else on this page, with their own bytes
     /// left alone: the content stream's placement matrix is what changes.
     #[serde(default)]
@@ -120,10 +125,12 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
 
     // Merge jobs per page so each page is gone through once.
     let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut picture_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut moves: BTreeMap<usize, Vec<crate::redact::Placement>> = BTreeMap::new();
     let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
         by_page.entry(job.page).or_default().extend(job.rects.iter().copied());
+        picture_boxes.entry(job.page).or_default().extend(job.picture_rects.iter().copied());
         moves.entry(job.page).or_default().extend(job.placements.iter().cloned());
         *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
     }
@@ -135,9 +142,11 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
             continue;
         };
         redact_doc::settle_own_marks(&mut doc, page_id, drop_marks.get(&page_index).copied().unwrap_or(false));
-        let none = Vec::new();
-        let placements = moves.get(&page_index).unwrap_or(&none);
-        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, placements);
+        let no_rects: Vec<Rect> = Vec::new();
+        let no_moves: Vec<crate::redact::Placement> = Vec::new();
+        let placements = moves.get(&page_index).unwrap_or(&no_moves);
+        let pictures = picture_boxes.get(&page_index).unwrap_or(&no_rects);
+        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, pictures, placements);
         if !outcome.unplaced.is_empty() {
             problems.push(format!(
                 "{} picture{} it was asked to move {} not where it was said to be",

@@ -141,6 +141,11 @@ jobs:
       - name: A moved picture above the page
         run: npm run test:move-layer
 
+      # replacing or deleting a picture takes the picture out of the file and
+      # leaves the words it was drawn over: the cover is not a redaction
+      - name: The words under a replaced picture
+        run: npm run test:cover-content
+
       # every dialog is one frame: one scroller, a pinned button row, one
       # primary, Tab kept inside, Enter meaning the primary, in both languages
       - name: One frame for every dialog

@@ -65,6 +65,7 @@
     "test:prepare-signed": "node scripts/build.mjs && xvfb-run -a node tests/prepare-signed.mjs",
     "test:drag-feel": "node scripts/build.mjs && xvfb-run -a node tests/drag-feel.mjs",
     "test:move-layer": "node scripts/build.mjs && xvfb-run -a node tests/picture-move-layer.mjs",
+    "test:cover-content": "node scripts/build.mjs && xvfb-run -a node tests/picture-cover-keeps-content.mjs",
     "test:scan-routes": "node scripts/build.mjs && xvfb-run -a node tests/scan-dialog-routes.mjs",
     "test:layout-narrow": "node scripts/build.mjs && xvfb-run -a node tests/layout-narrow.mjs",
     "test:arabic-textlayer": "node scripts/build.mjs && xvfb-run -a node tests/arabic-textlayer.mjs",
