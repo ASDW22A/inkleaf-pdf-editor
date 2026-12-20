@@ -751,13 +751,16 @@ async function choosePages(
     row(t('Margins'), margins),
     customMargins,
     row(t('Page scaling'), pageScaling),
-    h('div', { class: 'print-gaps' },
-      notHere(t('Paper source by page size'), t('InkLeaf PDF prints one paper size for the whole job; a source per page size is the driver’s.')),
-      notHere(t('Binding'), t('Binding pairs the sides of a sheet. The booklet sets its own flip edge, and nothing else here pairs pages.'))),
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
-    h('div', { class: 'print-gaps' }, notHere(t('Tile Large Pages'), t('Not in InkLeaf PDF yet'))),
+    // Foxit keeps these beside the handling, and they belong there: a paper
+    // source per page size is the driver's, and only the booklet pairs pages,
+    // setting its own flip edge. Both are said, neither is pretended.
+    h('div', { class: 'print-gaps' },
+      notHere(t('Tile Large Pages'), t('Not in InkLeaf PDF yet')),
+      notHere(t('Paper source by page size'), t('InkLeaf PDF prints one paper size for the whole job; a source per page size is the driver’s.')),
+      notHere(t('Binding'), t('Binding pairs the sides of a sheet. The booklet sets its own flip edge, and nothing else here pairs pages.'))),
     row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
     row(t('Scale applies to'), scaleFor),
     scaleRange,
