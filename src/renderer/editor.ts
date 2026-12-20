@@ -792,9 +792,9 @@ export class Editor extends EventTarget {
    * that the save moves for real, so the file keeps its own bytes and nothing
    * under the picture is touched (see exporter.ts).
    */
-  private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number) {
+  private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number): boolean {
     const doc = this.doc;
-    if (!doc) return;
+    if (!doc) return false;
     // A press has to become a drag in the same task as the press, or a drag
     // that follows it reads as the app ignoring the press. The pictures are
     // read ahead of the press (warmImageScan), so this is the usual way in:
@@ -802,7 +802,7 @@ export class Editor extends EventTarget {
     const ready = this.imagesNow(view);
     if (ready) {
       this.startPictureDrag(view, ux, uy, pointerId, ready);
-      return;
+      return true;
     }
     // A page whose pictures have not been read yet: the press still works, and
     // the drag begins the moment the read lands, without a second press.
@@ -810,6 +810,7 @@ export class Editor extends EventTarget {
       if (!this.doc || (this.tool !== 'select' && this.tool !== 'object')) return;
       this.startPictureDrag(view, ux, uy, pointerId, objects);
     });
+    return false;
   }
 
   /**
@@ -1727,7 +1728,10 @@ export class Editor extends EventTarget {
           // a picture the PDF drew: picking it up makes it a mark the save can move,
           // and the press carries on into a drag of it (see pickPageImage)
           this.pick = { pointerId: e.pointerId, ux, uy };
-          this.pickPageImage(view, ux, uy, e.pointerId);
+          // a press that lifts a picture the page drew is a picture drag: it
+          // must not also start a marquee, or the drag draws a selection box
+          // over the page and the lift selects everything the box touched
+          const liftedPicture = this.pickPageImage(view, ux, uy, e.pointerId);
           // on a touch screen, dragging an empty spot scrolls the page
           // (holding a finger still on a word selects it instead)
           if (e.pointerType === 'touch') {
@@ -1740,14 +1744,12 @@ export class Editor extends EventTarget {
           }
           // on or beside the page's own words, select them to copy; anywhere
           // else, drag a marquee round the marks it touches
-          else if (startTextSelect(e)) this.selectingText = true;
-          else {
-            const el = document.createElement('div');
-            el.className = 'marquee';
-            view.overlay.append(el);
-            this.drag = { kind: 'marquee', view, start: [ux, uy], el, moved: false };
-            capture();
-          }
+          else if (!liftedPicture && startTextSelect(e)) this.selectingText = true;
+          // A press on empty page area is a press on the page, and the page is
+          // not a thing that can be selected: it selects nothing, draws no
+          // selection box, and leaves Delete nothing to act on. Marks are
+          // picked by pressing them, not by dragging a box around them.
+          else if (!liftedPicture) this.select(null);
         }
         return;
       }
