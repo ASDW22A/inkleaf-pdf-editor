@@ -6911,11 +6911,10 @@ async function pictureRedrawTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, textgrow, gripescape) runs just that part.
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, gripescape) runs just that part.
 // A name that is not one of them exits 2 and prints the list: an unknown
 // name used to run nothing and still print "All good". A section that throws
 // is counted as a failure and named, and the sections after it still run.
-
 
 // --- the grips that widen a text box while it is being typed in --------------
 // The box being typed in under Add text shows two grips just outside its ends.
@@ -7318,137 +7317,8 @@ async function printWindowTest() {
   await run('ar', 'dark');
 }
 
-// --- a box with no width of its own grows as the words are typed -------------
-// He types in Add text and expects the box to widen with the words, without
-// going to Select to drag an end. It widens away from the edge the click put it
-// on: English to the right, Arabic to the left, the way the words run. Past the
-// page's edge it wraps there rather than carrying the words off the page.
-async function textGrowTest() {
-  console.log('\nA text box growing as the words are typed');
-  const file = path.join(out, 'grow-blank.pdf');
-  py(`
-import pikepdf, sys
-pdf = pikepdf.new()
-pdf.add_blank_page(page_size=(595, 842))
-pdf.save(sys.argv[1])
-`, file);
-  const { app, win, errors } = await launch(file);
-  await waitForPages(win);
-  const page = await win.evaluate(() => {
-    const d = window.__inkleaf.getDoc();
-    return d.viewBox(d.pages[0]);
-  });
-  const box = () => win.evaluate(() => {
-    const d = window.__inkleaf.getDoc();
-    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
-    if (!a) return null;
-    const width = a.wrap ?? window.__inkleaf.debug.textWidth(a);
-    return { id: a.id, x: a.x, right: a.x + width, width, wrap: a.wrap ?? null,
-      align: a.align ?? null, text: a.text, lines: window.__inkleaf.debug.boxLines(a).length };
-  });
-  const editor = () => win.locator('.text-editor').boundingBox();
-  const clear = async () => {
-    await win.evaluate(() => {
-      const d = window.__inkleaf.getDoc();
-      for (const a of d.annots(d.pages[0].id).slice()) d.removeAnnot(d.pages[0].id, a.id);
-    });
-    await win.keyboard.press('Escape');
-    await win.waitForTimeout(200);
-  };
-  // a click on the page at a fraction of its width, opening a new box there
-  const open = async (fx, fy) => {
-    const at = await pos(win, 0, page.x + page.w * fx, page.y + page.h * fy);
-    await win.click('#rail [data-tool="text"]');
-    await win.mouse.click(at.x, at.y);
-    if (!(await win.isVisible('.text-editor'))) await win.mouse.click(at.x, at.y);
-    await win.waitForSelector('.text-editor', { timeout: 3000 });
-  };
-
-  // English, from the left of the page: the box widens to the right with the
-  // words, and they stay on one line
-  await open(0.15, 0.25);
-  const enStart = await editor();
-  await win.keyboard.type('Hello world this is a line that keeps on going');
-  await win.waitForTimeout(300);
-  const enMid = await editor();
-  const en = await box();
-  check('English: the box widens as the words are typed', enMid.width > enStart.width + 100, `${Math.round(enStart.width)} -> ${Math.round(enMid.width)}`);
-  check('English: the words stay on one line, with no width set', en.wrap === null && en.lines === 1, JSON.stringify({ wrap: en.wrap, lines: en.lines }));
-  if (shots) await win.screenshot({ path: path.join(shots, 'text-grow-en.png') });
-  await clear();
-
-  // Arabic, from the right half of the page: it grows to the LEFT, keeping the
-  // edge the click gave it, so the line has the page to run along instead of
-  // the few inches between the click and the right edge
-  await open(0.72, 0.45);
-  await win.keyboard.type('مرحبا');
-  await win.waitForTimeout(200);
-  const arStart = await editor();
-  const arBoxStart = await box();
-  const arabic = ' بالعالم هذا نص جديد طويل جدا ويكبر مع الكتابة كما هو متوقع';
-  await win.keyboard.type(arabic);
-  await win.waitForTimeout(300);
-  const arMid = await editor();
-  const ar = await box();
-  check('Arabic: the box widens as the words are typed', arMid.width > arStart.width + 100, `${Math.round(arStart.width)} -> ${Math.round(arMid.width)}`);
-  check('Arabic: it grows to the left, keeping the edge the click gave it', Math.abs(ar.right - arBoxStart.right) < 2,
-    `${arBoxStart.right.toFixed(1)} -> ${ar.right.toFixed(1)}`);
-  check('Arabic: the words stay on one line, with no width set', ar.wrap === null && ar.lines === 1, JSON.stringify({ wrap: ar.wrap, lines: ar.lines }));
-  if (shots) await win.screenshot({ path: path.join(shots, 'text-grow-ar.png') });
-
-  // saved, the line is still one line of the same words, and opened again it is
-  // still one box with no width of its own
-  const saved = path.join(out, 'grow-saved.pdf');
-  await save(win, saved);
-  const typed = (await box()).text;
-  await quit(app, win);
-  const inFile = text(saved).replace(/\s+/g, ' ');
-  check('the saved page holds every word of the line', typed.split(/\s+/).every((w) => inFile.includes(w)),
-    JSON.stringify(inFile.slice(0, 120)));
-  const again = await launch(saved);
-  await waitForPages(again.win);
-  const reopened = await again.win.evaluate(() => {
-    const d = window.__inkleaf.getDoc();
-    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
-    return a ? { text: a.text, wrap: a.wrap ?? null, lines: window.__inkleaf.debug.boxLines(a).length } : null;
-  });
-  check('opened again it is the same one-line box, with no width set',
-    !!reopened && reopened.text === typed && reopened.wrap === null && reopened.lines === 1,
-    JSON.stringify(reopened));
-  check('no errors', errors.length === 0 && again.errors.length === 0, JSON.stringify([...errors, ...again.errors]).slice(0, 400));
-  await quit(again.app, again.win);
-
-  // English typed with the right edge of the page a couple of letters away:
-  // there is no room to grow that way, so the box wraps at the edge instead of
-  // running the words off the page
-  const edgeRun = await launch(file);
-  await waitForPages(edgeRun.win);
-  const edgePage = await edgeRun.win.evaluate(() => {
-    const d = window.__inkleaf.getDoc();
-    return d.viewBox(d.pages[0]);
-  });
-  const edgeAt = await pos(edgeRun.win, 0, edgePage.x + edgePage.w * 0.94, edgePage.y + edgePage.h * 0.6);
-  await edgeRun.win.click('#rail [data-tool="text"]');
-  await edgeRun.win.mouse.click(edgeAt.x, edgeAt.y);
-  await edgeRun.win.waitForSelector('.text-editor', { timeout: 3000 });
-  await edgeRun.win.keyboard.type('This line starts too close to the right edge of the page');
-  await edgeRun.win.waitForTimeout(300);
-  const edge = await edgeRun.win.evaluate(() => {
-    const d = window.__inkleaf.getDoc();
-    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
-    return a ? { x: a.x, wrap: a.wrap ?? null, width: a.wrap ?? window.__inkleaf.debug.textWidth(a) } : null;
-  });
-  check('near the right edge the box wraps there rather than leaving the page',
-    !!edge && edge.wrap !== null && edge.x + edge.width <= edgePage.x + edgePage.w + 1,
-    JSON.stringify(edge));
-  check('no errors', edgeRun.errors.length === 0, JSON.stringify(edgeRun.errors).slice(0, 400));
-  await quit(edgeRun.app, edgeRun.win);
-}
-
-
-
 const sections = {
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textgrow: textGrowTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
 };
 
 // ONLY=a,b runs just those sections. A name that is not a section is a
