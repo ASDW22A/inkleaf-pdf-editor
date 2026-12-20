@@ -786,6 +786,34 @@ guard protecting it; far jump and zoom after that; the compare rework is held
 until its fix joins the glyph fragments before diffing them; Word Count goes in
 with its button; the Arabic-password patch stays out of the queue.
 
+## A deleted picture leaves the page - v3.4.98
+
+- **Deleting or replacing a picture no longer leaves a hole of some colour.**
+  The box a deleted picture carries takes the picture out of the file; it used
+  to blank the picture's own pixels, which leaves a black rectangle on any page
+  that is not black, and the app painted a white one on screen meanwhile. Now
+  the drawing goes with the box when the box covers the picture whole, so the
+  page beneath is what both the screen and the saved file show. The picture's
+  bytes leave the file with the drawing, so nothing of it is left in a copy of
+  the file either.
+- **On screen the cover is the page's own colour**, read from the page render a
+  couple of pixels outside the box, so a page with a coloured band looks the
+  same as it will print and save.
+- **Nothing is asked of him**: no dialog, no marker, no extra step. Moving a
+  picture and saving at the end of the session is the whole flow.
+
+*Measured on a lavender page with an opaque picture, deleted:* the screen shows
+rgb(230,227,245) where the picture was and the saved file rgb(229,227,245),
+against rgb(255,255,255) on screen and rgb(0,0,0) in the file before this
+change; the picture's XObject is gone from the saved page and no `Do` is left.
+
+*Proven:* `tests/picture-removal-shows-page.mjs`, 30 checks: an opaque picture,
+a picture with a soft mask and a picture on a coloured band, each deleted,
+saved, read back with poppler and opened again, with the middle of the picture
+and a point of the page beside it having to be the same colour and neither
+black nor white. The picture-layer test (29 checks) and the words-under-a-
+replaced-picture test (13 checks) still pass.
+
 ## The shipped line at a glance
 
 | Version | What it added | State |
@@ -820,6 +848,7 @@ with its button; the Arabic-password patch stays out of the queue.
 | 3.4.95 | A data-loss fix, and two ribbon surfaces (picture cover, Add text grow, Convert and View tabs) | shipped |
 | 3.4.96 | The print window fits again | shipped |
 | 3.4.97 | Printing a page is quick again | shipped |
+| 3.4.98 | A deleted picture leaves the page | shipped |
 
 Withdrawn and deleted, never in his hands: 3.4.61 (crop, red CI), 3.4.63
 (watermark, red CI), 3.4.64 (header and footer, red CI), 3.4.69 (Arabic, red
