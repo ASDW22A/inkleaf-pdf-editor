@@ -3562,22 +3562,19 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 /* The ends of the text box being typed in (editor.ts, layoutGrips): a press
    here widens the box without leaving Add text. Just outside the box, so a
    press meant for the caret still lands in the text. */
+/* The box being typed in carries the same four small corner handles Select
+   draws on it: a corner says which end it widens, and it is the same square a
+   hand looks for on any box in this app. */
 .text-grip {
   position: absolute;
-  width: 19px;
-  height: 22px;
+  width: 10px;
+  height: 10px;
   border: 1px solid var(--mark);
-  border-radius: 4px;
+  border-radius: 2px;
   background: var(--panel);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
   cursor: ew-resize;
   touch-action: none;
-}
-.text-grip::before {
-  content: '';
-  position: absolute;
-  inset: 6px 7px;
-  border-left: 1px solid var(--mark);
-  border-right: 1px solid var(--mark);
 }
 .text-grip:hover { background: var(--accent-soft, var(--panel-2)); }
 

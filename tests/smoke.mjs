@@ -6944,7 +6944,7 @@ async function textGripTest() {
   await win.waitForSelector('.text-editor');
   await win.keyboard.type('Widening this box has to reflow the words inside it nicely.');
   await win.waitForTimeout(500);
-  check('the box being typed in shows two grips', (await grips()) === 2, String(await grips()));
+  check('the box being typed in shows four corner grips', (await grips()) === 4, String(await grips()));
   if (shots) await win.screenshot({ path: path.join(shots, 'text-grip-typing.png') });
 
   // caret in the middle of a word, then narrow the box with the right grip
@@ -6955,7 +6955,7 @@ async function textGripTest() {
   });
   const before = await box();
   const linesBefore = await lines();
-  const right = await win.locator('.text-grip-right').boundingBox();
+  const right = await win.locator('.text-grip-tr').boundingBox();
   await win.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
   await win.mouse.down();
   await win.mouse.move(right.x + right.width / 2 - 200, right.y + right.height / 2, { steps: 10 });
@@ -7065,10 +7065,10 @@ async function gripEscapeTest() {
   await win.keyboard.type('Escape in the middle of a resize should leave this line alone.');
   await win.waitForTimeout(500);
   const before = await box();
-  check('grips are there to drag', (await grips()) === 2, String(await grips()));
+  check('grips are there to drag', (await grips()) === 4, String(await grips()));
 
   // press a grip, move well past the start, then hit Escape before letting go
-  const right = await win.locator('.text-grip-right').boundingBox();
+  const right = await win.locator('.text-grip-tr').boundingBox();
   await win.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
   await win.mouse.down();
   await win.mouse.move(right.x + right.width / 2 - 180, right.y + right.height / 2, { steps: 8 });
@@ -7086,7 +7086,7 @@ async function gripEscapeTest() {
     (await win.isVisible('.text-editor')) && afterUp.text === before.text,
     JSON.stringify({ open: await win.isVisible('.text-editor'), same: afterUp.text === before.text }));
   check('and the width stays put when the button comes up', afterUp.wrap === before.wrap, `${afterEsc?.wrap} -> ${afterUp?.wrap}`);
-  check('and the grips are still there to try again', (await grips()) === 2, String(await grips()));
+  check('and the grips are still there to try again', (await grips()) === 4, String(await grips()));
 
   // hover rule: grips only for the box he is editing
   await win.keyboard.press('Escape');

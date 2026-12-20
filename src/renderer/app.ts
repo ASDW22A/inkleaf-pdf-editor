@@ -129,7 +129,14 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   // The Edit object tool draws the handles that resize a page picture and turn
   // it; Select draws a picture of his own with eight handles and no turning
   // knob, because that is what it does with a placed picture (editor.ts).
-  handleSet: () => (editor.tool === 'object' ? 'annot' : editor.tool === 'select' ? 'picture' : false),
+  // A selected text box shows its four corners in whatever tool has it: they
+  // are the only thing that resizes it, and a corner says where the box is
+  // (the object tool's set, which for a text box is the same four corners).
+  handleSet: () => {
+    const chosen = editor.selectedAnnot();
+    if (chosen && (chosen.type === 'text' || chosen.type === 'replace')) return 'annot';
+    return editor.tool === 'object' ? 'annot' : editor.tool === 'select' ? 'picture' : false;
+  },
   objectSelection: () => editor.objectSelection,
   afterRender: (view) => {
     forms.layout(view);

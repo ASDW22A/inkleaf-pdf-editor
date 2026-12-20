@@ -179,8 +179,8 @@ export class Editor extends EventTarget {
   private ghost: HTMLImageElement | null = null;
   /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
   private cutOuts = new Map<string, HTMLCanvasElement>();
-  /** The two grips that widen a text box while it is being typed in. */
-  private grips: { left: HTMLDivElement; right: HTMLDivElement } | null = null;
+  /** The four corner grips that widen a text box while it is being typed in. */
+  private grips: Record<'tl' | 'tr' | 'bl' | 'br', HTMLDivElement> | null = null;
   /** The box as it was when a grip drag began, so Escape can put it back. */
   private gripFrom: Annot | null = null;
   /** The picture drawn under the pointer from a copy of the page (see drag-composite.ts). */
@@ -1006,13 +1006,14 @@ export class Editor extends EventTarget {
   }
 
   /**
-   * Two small grips at the ends of the box being typed in, so Add text can make
-   * it wider or narrower without switching to Select. They are only there while
-   * the text tool has a box open: a box that is merely selected or hovered gets
-   * nothing, and neither does a box open under another tool.
+   * Four small grips on the corners of the box being typed in, so Add text can
+   * make it wider or narrower without switching to Select. They are only there
+   * while the text tool has a box open: a box that is merely selected or hovered
+   * gets nothing, and neither does a box open under another tool.
    *
-   * They sit just outside the box's ends rather than on it, so a press meant for
-   * the caret still lands in the text.
+   * They sit on the corners, half over the words' box, the way the same box's
+   * handles look in Select: the two on one end widen from that end, so a corner
+   * says which end is being held.
    */
   layoutGrips() {
     const doc = this.doc;
@@ -1024,27 +1025,31 @@ export class Editor extends EventTarget {
       return;
     }
     if (!this.grips) {
-      const make = (index: 0 | 1, side: 'left' | 'right') => {
+      const make = (index: 0 | 1, corner: 'tl' | 'tr' | 'bl' | 'br') => {
         const el = document.createElement('div');
-        el.className = `text-grip text-grip-${side}`;
+        el.className = `text-grip text-grip-${corner}`;
         el.setAttribute('role', 'slider');
-        el.setAttribute('aria-label', t(side === 'left' ? 'Widen the text box from this end' : 'Widen the text box'));
+        el.setAttribute('aria-label', t(index === 0 ? 'Widen the text box from this end' : 'Widen the text box'));
         el.addEventListener('pointerdown', (e) => this.startGripDrag(e, index));
         return el;
       };
-      this.grips = { left: make(0, 'left'), right: make(1, 'right') };
+      this.grips = { tl: make(0, 'tl'), tr: make(1, 'tr'), bl: make(0, 'bl'), br: make(1, 'br') };
     }
     const bounds = annotBounds(at.annot);
-    const [lx, ly] = this.viewer.toLocal(view, bounds.x, bounds.y + bounds.h / 2);
-    const [rx, ry] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y + bounds.h / 2);
-    Object.assign(this.grips.left.style, { left: `${lx - 11}px`, top: `${ly - 11}px` });
-    Object.assign(this.grips.right.style, { left: `${rx + 3}px`, top: `${ry - 11}px` });
-    for (const el of [this.grips.left, this.grips.right]) if (el.parentElement !== view.overlay) view.overlay.append(el);
+    // the box's four corners, in CSS pixels, with the grip centred on each
+    const corner = (x: number, y: number) => {
+      const [lx, ly] = this.viewer.toLocal(view, x, y);
+      return { left: `${lx - 5}px`, top: `${ly - 5}px` };
+    };
+    Object.assign(this.grips.tl.style, corner(bounds.x, bounds.y + bounds.h));
+    Object.assign(this.grips.tr.style, corner(bounds.x + bounds.w, bounds.y + bounds.h));
+    Object.assign(this.grips.bl.style, corner(bounds.x, bounds.y));
+    Object.assign(this.grips.br.style, corner(bounds.x + bounds.w, bounds.y));
+    for (const el of Object.values(this.grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
   }
 
   private hideGrips() {
-    this.grips?.left.remove();
-    this.grips?.right.remove();
+    for (const el of Object.values(this.grips ?? {})) el.remove();
   }
 
   /**
@@ -1600,23 +1605,10 @@ export class Editor extends EventTarget {
     if (a.type === 'image' && this.tool !== 'object' && !(this.tool === 'select' && placed)) return -1;
     const [px, py] = this.viewer.local(view, clientX, clientY);
     const handles = placed && this.tool === 'select' ? pictureFrame(a as ImageAnnot) : handlesFor(a);
-    // A text box is widened by its ends, and the whole side of the box grabs
-    // them: the ends of a short line sit a few pixels apart, so a dot in the
-    // middle of the line is a target you have to hunt for. The words wrap to
-    // the new width and their size never changes, so the text stays readable.
-    const bounds = a.type === 'text' || a.type === 'replace' ? annotBounds(a) : null;
-    let edge: { top: number; bottom: number; left: number; right: number } | null = null;
-    if (bounds) {
-      const [x0, y0] = this.viewer.toLocal(view, bounds.x, bounds.y);
-      const [x1, y1] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y + bounds.h);
-      edge = { top: Math.min(y0, y1) - 4, bottom: Math.max(y0, y1) + 4, left: Math.min(x0, x1), right: Math.max(x0, x1) };
-    }
+    // A text box is resized from its four corners and from nowhere else: the
+    // middle of the box is for selecting it and for the caret, never for a
+    // resize, so a press that is not on a corner is not a press on a handle.
     for (let i = 0; i < handles.length; i++) {
-      if (edge) {
-        const side = i === 0 ? edge.left : edge.right;
-        if (Math.abs(px - side) <= HANDLE_HIT / 2 && py >= edge.top && py <= edge.bottom) return i;
-        continue;
-      }
       const [hx, hy] = this.viewer.toLocal(view, ...handles[i]);
       if (Math.abs(hx - px) <= HANDLE_HIT / 2 && Math.abs(hy - py) <= HANDLE_HIT / 2) return i;
     }
@@ -2757,8 +2749,8 @@ export class Editor extends EventTarget {
       const handle = onTurn ? -1 : this.handleAt(view, e.clientX, e.clientY);
       const onHandle = handle >= 0;
       const onAnnot = !onTurn && !onHandle && !!this.topmostAt(view, ux, uy);
-      // a text box's handles only make it wider or narrower
-      const sideways = onHandle && this.selectedAnnot()?.type === 'text';
+      // a text box's four corners resize it, and each says which way
+      const sideways = false;
       // a picture's eight handles each say which way they stretch it; the
       // object tool's four corners keep the one diagonal arrow
       const grip = this.gripCursor(view, handle);
