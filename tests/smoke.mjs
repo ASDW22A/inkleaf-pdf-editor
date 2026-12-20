@@ -7425,8 +7425,16 @@ pdf.save(sys.argv[1])
   } catch { /* the diagnostic is not the test */ }
   const typed = (await box()).text;
   await quit(app, win);
-  const inFile = text(saved).replace(/\s+/g, ' ');
-  check('the saved page holds every word of the line', typed.split(/\s+/).every((w) => inFile.includes(w)),
+  // The file's own text layer, read through the font's own ToUnicode map
+  // rather than by a PDF reader: two versions of one reader disagree about the
+  // same file, and then the check is measuring the machine. The page draws its
+  // runs right to left, so a word may come back either way round.
+  const inFile = execFileSync('python3', [path.join(root, 'tests', 'pdf-text-layer.py'), saved])
+    .toString().replace(/\s+/g, ' ');
+  const holds = (w) => inFile.includes(w) || inFile.includes([...w].reverse().join(''));
+  check('the saved page holds every word of the line', typed.split(/\s+/).filter(Boolean).every(holds),
+    JSON.stringify(inFile.slice(0, 120)));
+  check('every code the page draws has a character to go back to', !inFile.includes('\ufffd'),
     JSON.stringify(inFile.slice(0, 120)));
   const again = await launch(saved);
   await waitForPages(again.win);
