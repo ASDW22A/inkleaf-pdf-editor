@@ -317,7 +317,7 @@ export interface InkleafApi {
    * Shows the system print dialog for the current page contents. `paper` is
    * the sheet size the pages were laid out on, when not each page on its own.
    */
-  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number }): Promise<{ ok: boolean; reason?: string }>;
+  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string }>;
   /** The printers this machine has, as the system reports them. */
   printers?(): Promise<PrinterInfo[]>;
   /** Opens the printer driver's own properties window, where the system has one. */

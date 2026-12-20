@@ -1294,17 +1294,27 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('window:print', (event, job?: { widthMm: number; heightMm: number; deviceName?: string; copies?: number }) => new Promise((resolve) => {
+  ipcMain.handle('window:print', (event, job?: {
+    widthMm: number; heightMm: number; deviceName?: string; copies?: number;
+    marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short';
+  }) => new Promise((resolve) => {
     const mm = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 50 && v <= 1500 ? Math.round(v * 1000) : 0);
     const width = mm(job?.widthMm);
     const height = mm(job?.heightMm);
     const copies = Math.max(1, Math.min(999, Math.round(Number(job?.copies) || 1)));
+    // The window's page scaling: the sheets are drawn at the paper's size with
+    // no margins of their own, so "none" keeps them as they are, "fit" shrinks
+    // them into the area the printer can reach, and "default" hands the edges
+    // to the printer driver.
+    const marginType = job?.marginType === 'fit' ? 'printableArea' : job?.marginType === 'default' ? 'default' : 'none';
+    const duplexMode = job?.duplexMode === 'long' ? 'longEdge' : job?.duplexMode === 'short' ? 'shortEdge' : job?.duplexMode === 'simplex' ? 'simplex' : undefined;
     event.sender.print({
       printBackground: true,
-      margins: { marginType: 'none' },
+      margins: { marginType },
       // the printer chosen in the window, and how many copies of each page
       ...(job?.deviceName ? { deviceName: String(job.deviceName) } : {}),
       ...(copies > 1 ? { copies } : {}),
+      ...(duplexMode ? { duplexMode } : {}),
       // a wide sheet is given as upright paper turned sideways, as printers expect
       ...(width && height ? { pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape: width > height } : {}),
     }, (ok, reason) => resolve({ ok, reason }));
