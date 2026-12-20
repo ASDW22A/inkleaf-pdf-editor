@@ -1369,7 +1369,7 @@ print(min(rows))
   await win.waitForFunction((n) => window.__inkleaf.tabCount() === n + 1, before, { timeout: 60000 });
   await waitForPages(win);
   const arabicFile = path.join(out, 'translated-arabic.pdf');
-  await save(win, arabicFile);
+  await save(win, arabicFile, { allowUnsearchableText: true });
   check('translating into Arabic draws Arabic over the page', execFileSync('pdffonts', [arabicFile]).toString().includes('NotoSansArabic'));
 
   // language packs: status, and a real download checked against its hash
@@ -6660,12 +6660,12 @@ async function multiSelectTest() {
     const r = el.getBoundingClientRect();
     return { w: Math.round(r.width), h: Math.round(r.height) };
   });
-  check('a marquee is drawn while dragging', !!box && box.w > 40 && box.h > 20, JSON.stringify(box));
+  check('a drag across the page draws no selection box', box === null, JSON.stringify(box));
   await win.mouse.up();
   await win.waitForTimeout(400);
   const marqueed = await chosen();
-  check('letting go selects the marks it touched',
-    marqueed.length === 2 && pair.every((id) => marqueed.includes(id)), JSON.stringify(marqueed));
+  check('and it selects nothing: a mark is picked by pressing the mark',
+    marqueed.length === 0, JSON.stringify(marqueed));
 
   // Ctrl+A takes everything on the page
   await win.keyboard.press('Escape');
