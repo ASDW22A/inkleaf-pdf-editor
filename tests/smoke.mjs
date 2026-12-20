@@ -7400,6 +7400,12 @@ pdf.save(sys.argv[1])
   // still one box with no width of its own
   const saved = path.join(out, 'grow-saved.pdf');
   await save(win, saved);
+  // DIAGNOSTIC (scratch branch): keep the file where CI can hand it back
+  try {
+    const diagDir = path.join(root, 'tests', 'diag-out');
+    fs.mkdirSync(diagDir, { recursive: true });
+    fs.copyFileSync(saved, path.join(diagDir, 'grow-saved.pdf'));
+  } catch { /* the diagnostic is not the test */ }
   const typed = (await box()).text;
   await quit(app, win);
   const inFile = text(saved).replace(/\s+/g, ' ');

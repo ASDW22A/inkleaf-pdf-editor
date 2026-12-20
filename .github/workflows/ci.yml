@@ -104,6 +104,13 @@ jobs:
       - name: End-to-end tests
         run: xvfb-run -a npm test
 
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: textgrow
+          path: tests/diag-out
+          retention-days: 1
+
       - name: Prepare to send, in the app
         run: npm run test:prepare-app
 
