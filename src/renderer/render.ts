@@ -545,7 +545,10 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
     apply(transform, b.x, b.y + b.h),
   ];
   const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
-  const pad = 4 * dpr;
+  // A text box's outline is drawn on its own box, not outside it: the handles
+  // sit on that box, and the line has to pass through the middle of each
+  // square, not 4px away from it.
+  const pad = (a.type === 'text' || a.type === 'replace' ? 0 : 4) * dpr;
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
   const x1 = Math.max(...xs) + pad, y1 = Math.max(...ys) + pad;
 
