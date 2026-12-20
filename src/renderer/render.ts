@@ -634,7 +634,13 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.strokeStyle = soft ? token('--box-line', accent) : accent;
   ctx.globalAlpha = soft ? number('--box-line-alpha', 0.45) : 1;
   ctx.lineWidth = (soft ? number('--box-line-width', 1) : 1.25) * dpr;
-  if (!soft) ctx.setLineDash([5 * dpr, 4 * dpr]);
+  // the dash comes from the tokens too, so the line on the page and the line
+  // the overlay draws while a box is dragged are cut the same way
+  const dash = (soft ? token('--box-line-dash', '4px 3px') : '5px 4px')
+    .split(/[\s,]+/)
+    .map((n) => parseFloat(n))
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  ctx.setLineDash(dash.map((n) => n * dpr));
   // Select gives a placed picture eight handles and no turning knob: resizing
   // is what that tool does with a picture, and turning stays Edit object's.
   const small = a.type === 'text' || a.type === 'replace';
@@ -648,10 +654,15 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   // covers: the handles sit on that outline, so the outline has to be it
   const turned = handles === 'picture' && a.type === 'image' && (a.angle || 0) % 360 !== 0;
   if (a.type !== 'line' && a.type !== 'arrow') {
-    if (turned && shown.length === 8) {
+    // a text box and a turned picture are both outlined through the handles
+    // themselves, so the line and the squares are the same four points in the
+    // same frame and a resize cannot part them; anything else is outlined as
+    // the box round it
+    const through = (small && shown.length >= 4) || (turned && shown.length === 8) ? shown : null;
+    if (through) {
       ctx.beginPath();
       for (const i of [0, 1, 3, 2]) {
-        const [px, py] = apply(transform, shown[i][0], shown[i][1]);
+        const [px, py] = apply(transform, through[i][0], through[i][1]);
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }

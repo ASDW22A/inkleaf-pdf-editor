@@ -72,10 +72,15 @@
      the two cannot drift apart. */
   --box-line: var(--mark);
   --box-line-width: 1px;
-  --box-line-alpha: 0.45;
-  --box-square: 6px;
+  --box-line-alpha: 0.85;
+  /* the line is dashed, the way an annotation tool marks a box: the dash says
+     this frame is a note on the page, not the edge of a picture */
+  --box-line-dash: 4px 3px;
+  --box-square: 7px;
   --box-square-border: 1px;
   --box-square-line: var(--mark);
+  /* hollow: paper inside and the line round it, so a square reads as a mark on
+     the line rather than a solid dot at the end of a dash */
   --box-square-fill: #ffffff;
   /* how far each square sits from the line: 0 puts its centre on the line */
   --box-square-offset: 0px;
@@ -3598,13 +3603,23 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   touch-action: none;
 }
 .text-grip:hover { background: var(--accent-soft, var(--panel-2)); }
+/* The box's line while it is being typed in: the same dashed line the page
+   draws round a selected box, on the same rect as the squares, so the squares
+   are always on a line rather than round nothing. */
+.text-box-frame {
+  position: absolute;
+  pointer-events: none;
+  border: var(--box-line-width) dashed var(--box-line);
+  opacity: var(--box-line-alpha);
+  z-index: 2;
+}
 /* The box's new shape while a handle on a text box is being dragged: the words
    stay put until the pointer comes up, so the outline is what follows it. */
 .text-resize-ghost {
   position: absolute;
   pointer-events: none;
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--mark) 6%, transparent);
+  border: var(--box-line-width) dashed var(--box-line);
+  background: color-mix(in srgb, var(--mark) 4%, transparent);
   z-index: 3;
 }
 

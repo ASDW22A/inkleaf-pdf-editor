@@ -190,6 +190,13 @@ export class Editor extends EventTarget {
    */
   private resizeGhost: HTMLDivElement | null = null;
   private resizeTarget: Annot | null = null;
+  /**
+   * The box's own line while it is being typed in. The page draws that line
+   * for a selected box, but a box being typed in is not "selected", so without
+   * this the squares would sit round nothing. It is the same dashed line, on
+   * the same four points as the squares.
+   */
+  private boxFrame: HTMLDivElement | null = null;
   /** The picture drawn under the pointer from a copy of the page (see drag-composite.ts). */
   readonly dragComposite = new DragComposite({
     // under the words and the marks, over the page and its own pictures
@@ -1090,10 +1097,26 @@ export class Editor extends EventTarget {
     // corners only when the design says four
     for (const name of ['top', 'right', 'bottom', 'left']) grips[name].style.display = four ? 'none' : '';
     for (const el of Object.values(grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
+    // the line the squares sit on, on the same rect and in the same frame
+    if (!this.boxFrame) {
+      this.boxFrame = document.createElement('div');
+      this.boxFrame.className = 'text-box-frame';
+    }
+    const frame = this.boxFrame;
+    if (frame.parentElement !== view.overlay) view.overlay.append(frame);
+    const [fx0, fy0] = this.viewer.toLocal(view, bounds.x, bounds.y + bounds.h);
+    const [fx1, fy1] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y);
+    const left = Math.round(Math.min(fx0, fx1)), top = Math.round(Math.min(fy0, fy1));
+    Object.assign(frame.style, {
+      left: `${left}px`, top: `${top}px`,
+      width: `${Math.round(Math.max(fx0, fx1)) - left}px`,
+      height: `${Math.round(Math.max(fy0, fy1)) - top}px`,
+    });
   }
 
   private hideGrips() {
     for (const el of Object.values(this.grips ?? {})) el.remove();
+    this.boxFrame?.remove();
   }
 
   /**
