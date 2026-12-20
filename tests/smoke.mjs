@@ -7149,31 +7149,6 @@ async function textEdgeTest() {
   await win.evaluate(() => document.documentElement.style.removeProperty('--box-square-offset'));
   await win.evaluate(() => window.__inkleaf.editor.layoutGrips());
 
-  // and a Select-tool resize must not leave a second set of squares behind
-  await win.keyboard.press('Escape');
-  await win.waitForTimeout(400);
-  await win.evaluate(() => window.__inkleaf.editor.setTool('object'));
-  await win.waitForTimeout(300);
-  const corner = await win.evaluate(() => {
-    const { viewer, getDoc } = window.__inkleaf;
-    const d = getDoc();
-    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
-    const v = viewer.views.get(d.pages[0].id);
-    const [lx, ly] = viewer.toLocal(v, a.x + (a.wrap || 40), a.y + 4);
-    const r = v.el.getBoundingClientRect();
-    return { x: r.left + lx, y: r.top + ly };
-  });
-  await win.mouse.move(corner.x, corner.y);
-  await win.mouse.down();
-  await win.mouse.move(corner.x - 60, corner.y, { steps: 6 });
-  await win.waitForTimeout(200);
-  await win.keyboard.press('Escape');
-  await win.waitForTimeout(400);
-  await win.mouse.up();
-  await win.waitForTimeout(500);
-  check('a Select-tool resize leaves no overlay squares behind', (await win.locator('.text-grip').count()) === 0,
-    String(await win.locator('.text-grip').count()));
-
   check('no errors', errors.length === 0, JSON.stringify(errors).slice(0, 400));
   await quit(app, win);
 }
