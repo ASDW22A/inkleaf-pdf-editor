@@ -599,7 +599,11 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
       // the same air on every side, so the top and bottom handles set it for
       // all four: the outline stays an even frame round the words
       const { height } = measureText(a);
-      const air = (index === 4 ? ly - height : -ly) - (a.background ? a.size * 0.18 : 0);
+      // ly counts down from the words' first line, so the bar at the top of
+      // the box grows the air by going up (a smaller ly) and the bar at the
+      // bottom by going down (a larger one). They used to be the other way
+      // round, which left both of them stuck at nothing.
+      const air = (index === 4 ? -ly : ly - height) - (a.background ? a.size * 0.18 : 0);
       return { ...a, air: Math.max(0, Math.min(a.size * 3, air)) };
     }
     if (index === 1 || index === 3 || index === 5) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };

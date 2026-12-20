@@ -3604,7 +3604,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   position: absolute;
   pointer-events: none;
   border: 1px solid var(--accent);
-  background: rgb(22 104 214 / 5%);
+  background: color-mix(in srgb, var(--mark) 6%, transparent);
   z-index: 3;
 }
 

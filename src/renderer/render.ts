@@ -555,7 +555,7 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const root = getComputedStyle(document.documentElement);
-  const accent = root.getPropertyValue('--mark').trim() || '#1668d6';
+  const accent = root.getPropertyValue('--mark').trim() || root.getPropertyValue('--accent').trim() || 'CanvasText';
   // The line and the squares are one thing, and the numbers for both come from
   // the same tokens: the line is stroked from the box's own rect and each
   // square is centred on that same rect, so they cannot come apart. A text box

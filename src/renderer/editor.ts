@@ -2475,9 +2475,14 @@ export class Editor extends EventTarget {
         // a turned picture is resized on its own frame: its box is only what it
         // covers, so a side of that box is not a side of the picture
         const turned = original.type === 'image' && !original.native && (original.angle || 0) % 360 !== 0;
+        // a text box's eight squares all go through the box's own resize: the
+        // side bars set its width like the corners do. The picture's side
+        // handles come first in the index order, and sending a text box's
+        // indices there left the four edge squares doing nothing at all.
+        const textBox = original.type === 'text' || original.type === 'replace';
         const shaped = turned
           ? dragPictureFrame(original, drag.index, hx, hy, keepRatio)
-          : drag.index >= PICTURE_SIDE_START
+          : !textBox && drag.index >= PICTURE_SIDE_START
             ? dragPictureSide(original, drag.index, hx, hy)
             : dragHandle(original, drag.index, hx, hy, keepRatio);
         // a text box waits for the release: its words would otherwise re-wrap

@@ -7043,8 +7043,6 @@ async function textGripTest() {
   check('and two redos bring the widened, re-typed box back', !!back && back.wrap === widened.wrap && /XX/.test(back.text),
     `${back?.wrap} ${back?.text?.slice(0, 30)}`);
 
-  // save, reopen: the narrow width is really in the file
-  const outPdf = path.join(out, 'text-grip.pdf');
   const bytes = await win.evaluate(async () => {
     const { exportPdf, getDoc } = window.__inkleaf;
     const { bytes } = await exportPdf(getDoc());
@@ -7078,7 +7076,66 @@ async function textGripTest() {
   await quit(again.app, again.win);
 }
 
-// Escape in the middle of a grip drag puts the box back and leaves the session
+// The four squares in the middle of a text box's edges resize it as well: the
+// side bars set its width, the top and bottom bars set the air round the words.
+// They used to be dead - a square you could grab that did nothing at all,
+// because the box's indices were sent to the picture's side-handle path.
+async function textEdgeTest() {
+  console.log('\nThe squares in the middle of a text box\'s edges (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await win.evaluate(() => window.__inkleaf.viewer.setScale(0.8));
+  await win.waitForTimeout(500);
+  const box = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    return a ? { wrap: Math.round(a.wrap ?? 0), air: a.air ?? null, text: a.text } : null;
+  });
+  await win.click('#rail [data-tool="text"]');
+  const p0 = await pos(win, 0, 90, 640);
+  await win.mouse.click(p0.x, p0.y);
+  await win.waitForSelector('.text-editor');
+  await win.keyboard.type('The edge squares have to resize this box too.');
+  await win.waitForTimeout(500);
+  const before = await box();
+  check('the box starts with no fixed width and no air of its own', before.wrap === 0 && before.air === null, JSON.stringify(before));
+
+  const dragGrip = async (cls, dx, dy) => {
+    const g = await win.locator(`.text-grip-${cls}`).boundingBox();
+    await win.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await win.mouse.down();
+    await win.mouse.move(g.x + g.width / 2 + dx, g.y + g.height / 2 + dy, { steps: 6 });
+    await win.waitForTimeout(200);
+    await win.mouse.up();
+    await win.waitForTimeout(600);
+  };
+
+  await dragGrip('right', -70, 0);
+  const afterRight = await box();
+  check('a drag on the right-middle square sets the width', afterRight.wrap > 0 && afterRight.wrap < 260,
+    `${before.wrap} -> ${afterRight.wrap}`);
+  check('and the session is still open, the words untouched', (await win.isVisible('.text-editor')) && afterRight.text === before.text);
+
+  await dragGrip('left', 40, 0);
+  const afterLeft = await box();
+  check('a drag on the left-middle square narrows it from that end', afterLeft.wrap > 0 && afterLeft.wrap < afterRight.wrap,
+    `${afterRight.wrap} -> ${afterLeft.wrap}`);
+
+  // the top and bottom bars set the air round the words: up at the top grows
+  // it, down at the bottom grows it again. Both used to sit at nothing.
+  await dragGrip('top', 0, -26);
+  const afterTop = await box();
+  check('dragging the top-middle square up puts air above the words',
+    afterTop.air !== null && afterTop.air > 2, `${before.air} -> ${afterTop.air}`);
+  await dragGrip('bottom', 0, 26);
+  const afterBottom = await box();
+  check('and dragging the bottom-middle square down adds to it',
+    afterBottom.air !== null && afterTop.air !== null && afterBottom.air > afterTop.air,
+    `${afterTop.air} -> ${afterBottom.air}`);
+  check('no errors', errors.length === 0, JSON.stringify(errors).slice(0, 400));
+  await quit(app, win);
+}
+
+
 // open; the grips are only ever drawn for the box being typed in.
 async function gripEscapeTest() {
   console.log('\nEscape during a grip drag, and the hover rule (sample.pdf)');
@@ -7356,7 +7413,7 @@ async function printWindowTest() {
 }
 
 const sections = {
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
 };
 
 // ONLY=a,b runs just those sections. A name that is not a section is a
