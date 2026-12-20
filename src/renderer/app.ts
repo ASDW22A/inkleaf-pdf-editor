@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { currentLocale, i18nMisses, isRtl, msg, t } from '../shared/i18n';
 import { TextToolbar } from './text-toolbar';
+import type { Macro } from './macros';
 import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
 import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type UpdateState } from '../shared/api';
@@ -483,7 +484,19 @@ async function runMacroCommand(): Promise<void> {
     return;
   }
 
-  const listed = await api.scanFolder(built.folder);
+  await runMacroPanel(built.macro, built.folder);
+}
+
+/**
+ * The panel and the run behind it, for a macro and a folder. It is apart from
+ * the builder so a run can be started without one - and so the panel, and its
+ * Stop, can be exercised on their own.
+ */
+async function runMacroPanel(macro: Macro, folder: string): Promise<void> {
+  const { runMacro, defaultOutputDir } = await import('./macros-run');
+  const { EditorDoc } = await import('./document');
+  const { modal, h } = await import('./ui');
+  const listed = await api.scanFolder(folder);
   let stop = false;
   let done = 0;
   const rows = h('div', { class: 'macro-rows' });
@@ -491,7 +504,7 @@ async function runMacroCommand(): Promise<void> {
   let closePanel = () => undefined as void;
   const panelDone = new Promise<void>((resolve) => {
     modal({
-      title: built.macro.name,
+      title: macro.name,
       body: h('div', {}, line, rows),
       buttons: [{ label: t('Stop'), value: 'stop', primary: true }],
       dismissValue: 'stop',
@@ -502,7 +515,7 @@ async function runMacroCommand(): Promise<void> {
     }).then(() => { stop = true; resolve(); });
   });
 
-  const result = await runMacro(built.macro, listed.folder, listed.files, {
+  const result = await runMacro(macro, listed.folder, listed.files, {
     read: async (path) => new Uint8Array(await (await fetch(`app://inkleaf/@open?path=${encodeURIComponent(path)}`)).arrayBuffer()),
     open: (bytes, name) => EditorDoc.open(bytes, name, null),
     export: async (d) => (await exportPdf(d)).bytes,
@@ -4324,6 +4337,8 @@ async function start() {
     searchState: () => searchPanel.description,
     /** A macro run without the builder, for tests: the real pipeline over a folder. */
     macros: {
+      /** The panel and its Stop, over a macro and a folder, without the builder. */
+      panel: (macro: import('./macros').Macro, folder: string) => runMacroPanel(macro, folder),
       run: async (macro: import('./macros').Macro, folder: string, options?: { stopAfter?: number }) => {
         const { runMacro, defaultOutputDir } = await import('./macros-run');
         const { EditorDoc } = await import('./document');

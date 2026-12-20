@@ -116,6 +116,9 @@ jobs:
       - name: The document's language, in the file
         run: npm run test:doc-lang
 
+      - name: Stop, in the app
+        run: npm run test:macro-stop
+
       - name: Compress shows the size first
         run: npm run test:compress-estimate
 
