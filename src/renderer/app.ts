@@ -1965,13 +1965,7 @@ async function run(command: Command) {
     case 'theme-system':
     case 'theme-light':
     case 'theme-dark':
-      currentTheme = command.slice(6) as ThemeSetting;
-      // The palette is chosen here as well as in main: the attribute is what
-      // the stylesheet reads, so the window changes under the pointer instead
-      // of waiting for the operating system's colour scheme to come round.
-      paintTheme();
-      api.setTheme(currentTheme);
-      return;
+      return setTheme(command.slice(6) as ThemeSetting);
 
     case 'undo':
     case 'redo':
@@ -3101,6 +3095,17 @@ function paintTheme() {
   else root.dataset.theme = currentTheme;
 }
 
+/** Switches the palette: on the page straight away, and in the settings file
+    so the next launch opens in it. The native title bar follows from main. */
+function setTheme(next: ThemeSetting) {
+  currentTheme = next;
+  // The palette is chosen here as well as in main: the attribute is what the
+  // stylesheet reads, so the window changes under the pointer instead of
+  // waiting for the operating system's colour scheme to come round.
+  paintTheme();
+  api.setTheme(currentTheme);
+}
+
 function updatePanelButtons() {
   const app = $('#app');
   const inspectorShown = narrowWindow() ? app.classList.contains('inspector-over') : !app.classList.contains('inspector-hidden');
@@ -4183,6 +4188,12 @@ async function start() {
   }
   // Settings (or another window's choice) can switch layouts
   window.addEventListener('inkleaf-layout', (e) => setLayout((e as CustomEvent<boolean>).detail, true));
+  // Settings offers the palette too; it is a dialog, so it cannot run the
+  // command (a modal swallows commands) and asks for the switch directly
+  window.addEventListener('inkleaf-theme', (e) => {
+    const want = (e as CustomEvent<string>).detail;
+    if (want === 'system' || want === 'light' || want === 'dark') setTheme(want);
+  });
   if (!isMobile()) sidebarResizer($('#app'), $('#sidebar'), $('#workspace'));
   try {
     if (!isMobile() && localStorage.getItem('inkleaf.sidebar-hidden')) $('#app').classList.add('sidebar-hidden');

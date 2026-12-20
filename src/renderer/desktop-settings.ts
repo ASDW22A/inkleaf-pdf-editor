@@ -34,6 +34,20 @@ export async function desktopSettingsDialog(): Promise<void> {
 
   const section = (title: string, ...rows: Node[]) => h('section', { class: 'desktop-section' }, h('h3', {}, title), ...rows);
 
+  // The palette: the same three choices the View tab carries, in the place
+  // people look for them. Picking one is remembered (main writes it to
+  // settings.json and repaints the native title bar to match), and the window
+  // is asked to repaint at once, so the dialog changes under the pointer.
+  const theme = await api.theme();
+  const themeRow = (value: 'system' | 'light' | 'dark', label: string, hint: string) => {
+    const radio = h('input', { type: 'radio', name: 'desktop-theme', value, class: `desktop-theme-${value}` }) as HTMLInputElement;
+    radio.checked = theme === value;
+    radio.addEventListener('change', () => {
+      if (radio.checked) window.dispatchEvent(new CustomEvent('inkleaf-theme', { detail: value }));
+    });
+    return h('label', { class: 'check desktop-row' }, radio, h('span', {}, h('strong', {}, label), h('span', { class: 'field-hint' }, hint)));
+  };
+
   // the toolbar: the ribbon or the classic rail (app.ts switches it)
   const ribbonOn = document.getElementById('app')?.classList.contains('ribbon') ?? false;
   const layoutRow = (value: 'ribbon' | 'classic', label: string, hint: string) => {
@@ -46,6 +60,11 @@ export async function desktopSettingsDialog(): Promise<void> {
   };
 
   const body = h('div', { class: 'desktop-settings' },
+    section(t('Theme'),
+      themeRow('system', t('System setting'), t('Light or dark, whichever the computer is set to.')),
+      themeRow('light', t('Light mode'), t('A white interface with the page on it.')),
+      themeRow('dark', t('Dark mode'), t('A black interface. The page itself stays white paper.')),
+    ),
     section(t('Toolbar'),
       layoutRow('ribbon', t('Ribbon'), t('Tabs of labelled buttons along the top, like Word. Ctrl+F1 folds it away.')),
       layoutRow('classic', t('Classic'), t('Tools down the left side and a slim bar along the top.')),

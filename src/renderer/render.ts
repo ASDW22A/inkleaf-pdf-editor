@@ -278,9 +278,16 @@ const FIELD_LABELS: Record<FieldAnnot['kind'], string> = {
   text: 'Text', multiline: 'Paragraph', checkbox: '✓', dropdown: '▾',
 };
 
+/** A palette value, for the marks drawn into a canvas: a canvas cannot read
+    the stylesheet, so it asks it for the accent rather than keeping a copy of
+    it that a theme change would leave behind. */
+function paletteVar(name: string, fallback: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
 /** A form field being designed: a tinted box with its name. */
 function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
-  ctx.fillStyle = 'rgba(22, 104, 214, 0.10)';
+  ctx.fillStyle = paletteVar('--mark-soft', 'rgba(201, 24, 79, 0.10)');
   ctx.fillRect(a.x, a.y, a.w, a.h);
   ctx.save();
   // the dash pattern is set in device pixels so it looks the same at any zoom
@@ -288,14 +295,14 @@ function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
   const unit = 1 / Math.hypot(t.a, t.b);
   ctx.setLineDash([4 * unit, 3 * unit]);
   ctx.lineWidth = 1.2 * unit;
-  ctx.strokeStyle = '#1668d6';
+  ctx.strokeStyle = paletteVar('--mark', '#c9184f');
   ctx.strokeRect(a.x, a.y, a.w, a.h);
   ctx.restore();
   const size = Math.max(5, Math.min(9, a.h * 0.55));
   ctx.save();
   ctx.translate(a.x, a.y + a.h);
   ctx.scale(1, -1);
-  ctx.fillStyle = '#12539f';
+  ctx.fillStyle = paletteVar('--mark', '#c9184f');
   ctx.font = `600 ${size}px ${cssFamily('sans')}`;
   ctx.textBaseline = 'middle';
   if (a.kind === 'checkbox') {
@@ -619,7 +626,7 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const root = getComputedStyle(document.documentElement);
-  const accent = root.getPropertyValue('--mark').trim() || root.getPropertyValue('--accent').trim() || 'CanvasText';
+  const accent = paletteVar('--mark', '#c9184f');
   // The line and the squares are one thing, and the numbers for both come from
   // the same tokens: the line is stroked from the box's own rect and each
   // square is centred on that same rect, so they cannot come apart. A text box
@@ -736,7 +743,7 @@ export function drawObjectSelection(ctx: CanvasRenderingContext2D, transform: Tr
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--mark').trim() || '#1668d6';
+  const accent = paletteVar('--mark', '#c9184f');
   const line = unavailable ? '#6b6b6b' : accent;
 
   // the tint shows at a glance how much of the page the pick covers

@@ -649,22 +649,25 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     ctx.moveTo(pts[0].x, pts[0].y);
     [3, 2, 1].forEach((i) => ctx.lineTo(pts[i].x, pts[i].y));
     ctx.closePath();
-    ctx.fillStyle = 'rgba(10, 20, 16, 0.45)';
+    ctx.fillStyle = 'rgba(16, 16, 19, 0.45)';
     ctx.fill('evenodd');
     ctx.restore();
     ctx.beginPath();
     pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.closePath();
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#d81b60';
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#8fb8f2';
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = accent;
     ctx.stroke();
+    ctx.globalAlpha = 1;
     for (const p of pts) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.lineWidth = 3;
-      ctx.strokeStyle = '#1668d6';
+      ctx.strokeStyle = accent;
       ctx.stroke();
     }
   };
