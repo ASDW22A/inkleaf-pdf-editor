@@ -7131,6 +7131,49 @@ async function textEdgeTest() {
   check('and dragging the bottom-middle square down adds to it',
     afterBottom.air !== null && afterTop.air !== null && afterBottom.air > afterTop.air,
     `${afterTop.air} -> ${afterBottom.air}`);
+  // a design that puts its squares off the line must put them outside it on
+  // every side: the vertical step used to go inward, because the box counts y
+  // up the page and the screen counts it down
+  const centres = () => win.evaluate(() => Object.fromEntries([...document.querySelectorAll('.text-grip')].map((el) => {
+    const r = el.getBoundingClientRect();
+    return [el.className.split(' ')[1].replace('text-grip-', ''), { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }];
+  })));
+  const at0 = await centres();
+  await win.evaluate(() => document.documentElement.style.setProperty('--box-square-offset', '8px'));
+  await win.evaluate(() => window.__inkleaf.editor.layoutGrips());
+  await win.waitForTimeout(300);
+  const at8 = await centres();
+  check('an offset takes every square outside the box, on all four sides',
+    at8.top.y < at0.top.y - 4 && at8.bottom.y > at0.bottom.y + 4 && at8.left.x < at0.left.x - 4 && at8.right.x > at0.right.x + 4,
+    JSON.stringify({ at0, at8 }));
+  await win.evaluate(() => document.documentElement.style.removeProperty('--box-square-offset'));
+  await win.evaluate(() => window.__inkleaf.editor.layoutGrips());
+
+  // and a Select-tool resize must not leave a second set of squares behind
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(400);
+  await win.evaluate(() => window.__inkleaf.editor.setTool('object'));
+  await win.waitForTimeout(300);
+  const corner = await win.evaluate(() => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const d = getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    const v = viewer.views.get(d.pages[0].id);
+    const [lx, ly] = viewer.toLocal(v, a.x + (a.wrap || 40), a.y + 4);
+    const r = v.el.getBoundingClientRect();
+    return { x: r.left + lx, y: r.top + ly };
+  });
+  await win.mouse.move(corner.x, corner.y);
+  await win.mouse.down();
+  await win.mouse.move(corner.x - 60, corner.y, { steps: 6 });
+  await win.waitForTimeout(200);
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(400);
+  await win.mouse.up();
+  await win.waitForTimeout(500);
+  check('a Select-tool resize leaves no overlay squares behind', (await win.locator('.text-grip').count()) === 0,
+    String(await win.locator('.text-grip').count()));
+
   check('no errors', errors.length === 0, JSON.stringify(errors).slice(0, 400));
   await quit(app, win);
 }
