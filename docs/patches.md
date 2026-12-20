@@ -1091,3 +1091,21 @@ ride with it is on the branch.
 - **Picture resize from Select** is being built separately; the older
   `select-resizes-picture-3bf7c4f9.patch` is not being used.
 - **Prepare to send** waits on an approved spec; no code written.
+
+## Known defects, not fixed yet
+
+Found while checking the macro feature against `docs/macros.md`, in the order
+they should be fixed. None of them is in 3.4.98.
+
+- **Stop does not stop a macro run.** The Stop button closes the progress panel
+  and never sets the stop flag, so the run goes on to the end of the list; only
+  the test hook stops it. A control that looks like it stops something and does
+  not is the silence class of bug.
+- **A saved macro cannot be reopened or edited.** Nothing in the renderer calls
+  `macros:list` or `macros:read`, so the Macros folder can be written to and not
+  read back. `docs/macros.md` says so plainly; the app should not ship a folder
+  it cannot read.
+- **A Prepare to send step labels every row "protection removed"**, including
+  the files that were never protected.
+- **The run report carries no before/after sizes**, although `FileResult`
+  computes them.
