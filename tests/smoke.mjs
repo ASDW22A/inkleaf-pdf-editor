@@ -112,12 +112,12 @@ async function drag(win, from, to, steps = 12) {
   await win.mouse.up();
 }
 
-async function save(win, file) {
-  const bytes = await win.evaluate(async () => {
+async function save(win, file, options) {
+  const bytes = await win.evaluate(async (opts) => {
     const { exportPdf, getDoc } = window.__inkleaf;
-    const { bytes, warnings } = await exportPdf(getDoc());
+    const { bytes, warnings } = await exportPdf(getDoc(), undefined, opts);
     return { data: Array.from(bytes), warnings };
-  });
+  }, options);
   fs.writeFileSync(file, Buffer.from(bytes.data));
   return bytes.warnings;
 }
@@ -1333,7 +1333,12 @@ async function languagesTest() {
     doc.commit();
   }, samples);
   const file = path.join(out, 'scripts.pdf');
-  await save(win, file);
+  // This section is about the languages, not about what a reader can find:
+  // on a machine whose shaping hands the exporter glyphs with no codes, the
+  // save would otherwise stop at the "no searchable text" question, which is
+  // the guard doing its job and not this section's subject. The four scripts
+  // whose extraction is already tolerated below are the same ones.
+  await save(win, file, { allowUnsearchableText: true });
   const got = execFileSync('pdftotext', ['-raw', file, '-']).toString().normalize('NFC');
   const missing = Object.entries(samples).filter(([key, t]) => !['arabic', 'mixed', 'hebrew', 'hindi'].includes(key) && !got.includes(t.normalize('NFC'))).map(([k]) => k);
   check('text in 14 scripts saves and reads back (Chinese font downloaded on first use)', !missing.length, `missing: ${missing.join(', ')}`);
