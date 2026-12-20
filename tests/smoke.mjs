@@ -13,7 +13,7 @@ import { startFakeRelay } from './fake-relay.mjs';
 import { startFakeLlamaDownloads } from './fake-llama.mjs';
 import { makeFakeScanner, png as fakePng } from './fake-scanner.mjs';
 import { makeFakeEscl } from './fake-escl.mjs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -7405,6 +7405,23 @@ pdf.save(sys.argv[1])
     const diagDir = path.join(root, 'tests', 'diag-out');
     fs.mkdirSync(diagDir, { recursive: true });
     fs.copyFileSync(saved, path.join(diagDir, 'grow-saved.pdf'));
+    // what the machine's own tools make of that file: the version of the
+    // extractor, the fonts it finds, and the bytes it hands back
+    const said = (cmd, args) => {
+      const r = spawnSync(cmd, args, { encoding: 'buffer' });
+      const out = r.stdout ?? Buffer.alloc(0);
+      const err = r.stderr ?? Buffer.alloc(0);
+      const hex = (b) => [...b].slice(0, 120).map((x) => x.toString(16).padStart(2, '0')).join(' ');
+      return `status ${r.status ?? r.signal}\nstdout bytes ${out.length}: ${hex(out)}\nstdout text:\n${out.toString('utf8')}\nstderr text:\n${err.toString('utf8')}`;
+    };
+    const copy = path.join(diagDir, 'grow-saved.pdf');
+    fs.writeFileSync(path.join(diagDir, 'env.txt'), [
+      '== pdftotext -v', said('pdftotext', ['-v']),
+      '== pdffonts grow-saved.pdf', said('pdffonts', [copy]),
+      '== pdftotext -layout grow-saved.pdf -', said('pdftotext', ['-layout', copy, '-']),
+      '== pdftotext grow-saved.pdf -', said('pdftotext', [copy, '-']),
+      '== pdfinfo grow-saved.pdf', said('pdfinfo', [copy]),
+    ].join('\n\n'));
   } catch { /* the diagnostic is not the test */ }
   const typed = (await box()).text;
   await quit(app, win);
