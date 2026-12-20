@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t, msg } from '../shared/i18n';
+import { LANGUAGES } from '../shared/languages';
 import { isMobile } from '../shared/platform';
 import { getFamily } from './custom-fonts';
 import type { EditorDoc } from './document';
@@ -1005,6 +1006,15 @@ export class Inspector {
       producer.replaceChildren(...(name ? machineValue(name) : [document.createTextNode(t('Not stated'))]));
     });
     facts.push(h('dt', {}, t('Producer')), producer);
+    // The document's language, set here because this is where the file's own
+    // properties are shown. It goes into the file's catalog when it is saved,
+    // and it is undone like any other change.
+    const lang = h('select', { class: 'field-input doc-lang', 'aria-label': t('Language') },
+      new Option(t('Not stated'), ''),
+      ...LANGUAGES.map((one) => new Option(`${one.name} (${one.code})`, one.code))) as HTMLSelectElement;
+    lang.value = doc.lang ?? '';
+    lang.addEventListener('change', () => doc.setLang(lang.value || null));
+    facts.push(h('dt', {}, t('Language')), h('dd', {}, lang));
     facts.push(h('dt', {}, t('Encryption')), h('dd', {}, doc.wasProtected || doc.protection ? t('Protected') : t('Not protected')));
     if (doc.dirty) facts.push(...row(t('Changes'), t('Not saved')));
 

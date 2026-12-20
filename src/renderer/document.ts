@@ -81,7 +81,7 @@ export class EditorDoc extends EventTarget {
   /** How the original was locked, when the file itself was encrypted: what a copy keeps. */
   protection: Protection | null = null;
 
-  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null };
+  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null };
   /** Changes outside the undo history (OCR adds a text layer to a source). */
   private sourceEdits = 0;
   private sourceEditsSaved = 0;
@@ -119,6 +119,9 @@ export class EditorDoc extends EventTarget {
     const source = await doc.addSource(bytes, name);
     doc.mainSource = source.id;
     doc.state.pages = source.pages.map((_, index) => ({ id: newId('p'), src: source.id, index, rotation: 0 }));
+    // the file's own language, so the properties panel shows what the file
+    // says rather than a guess, and saving it again keeps it
+    doc.state.lang = await languageOf(bytes);
     doc.resetHistory();
     return doc;
   }
@@ -668,6 +671,22 @@ export class EditorDoc extends EventTarget {
     this.commit();
   }
 
+  /** The document's language, ISO 639, or null for none of its own. */
+  get lang(): string | null {
+    return this.state.lang;
+  }
+
+  /**
+   * Sets the document's language. It is a change like any other: it makes the
+   * document unsaved, it is undone with the rest, and it reaches the file's
+   * catalog when the file is saved.
+   */
+  setLang(code: string | null) {
+    if (this.state.lang === code) return;
+    this.state.lang = code;
+    this.commit();
+  }
+
   /** Crops pages to `box` (clipped to each page), or uncrops them with null. */
   setCrop(ids: string[], box: Box | null) {
     const targets = new Set(ids);
@@ -811,7 +830,7 @@ export class EditorDoc extends EventTarget {
   }
 
   private static same(a: Snapshot, b: Snapshot): boolean {
-    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline) return false;
+    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang) return false;
     if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
     if (ka.length !== kb.length) return false;
@@ -1005,4 +1024,16 @@ function sameBox(a: Box, b: Box): boolean {
 function samePlace(box: Box, at: { x: number; y: number; w: number; h: number }): boolean {
   const slack = 2;
   return Math.abs(box.x - at.x) <= slack && Math.abs(box.y - at.y) <= slack && Math.abs(box.w - at.w) <= slack && Math.abs(box.h - at.h) <= slack;
+}
+
+/** The language a file states in its catalog (ISO 639), or null. */
+async function languageOf(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
+    const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
+    const value = pdf.catalog.get(PDFName.of('Lang'));
+    return value instanceof PDFString ? value.decodeText().trim() || null : null;
+  } catch {
+    return null;
+  }
 }

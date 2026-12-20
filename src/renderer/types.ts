@@ -484,6 +484,12 @@ export interface Snapshot {
   decor: Decor;
   /** Bookmarks, once edited in Inkleaf; null keeps the file's own. */
   outline: OutlineItem[] | null;
+  /**
+   * The document's language as an ISO 639 code, or null for none of this
+   * document's own. It is a property of the file, written into its catalog at
+   * save, so a screen reader and a search engine know what they are reading.
+   */
+  lang: string | null;
 }
 
 export type Tool =

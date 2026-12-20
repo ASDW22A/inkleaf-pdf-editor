@@ -1435,8 +1435,12 @@ function hideSignatureBoxes(out: PDFDocument) {
   for (const field of fields.asArray()) walk(field, false);
 }
 
-async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions): Promise<ExportResult> {
+async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
+  // the document's own language, in the catalog where a reader looks for it.
+  // A document with none says nothing, rather than carrying the last file's.
+  if (lang) out.catalog.set(PDFName.of('Lang'), PDFString.of(lang));
+  else out.catalog.delete(PDFName.of('Lang'));
   if (options.dropSignatureBoxes) hideSignatureBoxes(out);
   out.setProducer('InkLeaf PDF');
   out.setModificationDate(new Date());
@@ -1559,7 +1563,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
       await finishPages(out, pages, doc, writer);
       keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-      results.push(await finish(out, writer, warnings, !unchanged, options));
+      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang));
       continue;
     }
 
@@ -1579,7 +1583,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
     for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
     await finishPages(out, pages, doc, writer);
     keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-    const result = await finish(out, writer, warnings, true, options);
+    const result = await finish(out, writer, warnings, true, options, doc.lang);
     if (formsWriter) result.warnings = [...new Set([...result.warnings, ...(formsWriter as Writer).warnings])];
     results.push(result);
   }
