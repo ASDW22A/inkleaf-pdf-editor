@@ -288,6 +288,18 @@ function shapeOperators(glyph: { path?: GlyphPath }, matrix: number[], bold: boo
 }
 
 /**
+ * True when the letters a reader will find in the text layer are the letters
+ * that were typed. Either order is accepted: a right-to-left run is written in
+ * visual order, and which way its codes run is the shaper's business. A letter
+ * that is missing, doubled or swapped for another fails, which is what a
+ * search for the word would do too.
+ */
+function sameLetters(typed: string, produced: string[]): boolean {
+  const got = produced.join('');
+  return got === typed || [...got].reverse().join('') === typed;
+}
+
+/**
  * True when the font can write these letters, so a reader can get them back.
  * A standard font refuses what it cannot encode; an embedded one is asked for
  * its character set, because it will happily draw a blank for a letter it does
@@ -381,10 +393,12 @@ class Writer {
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
     const missing = new Set<FontScript>();
-    // what of this line a reader will be able to find: codes in a shaped run,
-    // or a plain drawText. A line with letters and none of these is shapes
-    // only, and its words cannot be searched or copied.
-    let written = 0;
+    // The letters the file's text layer will hold, taken from the codes each
+    // run is written with (the ToUnicode line shapedFont() writes for that
+    // code) or from a plain drawText. Compared with what was typed at the end
+    // of this method: what matters is what a reader gets back, not whether
+    // codes were written.
+    const produced: string[] = [];
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
@@ -395,7 +409,7 @@ class Writer {
         if (run.face?.bytes) {
           const fakeBold = a.bold && !run.face.bold;
           const fakeItalic = a.italic && !run.face.italic;
-          written += await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
+          produced.push(...(await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic })).letters);
         } else if (run.text.trim()) {
           if (run.pending) missing.add(run.pending);
           const font = await this.standardFont({ ...a, text: run.text });
@@ -404,7 +418,7 @@ class Writer {
           // which is the same harm as a missing face and counted the same way
           if (encodable(font, run.text)) {
             page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
-            written++;
+            produced.push(...[...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)));
           }
         }
         cursor += w;
@@ -421,8 +435,8 @@ class Writer {
     // were drawn, and nothing in the file says what they are. One glyph with a
     // code (a space, a mark) is not enough - the letters are what a reader
     // searches for.
-    const letters = ((a.text ?? '').match(/\p{L}/gu) ?? []).length;
-    const unreadableLine = letters > 0 && written < letters;
+    const typed = [...(a.text ?? '')].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
+    const unreadableLine = typed.length > 0 && !sameLetters(typed, produced);
     if (unreadableLine) {
       // the same harm as a missing face, by another road: the words are drawn
       // and nothing in the file says what they are
@@ -446,7 +460,7 @@ class Writer {
    */
   private async drawShapedRun(page: PDFPage, run: TextRun, font: PDFFont, o: {
     x: number; y: number; size: number; angle: number; ink: RGB; opacity: number; fakeBold: boolean; fakeItalic: boolean;
-  }): Promise<number> {
+  }): Promise<{ codes: number; letters: string[] }> {
     const embedder = (font as unknown as { embedder: ShapedEmbedder }).embedder;
     const fk = embedder.font;
     const shaped = shape(fk, run.text, run.rtl);
@@ -456,6 +470,8 @@ class Writer {
     const context = this.out.context;
     const items: (PDFHexString | number)[] = [];
     let codes = 0;
+    // what the text map will say this run's codes stand for
+    const letters: string[] = [];
     const ops: PDFOperator[] = [];
     const shapes: PDFOperator[] = [];
     const num = (n: number) => Math.round(n * 1000) / 1000;
@@ -485,6 +501,7 @@ class Writer {
         return;
       }
       const code = codeFor(table, glyph, k);
+      letters.push(...(table.letters[code - 1] ?? []).map((cp) => String.fromCodePoint(cp)));
       if (Math.abs(wantRise - rise) > 1e-4) {
         flush();
         ops.push(PDFOperator.of('Ts' as never, [context.obj(num(wantRise))]));
@@ -521,7 +538,7 @@ class Writer {
       ...shapes,
       popGraphicsState(),
     );
-    return codes;
+    return { codes, letters };
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {
