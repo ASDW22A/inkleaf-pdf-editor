@@ -287,6 +287,23 @@ function shapeOperators(glyph: { path?: GlyphPath }, matrix: number[], bold: boo
   return rawOperators(`q ${n3(a)} ${n3(b)} ${n3(c)} ${n3(d)} ${n3(e)} ${n3(f)} cm ${parts.join(' ')} ${bold ? 'B' : 'f'} Q`);
 }
 
+/**
+ * True when the font can write these letters, so a reader can get them back.
+ * A standard font refuses what it cannot encode; an embedded one is asked for
+ * its character set, because it will happily draw a blank for a letter it does
+ * not have.
+ */
+function encodable(font: PDFFont, text: string): boolean {
+  try {
+    font.encodeText(text.replace(/\n/g, ''));
+  } catch {
+    return false;
+  }
+  const fk = (font as unknown as { embedder?: { font?: { characterSet?: Set<number> } } }).embedder?.font;
+  if (!fk?.characterSet) return true;
+  return [...text].every((ch) => /\s/.test(ch) || fk.characterSet!.has(ch.codePointAt(0)!));
+}
+
 /** Everything that needs per-file caching while one PDF is being written. */
 class Writer {
   private fonts = new Map<string, PDFFont>();
@@ -382,8 +399,13 @@ class Writer {
         } else if (run.text.trim()) {
           if (run.pending) missing.add(run.pending);
           const font = await this.standardFont({ ...a, text: run.text });
-          page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
-          written++;
+          // a font that cannot encode these letters draws glyphs with nothing
+          // to map back: the words are on the page and unreadable in the file,
+          // which is the same harm as a missing face and counted the same way
+          if (encodable(font, run.text)) {
+            page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
+            written++;
+          }
         }
         cursor += w;
       }
