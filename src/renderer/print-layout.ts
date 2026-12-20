@@ -14,6 +14,10 @@ export type Orientation = 'auto' | 'portrait' | 'landscape';
 export type PerSheet = 1 | 2 | 4 | 6 | 9 | 16;
 export type Scale = 'fit' | 'shrink' | 'actual' | 'custom';
 export type Margins = 'default' | 'none' | 'minimum' | 'custom';
+/** How the sheet is scaled to the printer's own margins, as Foxit's dialog asks. */
+export type PageScaling = 'default' | 'fit' | 'none';
+/** Both sides of a sheet: the printer's own setting, one side only, or flipped. */
+export type Duplex = 'auto' | 'simplex' | 'long' | 'short';
 
 export interface PrintSettings {
   paper: Paper;
@@ -33,6 +37,15 @@ export interface PrintSettings {
   margins: Margins;
   /** Custom margins, in millimetres. */
   custom: { top: number; right: number; bottom: number; left: number };
+  /**
+   * How the sheet meets the printer's unprintable edges. The sheets are drawn
+   * at the paper's own size, so "none" - today's behaviour - is the default:
+   * "default" hands the edges to the printer driver and "fit" shrinks the sheet
+   * into the area the printer can actually reach.
+   */
+  pageScaling: PageScaling;
+  /** Which way round both-sided printing goes; "auto" leaves it to the printer. */
+  duplex: Duplex;
 }
 
 export const DEFAULT_SETTINGS: PrintSettings = {
@@ -47,6 +60,8 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   scaleOnly: '',
   margins: 'default',
   custom: { top: 10, right: 10, bottom: 10, left: 10 },
+  pageScaling: 'none',
+  duplex: 'auto',
 };
 
 /** Paper sizes, portrait, in millimetres. */

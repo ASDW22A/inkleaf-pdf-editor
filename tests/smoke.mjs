@@ -7455,6 +7455,7 @@ async function printWindowTest() {
     await win.evaluate(() => { void window.__inkleaf.run('print'); });
     await win.waitForSelector('.print-dialog', { timeout: 30000 });
     await win.waitForTimeout(1200);
+    if (shots) await win.screenshot({ path: path.join(shots, `print-dialog-${language}-${theme}.png`) });
     for (const [width, height] of [[1440, 960], [1280, 720], [1440, 900]]) {
       await win.setViewportSize({ width, height });
       await win.waitForTimeout(300);
@@ -7471,7 +7472,7 @@ async function printWindowTest() {
           groups: [...dialog.querySelectorAll('.print-heading')].map((h) => h.textContent),
           clipped,
           gaps,
-          gapWithoutReason: gaps.filter((g) => g.disabled !== 'true' || !/Not in InkLeaf PDF yet|غير موجود في InkLeaf/.test(g.title ?? '')).map((g) => g.label),
+          gapWithoutReason: gaps.filter((g) => g.disabled !== 'true' || (g.title ?? '').trim().length < 12).map((g) => g.label),
           liveDisabled: live.filter((el) => el.disabled && el.offsetParent !== null && !el.classList.contains('print-printer')).length,
           over: dialog.scrollWidth - dialog.clientWidth,
           insideWindow: m.width <= window.innerWidth + 1 && m.height <= window.innerHeight + 1,

@@ -279,6 +279,11 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
       ...(paper ? { widthMm: paper.w, heightMm: paper.h } : {}),
       ...(picked.deviceName ? { deviceName: picked.deviceName } : {}),
       copies: picked.copies,
+      // how the sheet meets the printer's unprintable edges, and which way a
+      // both-sided job turns the sheet; both are the printer's own business
+      // unless the window was told otherwise
+      ...(picked.settings.pageScaling !== 'none' ? { marginType: picked.settings.pageScaling } : {}),
+      ...(picked.settings.duplex !== 'auto' ? { duplexMode: picked.settings.duplex } : {}),
     });
     if (!result.ok && result.reason && !/cancel/i.test(result.reason)) throw new Error(t('Printing didn’t work: {reason}', { reason: result.reason }));
   } finally {
@@ -602,6 +607,10 @@ async function choosePages(
   const scaleFor = select('print-scale-for', t('Scale applies to'), [['all', t('All pages')], ['some', t('Only pages:')]]);
   const scaleRange = h('input', { class: 'field-input print-scale-range', type: 'text', placeholder: t('e.g. 1-3, 5'), spellcheck: 'false', 'aria-label': t('Pages the scale applies to') }) as HTMLInputElement;
   const margins = select('print-margins', t('Margins'), [['default', t('Default')], ['none', t('None')], ['minimum', t('Minimum')], ['custom', t('Custom')]]);
+  const pageScaling = select('print-page-scaling', t('Page scaling'), [['default', t('Default')], ['fit', t('Fit to printer margins')], ['none', t('None')]]);
+  const duplex = select('print-duplex', t('Duplex mode'), [
+    ['auto', t('The printer’s setting')], ['simplex', t('Simplex')], ['long', t('Flip on long edge')], ['short', t('Flip on short edge')],
+  ]);
   const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'number', min: '0', step: '0.5', 'aria-label': label }) as HTMLInputElement;
   const mTop = side('print-margin-top', t('Top margin'));
   const mBottom = side('print-margin-bottom', t('Bottom margin'));
@@ -631,6 +640,8 @@ async function choosePages(
     scaleFor.value = settings.scaleOnly ? 'some' : 'all';
     scaleRange.value = settings.scaleOnly;
     margins.value = settings.margins;
+    pageScaling.value = settings.pageScaling;
+    duplex.value = settings.duplex;
     mTop.value = String(toShown(settings.custom.top));
     mBottom.value = String(toShown(settings.custom.bottom));
     mLeft.value = String(toShown(settings.custom.left));
@@ -659,6 +670,8 @@ async function choosePages(
     if (Number.isFinite(pct) && pct >= 10 && pct <= 400) settings.percent = pct;
     settings.scaleOnly = scaleFor.value === 'some' ? scaleRange.value.trim() : '';
     settings.margins = margins.value as PrintSettings['margins'];
+    settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
+    settings.duplex = duplex.value as PrintSettings['duplex'];
     const read = (input: HTMLInputElement, was: number) => {
       const v = Number(input.value);
       return Number.isFinite(v) && v >= 0 && v < 200 ? fromShown(v) : was;
@@ -717,6 +730,7 @@ async function choosePages(
     h('h3', { class: 'print-heading' }, t('Printer')),
     h('div', { class: 'print-printer-row' }, printerSelect, properties, notHere(t('Advanced'), t('Not in InkLeaf PDF yet'))),
     row(t('Copies'), copies),
+    row(t('Duplex mode'), duplex),
     // Foxit's flags under the printer. Collate, Print as image, Bleed Marks and
     // Print to file have no equivalent here; "Print as grayscale" is left out on
     // purpose, because Save toner already prints in black and white.
@@ -736,6 +750,10 @@ async function choosePages(
     row(t('Orientation'), orientation),
     row(t('Margins'), margins),
     customMargins,
+    row(t('Page scaling'), pageScaling),
+    h('div', { class: 'print-gaps' },
+      notHere(t('Paper source by page size'), t('InkLeaf PDF prints one paper size for the whole job; a source per page size is the driver’s.')),
+      notHere(t('Binding'), t('Binding pairs the sides of a sheet. The booklet sets its own flip edge, and nothing else here pairs pages.'))),
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
