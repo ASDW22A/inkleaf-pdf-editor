@@ -93,7 +93,7 @@ const api: InkleafApi = {
   recoveries: () => ipcRenderer.invoke('recovery:list'),
   readRecovery: (id) => ipcRenderer.invoke('recovery:read', id),
   onNotice: (handler) => {
-    ipcRenderer.on('app:notice', (_event, notice: { message: string }) => handler(notice));
+    ipcRenderer.on('app:notice', (_event, notice: { message: string; kind?: 'info' | 'error' }) => handler(notice));
   },
   checkForUpdates: () => ipcRenderer.send('update:check'),
   downloadUpdate: () => ipcRenderer.send('update:download'),

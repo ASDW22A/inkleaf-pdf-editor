@@ -430,8 +430,13 @@ export interface InkleafApi {
   /** Phones only: hands a file to other apps through the system share sheet. */
   shareFile?(data: Uint8Array, name: string): Promise<void>;
 
-  /** Main has something the person needs to see: a setting that could not be saved, a session that did not come back. */
-  onNotice?(handler: (notice: { message: string }) => void): void;
+  /**
+   * Main has something the person needs to see: a setting that could not be
+   * saved, a session that did not come back. `kind` is how loud it is: a
+   * failure ('error', the default) or a quiet line about something already
+   * dealt with ('info').
+   */
+  onNotice?(handler: (notice: { message: string; kind?: 'info' | 'error' }) => void): void;
 
   onMenu(handler: (command: MenuCommand) => void): void;
   onOpenFile(handler: (file: OpenedFile) => void): void;

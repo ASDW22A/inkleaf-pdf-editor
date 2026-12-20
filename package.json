@@ -71,6 +71,7 @@
     "test:layout-narrow": "node scripts/build.mjs && xvfb-run -a node tests/layout-narrow.mjs",
     "test:arabic-textlayer": "node scripts/build.mjs && xvfb-run -a node tests/arabic-textlayer.mjs",
     "test:two-windows": "node scripts/build.mjs && xvfb-run -a node tests/two-windows-same-file.mjs",
+    "test:reopen": "node scripts/build.mjs && xvfb-run -a node tests/reopen-last-file.mjs",
     "test:replace-picture": "node scripts/build.mjs && xvfb-run -a node tests/replace-picture.mjs",
     "test:xfa-undo": "node scripts/build.mjs && xvfb-run -a node tests/xfa-undo-display.mjs",
     "test:print-first": "node scripts/build.mjs && xvfb-run -a node tests/print-first.mjs"

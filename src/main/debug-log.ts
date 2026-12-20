@@ -7,7 +7,7 @@
 // session that did not come back turned into "the app is being weird" with
 // nothing to look at afterwards.
 
-import { appendFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const MAX_BYTES = 256 * 1024;
@@ -65,6 +65,29 @@ export function writeJson(file: string, value: unknown, options: { tell?: string
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
     logDebug(`could not write ${path.basename(file)}: ${why}`);
+    if (options.tell) sink?.(options.tell);
+    return false;
+  }
+}
+
+/**
+ * The same write, in a way a crash or a power cut cannot cut in half: the new
+ * file is written beside the old one and then renamed over it, and a rename is
+ * one step, so a reader finds either the whole old file or the whole new one.
+ * The session is written this way because it is written while the app is in
+ * use, so the moment it is being replaced is a moment someone can be pulling
+ * the plug.
+ */
+export function writeJsonAtomic(file: string, value: unknown, options: { tell?: string } = {}) {
+  const temp = `${file}.new`;
+  try {
+    writeFileSync(temp, JSON.stringify(value));
+    renameSync(temp, file);
+    return true;
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    logDebug(`could not write ${path.basename(file)}: ${why}`);
+    try { rmSync(temp, { force: true }); } catch { /* nothing was left behind */ }
     if (options.tell) sink?.(options.tell);
     return false;
   }

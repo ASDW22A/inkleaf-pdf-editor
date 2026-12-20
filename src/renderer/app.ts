@@ -4206,7 +4206,11 @@ async function start() {
     // storage unavailable: defaults are fine
   }
   api.onUpdate(onUpdate);
-  api.onNotice?.((notice) => toast(notice.message, 'error', 9000));
+  // a failure is said loudly; a line about something already dealt with (last
+  // session's file that is gone, say) is said quietly and left up a little longer
+  api.onNotice?.((notice) => notice.kind === 'info'
+    ? toast(notice.message, 'info', 8000)
+    : toast(notice.message, 'error', 9000));
   // a window that opens after the download finished still says so
   void api.info().then((info) => {
     runningVersion = info.version;

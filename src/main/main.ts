@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { logDebug, setNoticeSink, useLogDirectory, writeJson } from './debug-log';
+import { logDebug, setNoticeSink, useLogDirectory, writeJson, writeJsonAtomic } from './debug-log';
 import { safeLink } from './safe-link';
 
 // Where the main process spends the time before the window exists: one line in
@@ -156,6 +156,8 @@ interface WindowContext {
   pendingCombines: CombineRequest[];
   /** Menu commands to run once the page is listening ("Open a PDF…" from the taskbar). */
   pendingMenu: string[];
+  /** Quiet lines to say once the page is listening (last session's file is gone, say). */
+  pendingNotices: Notice[];
   /**
    * What each document looked like on disk when this window last read or wrote
    * it. Per window, not per app: the same file open in two windows is two
@@ -325,6 +327,7 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     pendingFiles: fileToOpen ? [fileToOpen] : [],
     pendingCombines: [],
     pendingMenu: [],
+    pendingNotices: waitingNotices.splice(0),
     onDisk: new Map<string, string>(),
   };
   const id = win.webContents.id;
@@ -386,14 +389,36 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
 
 // --- last session --------------------------------------------------------------------------
 
+/** Something main has to say in a window: said once, when the page is listening. */
+interface Notice {
+  message: string;
+  /** 'error' is something that went wrong; 'info' is a quiet line about something already dealt with. */
+  kind: 'info' | 'error';
+}
+
+/** Notices waiting for the next window to open (a session's file that is gone, say). */
+const waitingNotices: Notice[] = [];
+
 const sessionFile = () => path.join(app.getPath('userData'), 'session.json');
+/** The shape of session.json. Older files (no version) are read as they are. */
+const SESSION_VERSION = 2;
 /** Each open window's files, by window. */
 const sessions = new Map<number, SessionState>();
 let quitting = false;
 
+/**
+ * Writes the session as a whole file, replaced in one step: this is written
+ * while the app is in use, so a crash or a power cut lands in the middle of a
+ * write sooner or later, and a half-written session would lose every file at
+ * once instead of one.
+ */
+function writeSessionFile(saved: SessionState[]) {
+  writeJsonAtomic(sessionFile(), { version: SESSION_VERSION, windows: saved, savedAt: Date.now() });
+}
+
 function saveSession() {
   const open = [...windows.keys()].map((id) => sessions.get(id)).filter((s): s is SessionState => !!s && s.tabs.length > 0);
-  writeJson(sessionFile(), { windows: open, savedAt: Date.now() });
+  writeSessionFile(open);
 }
 
 /** A place in a file: a page from 0 plus how far down it (2.4 is 40% down the third page). */
@@ -402,47 +427,70 @@ const placeIn = (value: unknown) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0;
 };
 
-/** Opens last session's files, a window for each window there was. False if there was nothing to bring back. */
+/**
+ * Opens last session's files, a window for each window there was. False if
+ * there was nothing to bring back.
+ *
+ * A file that has been moved or deleted since is not opened, and nothing is
+ * opened in its place: the window it was in comes up on the home page. It is
+ * named once, quietly, in the window that opens instead - never in a dialog,
+ * which would stand in the way of the window the person is trying to use - and
+ * then dropped from the session, so the next start has nothing to repeat. Only
+ * the files that were actually open are here: a file that was opened and
+ * closed again before the app quit was never in the session to begin with.
+ */
 async function restoreSession(): Promise<boolean> {
-  const saved = readJson<{ windows?: SessionState[] }>(sessionFile(), {}).windows ?? [];
-  let restored = false;
-  for (const state of saved) {
-    const paths = (state.tabs ?? []).filter((tab) => typeof tab?.path === 'string' && /\.pdf$/i.test(tab.path) && existsSync(tab.path));
-    if (!paths.length) continue;
+  const saved = readJson<{ version?: number; windows?: SessionState[] }>(sessionFile(), {});
+  const savedWindows = Array.isArray(saved.windows) ? saved.windows : [];
+  const keep: SessionState[] = [];
+  const lost: string[] = [];
+  for (const state of savedWindows) {
+    const tabs = (Array.isArray(state?.tabs) ? state.tabs : [])
+      .filter((tab) => typeof tab?.path === 'string' && /\.pdf$/i.test(tab.path))
+      .map((tab) => ({ path: tab.path, page: placeIn(tab.page) }));
+    const here = tabs.filter((tab) => existsSync(tab.path));
+    for (const tab of tabs) if (!here.includes(tab)) lost.push(tab.path);
+    if (here.length) keep.push({ tabs: here, active: typeof state.active === 'string' ? state.active : null });
+  }
+  if (lost.length) {
+    // forgotten now rather than at the next start: this file is what the next
+    // start reads, and a file that is gone has no place in it
+    writeSessionFile(keep);
+    logDebug(`last session: gone since then: ${lost.join(', ')}`);
+    waitingNotices.push({ kind: 'info', message: goneMessage(lost) });
+  }
+  for (const state of keep) {
     // the window starts up while the files are read, rather than after
     const win = createWindow();
     const ctx = windows.get(win.webContents.id)!;
     const files: OpenedFile[] = [];
-    for (const tab of paths) {
+    for (const tab of state.tabs) {
       try {
-        // check it is still there; the page reads the bytes itself
-        if (!existsSync(tab.path)) continue;
+        // the page reads the bytes itself, from this path
         readableFiles.add(tab.path);
-        files.push({ path: tab.path, name: path.basename(tab.path), stream: true, page: placeIn(tab.page) });
+        ctx.onDisk.set(tab.path, await stampOf(tab.path));
+        files.push({ path: tab.path, name: path.basename(tab.path), stream: true, page: tab.page });
       } catch (err) {
-        // moved or unreadable since: skip it, but leave the reason behind
+        // unreadable since (a permissions change, a drive that came back empty): skip it
         logDebug(`could not reopen ${tab.path}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    restored = true;
-    // couldn't read any of them after all: the empty window stays, as it would
-    // have anyway, and the person is told once rather than left wondering
-    if (!files.length) {
-      const message = t('InkLeaf PDF could not reopen the files from last time. Help ▸ Write Input Log for a Problem keeps a record.');
-      logDebug('session restore lost every tab of a window');
-      setImmediate(() => setNotice(message));
-      continue;
-    }
     for (const file of files) {
       ctx.allowedPaths.add(file.path!);
-      ctx.onDisk.set(file.path!, await stampOf(file.path!));
       deliver(ctx, file);
     }
     // the tab that was in front comes to the front again (opening a file that's already open just switches to it)
     const active = files.find((f) => f.path === state.active);
     if (active && active !== files[files.length - 1]) deliver(ctx, { path: active.path, name: active.name, data: new Uint8Array(0) });
   }
-  return restored;
+  return keep.length > 0;
+}
+
+/** The one quiet line about the files that could not be brought back, with where each was. */
+function goneMessage(paths: string[]): string {
+  return paths.length === 1
+    ? t('InkLeaf PDF couldn’t find the PDF it had open last time: {path}. It may have been moved or deleted.', { path: paths[0] })
+    : t('InkLeaf PDF couldn’t find {count} PDFs it had open last time: {paths}. They may have been moved or deleted.', { count: paths.length, paths: paths.join(', ') });
 }
 
 /** Inkleaf stays running without a window: in the tray. */
@@ -1529,6 +1577,7 @@ function registerIpc() {
     for (const file of ctx.pendingFiles.splice(0)) ctx.win.webContents.send('open-file', file);
     for (const request of ctx.pendingCombines.splice(0)) ctx.win.webContents.send('combine-files', request);
     for (const command of ctx.pendingMenu.splice(0)) ctx.win.webContents.send('menu', command);
+    for (const notice of ctx.pendingNotices.splice(0)) ctx.win.webContents.send('app:notice', notice);
   });
 
   // which files each window has open, so they can come back next time
