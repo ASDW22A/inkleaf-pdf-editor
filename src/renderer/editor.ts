@@ -800,10 +800,7 @@ export class Editor extends EventTarget {
     // read ahead of the press (warmImageScan), so this is the usual way in:
     // no promise stands between the press and the picture moving.
     const ready = this.imagesNow(view);
-    if (ready) {
-      this.startPictureDrag(view, ux, uy, pointerId, ready);
-      return true;
-    }
+    if (ready) return this.startPictureDrag(view, ux, uy, pointerId, ready);
     // A page whose pictures have not been read yet: the press still works, and
     // the drag begins the moment the read lands, without a second press.
     void this.scanImages(view).then((objects) => {
@@ -879,13 +876,13 @@ export class Editor extends EventTarget {
   }
 
   /** Lifts the page's own picture under the point into a mark, and drags it. */
-  private startPictureDrag(view: PageView, ux: number, uy: number, pointerId: number, objects: readonly PageObject[]) {
+  private startPictureDrag(view: PageView, ux: number, uy: number, pointerId: number, objects: readonly PageObject[]): boolean {
     const doc = this.doc;
-    if (!doc) return;
+    if (!doc) return false;
     const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
     if (!hit || hit.unavailable) {
       this.pick = null;
-      return;
+      return false;
     }
     const at = hit.box;
     // the picture as the page draws it, so the page can be drawn again
@@ -913,14 +910,17 @@ export class Editor extends EventTarget {
     // Select picks the picture up so it can be acted on, but does not drag it:
     // moving is the Edit object tool's job. A press that started selecting the
     // page's words keeps selecting them.
-    if (this.tool !== 'object' || this.selectingText) return;
-    if (!pick || pick.pointerId !== pointerId || this.doc !== doc) return;
+    // the picture was taken: a press that lifted one starts nothing else,
+    // even when the tool that lifted it does not go on to drag it
+    if (this.tool !== 'object' || this.selectingText) return true;
+    if (!pick || pick.pointerId !== pointerId || this.doc !== doc) return true;
     this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false, hidden };
     try {
       this.viewer.container.setPointerCapture(pointerId);
     } catch {
       // the pointer has gone already: nothing to drag
     }
+    return true;
   }
 
   /**
