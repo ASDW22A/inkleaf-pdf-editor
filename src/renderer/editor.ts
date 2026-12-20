@@ -1037,16 +1037,16 @@ export class Editor extends EventTarget {
     }
     const bounds = annotBounds(at.annot);
     // the box's four corners, in CSS pixels, with the grip centred on each
-    // outside the box, not on its edge: the box's own frame then passes between
-    // the square and the words, and the square never covers a letter
-    const corner = (x: number, y: number, left: boolean, up: boolean) => {
+    // centred on the corner, the way Select draws the same box: a small square
+    // that is part of the box, not a chip floating beside it
+    const corner = (x: number, y: number) => {
       const [lx, ly] = this.viewer.toLocal(view, x, y);
-      return { left: `${left ? lx - 12 : lx + 2}px`, top: `${up ? ly - 12 : ly + 2}px` };
+      return { left: `${lx - 3}px`, top: `${ly - 3}px` };
     };
-    Object.assign(this.grips.tl.style, corner(bounds.x, bounds.y + bounds.h, true, true));
-    Object.assign(this.grips.tr.style, corner(bounds.x + bounds.w, bounds.y + bounds.h, false, true));
-    Object.assign(this.grips.bl.style, corner(bounds.x, bounds.y, true, false));
-    Object.assign(this.grips.br.style, corner(bounds.x + bounds.w, bounds.y, false, false));
+    Object.assign(this.grips.tl.style, corner(bounds.x, bounds.y + bounds.h));
+    Object.assign(this.grips.tr.style, corner(bounds.x + bounds.w, bounds.y + bounds.h));
+    Object.assign(this.grips.bl.style, corner(bounds.x, bounds.y));
+    Object.assign(this.grips.br.style, corner(bounds.x + bounds.w, bounds.y));
     for (const el of Object.values(this.grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
   }
 

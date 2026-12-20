@@ -582,30 +582,26 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
-  const size = HANDLE_SIZE * dpr;
+  // A text box's own squares are smaller and thinner than a picture's: they
+  // mark the corners of the words' box, they are not a frame round a picture.
+  const small = a.type === 'text' || a.type === 'replace';
+  const size = (small ? HANDLE_SIZE * 0.6 : HANDLE_SIZE) * dpr;
+  const border = (small ? 1 : HANDLE_BORDER) * dpr;
   if (shown.length) {
     ctx.fillStyle = '#fff';
     // the border is drawn inside the block, so the block stays 8px across
     // however thick the border is, and the white left inside is what reads as
     // a handle on a white page and on a dark picture alike
     ctx.strokeStyle = accent;
-    ctx.lineWidth = HANDLE_BORDER * dpr;
-    // the same small square everywhere: a text box is widened by its two end
-    // edges, and a corner says where the box is as well as a bar down the side
+    ctx.lineWidth = border;
+    // the same square everywhere, small on a text box: it is centred on the
+    // corner, so it reads as part of the box rather than a chip beside it
     const bar = size;
-    const inset = (HANDLE_BORDER * dpr) / 2;
-    // A text box's corner handles sit just outside the box, with its outline
-    // passing between the square and the words: on the edge they eat into the
-    // first and last letter, which is what the box is for reading.
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-    const out = (size / 2 + 1 * dpr);
+    const inset = border / 2;
     for (const [hx, hy] of shown) {
       const [px, py] = apply(transform, hx, hy);
-      const dx = soft ? (px < cx ? -out : px > cx ? out : 0) : 0;
-      const dy = soft ? (py < cy ? -out : py > cy ? out : 0) : 0;
       ctx.beginPath();
-      ctx.rect(px + dx - size / 2 + inset, py + dy - bar / 2 + inset, size - inset * 2, bar - inset * 2);
+      ctx.rect(px - size / 2 + inset, py - bar / 2 + inset, size - inset * 2, bar - inset * 2);
       ctx.fill();
       ctx.stroke();
     }

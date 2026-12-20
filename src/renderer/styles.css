@@ -3567,12 +3567,12 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    hand looks for on any box in this app. */
 .text-grip {
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: 6px;
+  height: 6px;
   border: 1px solid var(--mark);
   border-radius: 2px;
   background: var(--panel);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
   cursor: ew-resize;
   touch-action: none;
 }
