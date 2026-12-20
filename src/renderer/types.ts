@@ -163,6 +163,8 @@ export interface TextStyle {
   color: string;
   /** Fill behind the text, or none. */
   background?: string | null;
+  /** Room above and below the words, in points; a little air when unset. */
+  air?: number;
   align?: TextAlign;
   /** 0–1; 1 when missing. */
   opacity?: number;

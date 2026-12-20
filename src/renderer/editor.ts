@@ -180,7 +180,7 @@ export class Editor extends EventTarget {
   /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
   private cutOuts = new Map<string, HTMLCanvasElement>();
   /** The four corner grips that widen a text box while it is being typed in. */
-  private grips: Record<'tl' | 'tr' | 'bl' | 'br', HTMLDivElement> | null = null;
+  private grips: Record<string, HTMLDivElement> | null = null;
   /** The box as it was when a grip drag began, so Escape can put it back. */
   private gripFrom: Annot | null = null;
   /** The picture drawn under the pointer from a copy of the page (see drag-composite.ts). */
@@ -1025,28 +1025,38 @@ export class Editor extends EventTarget {
       return;
     }
     if (!this.grips) {
-      const make = (index: 0 | 1, corner: 'tl' | 'tr' | 'bl' | 'br') => {
+      const make = (index: number, corner: string) => {
         const el = document.createElement('div');
         el.className = `text-grip text-grip-${corner}`;
         el.setAttribute('role', 'slider');
-        el.setAttribute('aria-label', t(index === 0 ? 'Widen the text box from this end' : 'Widen the text box'));
+        el.setAttribute('aria-label', t(index === 1 || index === 3 || index === 5 ? 'Widen the text box' : 'Resize the text box'));
         el.addEventListener('pointerdown', (e) => this.startGripDrag(e, index));
         return el;
       };
-      this.grips = { tl: make(0, 'tl'), tr: make(1, 'tr'), bl: make(0, 'bl'), br: make(1, 'br') };
+      // eight, as Select draws them: four corners and four edge middles
+      this.grips = {
+        tl: make(0, 'tl'), tr: make(1, 'tr'), bl: make(2, 'bl'), br: make(3, 'br'),
+        top: make(4, 'top'), right: make(5, 'right'), bottom: make(6, 'bottom'), left: make(7, 'left'),
+      };
     }
     const bounds = annotBounds(at.annot);
     // the box's four corners, in CSS pixels, with the grip centred on each
-    // centred on the corner, the way Select draws the same box: a small square
-    // that is part of the box, not a chip floating beside it
+    // centred on the corner or the edge, the way Select draws the same box: a
+    // small square that is part of the box, not a chip floating beside it
     const corner = (x: number, y: number) => {
       const [lx, ly] = this.viewer.toLocal(view, x, y);
       return { left: `${lx - 3}px`, top: `${ly - 3}px` };
     };
+    const midX = bounds.x + bounds.w / 2;
+    const midY = bounds.y + bounds.h / 2;
     Object.assign(this.grips.tl.style, corner(bounds.x, bounds.y + bounds.h));
     Object.assign(this.grips.tr.style, corner(bounds.x + bounds.w, bounds.y + bounds.h));
     Object.assign(this.grips.bl.style, corner(bounds.x, bounds.y));
     Object.assign(this.grips.br.style, corner(bounds.x + bounds.w, bounds.y));
+    Object.assign(this.grips.top.style, corner(midX, bounds.y + bounds.h));
+    Object.assign(this.grips.right.style, corner(bounds.x + bounds.w, midY));
+    Object.assign(this.grips.bottom.style, corner(midX, bounds.y));
+    Object.assign(this.grips.left.style, corner(bounds.x, midY));
     for (const el of Object.values(this.grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
   }
 
@@ -1059,7 +1069,7 @@ export class Editor extends EventTarget {
    * typing session open: the caret goes back where it was when the grip is let
    * go. The box itself is not drawn live, so the words stay in one place.
    */
-  private startGripDrag(e: PointerEvent, index: 0 | 1) {
+  private startGripDrag(e: PointerEvent, index: number) {
     const doc = this.doc;
     const at = doc?.findAnnot(this.text.editingId);
     const view = at && this.viewer.views.get(at.pageId);
