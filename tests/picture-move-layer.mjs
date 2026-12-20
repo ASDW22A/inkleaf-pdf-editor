@@ -397,9 +397,11 @@ console.log('\nA replaced picture, and a replace next to a move');
   const got = readFile(saved);
   const shas = got.images.map((i) => i.sha);
   check('replaced: the old picture is out of the file', !shas.some((s) => oldShas.includes(s)), shas.join(' '));
-  check('replaced: two pictures in the file (the blanked one in place, the replacement)', shas.length === 2, `${shas.length}: ${shas.join(' ')}`);
+  // the old picture leaves the file with its drawing, so no blanked copy of it
+  // is left behind: the replacement is the only picture there
+  check('replaced: one picture in the file, the replacement', shas.length === 1, `${shas.length}: ${shas.join(' ')}`);
   const draws = got.content.match(/\/[^\s/]+\s+Do/g) ?? [];
-  check('replaced: the page draws exactly two pictures', draws.length === 2, draws.join(' '));
+  check('replaced: the page draws the replacement once', draws.length === 1, draws.join(' '));
 }
 
 {
@@ -430,7 +432,7 @@ console.log('\nA replaced picture, and a replace next to a move');
   const got = readFile(saved);
   const shas = got.images.map((i) => i.sha);
   check('moved-then-replaced: the old picture is out of the file', !shas.some((s) => oldShas.includes(s)), shas.join(' '));
-  check('moved-then-replaced: two pictures, not three', shas.length === 2, `${shas.length}: ${shas.join(' ')}`);
+  check('moved-then-replaced: one picture, the replacement', shas.length === 1, `${shas.length}: ${shas.join(' ')}`);
 }
 
 {
@@ -459,7 +461,7 @@ console.log('\nA replaced picture, and a replace next to a move');
   const [movedHere, leftAtOld] = got.counts;
   const shas = got.images.map((i) => i.sha);
   check('replaced-and-moved: the green picture is out of the file', !!greenSha && !shas.includes(greenSha), `${greenSha} / ${shas.join(' ')}`);
-  check('replaced-and-moved: three pictures (blanked left, replacement, lifted right)', shas.length === 3, `${shas.length}: ${shas.join(' ')}`);
+  check('replaced-and-moved: two pictures (the replacement and the lifted one)', shas.length === 2, `${shas.length}: ${shas.join(' ')}`);
   check('replaced-and-moved: the moved picture is drawn whole at its new place', movedHere.count >= PIXELS * 0.97, `${movedHere.count} of ${PIXELS}`);
   check('replaced-and-moved: and nothing of it is left where it was', leftAtOld.count === 0, `${leftAtOld.count} pixels`);
 }
