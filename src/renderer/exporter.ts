@@ -288,6 +288,18 @@ function shapeOperators(glyph: { path?: GlyphPath }, matrix: number[], bold: boo
 }
 
 /**
+ * True when the letters a reader will find in the text layer are the letters
+ * that were typed. Either order is accepted: a right-to-left run is written in
+ * visual order, and which way its codes run is the shaper's business. A letter
+ * that is missing, doubled or swapped for another fails, which is what a
+ * search for the word would do too.
+ */
+function sameLetters(typed: string, produced: string[]): boolean {
+  const got = produced.join('');
+  return got === typed || [...got].reverse().join('') === typed;
+}
+
+/**
  * True when the font can write these letters, so a reader can get them back.
  * A standard font refuses what it cannot encode; an embedded one is asked for
  * its character set, because it will happily draw a blank for a letter it does
@@ -381,10 +393,12 @@ class Writer {
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
     const missing = new Set<FontScript>();
-    // what of this line a reader will be able to find: codes in a shaped run,
-    // or a plain drawText. A line with letters and none of these is shapes
-    // only, and its words cannot be searched or copied.
-    let written = 0;
+    // True when a run's codes would not give its letters back. Each run is
+    // judged on its own: a line that mixes directions is written run by run in
+    // visual order while it was typed in reading order, so the line as a whole
+    // is neither the typed string nor its reverse, and comparing it whole
+    // would refuse a line that reads back perfectly well.
+    let unreadable = false;
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
@@ -392,10 +406,14 @@ class Writer {
       for (const run of lineRuns(a, lines[i])) {
         const w = runWidth(a, run, a.size);
         const [x, y] = frameToUser(a, cursor, baseline);
+        // what the file's text layer will say for this run: the letters its
+        // codes carry (the ToUnicode line shapedFont() writes), or the letters
+        // a plain drawText hands the font
+        let got: string[] = [];
         if (run.face?.bytes) {
           const fakeBold = a.bold && !run.face.bold;
           const fakeItalic = a.italic && !run.face.italic;
-          written += await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
+          got = (await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic })).letters;
         } else if (run.text.trim()) {
           if (run.pending) missing.add(run.pending);
           const font = await this.standardFont({ ...a, text: run.text });
@@ -404,9 +422,11 @@ class Writer {
           // which is the same harm as a missing face and counted the same way
           if (encodable(font, run.text)) {
             page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
-            written++;
+            got = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch));
           }
         }
+        const want = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
+        if (want && !sameLetters(want, got)) unreadable = true;
         cursor += w;
       }
       if (a.underline) {
@@ -417,13 +437,12 @@ class Writer {
         page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.5, a.size * UNDERLINE_THICKNESS), color: ink, opacity });
       }
     }
-    // a line whose letters did not become codes is shapes alone: the glyphs
-    // were drawn, and nothing in the file says what they are. One glyph with a
-    // code (a space, a mark) is not enough - the letters are what a reader
-    // searches for.
-    const letters = ((a.text ?? '').match(/\p{L}/gu) ?? []).length;
-    const unreadableLine = letters > 0 && written < letters;
-    if (unreadableLine) {
+    // a run whose letters did not become codes is shapes alone: the glyphs
+    // were drawn, and nothing in the file says what they are. A run whose codes
+    // stand for other letters is worse than that, because the file says
+    // something the page does not. Both are the same harm to the person
+    // searching for the words, and both stop the save.
+    if (unreadable) {
       // the same harm as a missing face, by another road: the words are drawn
       // and nothing in the file says what they are
       if (!this.options.allowUnsearchableText) throw new UnreadableTextError(1);
@@ -446,7 +465,7 @@ class Writer {
    */
   private async drawShapedRun(page: PDFPage, run: TextRun, font: PDFFont, o: {
     x: number; y: number; size: number; angle: number; ink: RGB; opacity: number; fakeBold: boolean; fakeItalic: boolean;
-  }): Promise<number> {
+  }): Promise<{ codes: number; letters: string[] }> {
     const embedder = (font as unknown as { embedder: ShapedEmbedder }).embedder;
     const fk = embedder.font;
     const shaped = shape(fk, run.text, run.rtl);
@@ -456,6 +475,8 @@ class Writer {
     const context = this.out.context;
     const items: (PDFHexString | number)[] = [];
     let codes = 0;
+    // what the text map will say this run's codes stand for
+    const letters: string[] = [];
     const ops: PDFOperator[] = [];
     const shapes: PDFOperator[] = [];
     const num = (n: number) => Math.round(n * 1000) / 1000;
@@ -485,6 +506,7 @@ class Writer {
         return;
       }
       const code = codeFor(table, glyph, k);
+      letters.push(...(table.letters[code - 1] ?? []).map((cp) => String.fromCodePoint(cp)));
       if (Math.abs(wantRise - rise) > 1e-4) {
         flush();
         ops.push(PDFOperator.of('Ts' as never, [context.obj(num(wantRise))]));
@@ -521,7 +543,7 @@ class Writer {
       ...shapes,
       popGraphicsState(),
     );
-    return codes;
+    return { codes, letters };
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {
