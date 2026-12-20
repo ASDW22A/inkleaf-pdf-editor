@@ -7043,6 +7043,7 @@ async function textGripTest() {
   check('and two redos bring the widened, re-typed box back', !!back && back.wrap === widened.wrap && /XX/.test(back.text),
     `${back?.wrap} ${back?.text?.slice(0, 30)}`);
 
+  const outPdf = path.join(out, 'text-grip.pdf');
   const bytes = await win.evaluate(async () => {
     const { exportPdf, getDoc } = window.__inkleaf;
     const { bytes } = await exportPdf(getDoc());
