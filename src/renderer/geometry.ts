@@ -63,11 +63,10 @@ export function userToFrame(f: Frame, ux: number, uy: number): Point {
 /** The text block in its own frame, including any background padding. */
 function textFrameBox(a: TextAnnot | ReplaceAnnot | CalloutAnnot) {
   const { width, height } = measureText(a);
-  const pad = a.background ? a.size * 0.18 : 0;
-  // a little room above and below the words even with no background: the box
-  // is what the hand aims at, and words sitting on the line read as cramped
-  const air = a.air ?? a.size * 0.14;
-  return { x0: -pad, y0: -pad - air, x1: width + pad, y1: height + pad + air };
+  // the same air on every side, in points so it grows with the zoom: the
+  // outline never sits on a letter, above, below or at either end
+  const pad = (a.background ? a.size * 0.18 : 0) + (a.air ?? a.size * 0.18);
+  return { x0: -pad, y0: -pad, x1: width + pad, y1: height + pad };
 }
 
 export function textBounds(a: TextAnnot | ReplaceAnnot | CalloutAnnot): Box {
@@ -597,8 +596,10 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
     // move the box, so the other edge stays where it was; the two in the middle
     // of the top and bottom edges set the room above and below the words
     if (index === 4 || index === 6) {
+      // the same air on every side, so the top and bottom handles set it for
+      // all four: the outline stays an even frame round the words
       const { height } = measureText(a);
-      const air = index === 4 ? ly - height : -ly;
+      const air = (index === 4 ? ly - height : -ly) - (a.background ? a.size * 0.18 : 0);
       return { ...a, air: Math.max(0, Math.min(a.size * 3, air)) };
     }
     if (index === 1 || index === 3 || index === 5) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };
