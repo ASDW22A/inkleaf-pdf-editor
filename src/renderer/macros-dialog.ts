@@ -9,7 +9,7 @@
 
 import type { EditorDoc } from './document';
 import type { Macro, MacroStep, StepKind } from './macros';
-import { addStep, canAddStep, DOCUMENT_STEPS, FINISH_STEPS, OUTPUT_STEPS } from './macros';
+import { addStep, canAddStep, DOCUMENT_STEPS, FINISH_STEPS, OUTPUT_STEPS, parseMacro } from './macros';
 import { h, modal } from './ui';
 import { t } from '../shared/i18n';
 
@@ -129,6 +129,9 @@ export async function macroBuilderDialog(
   host: Parameters<typeof import('./tools').compressDialog>[1],
   existing?: { macro: Macro; folder: string },
 ): Promise<BuilderResult | null> {
+  // A macro that was saved is a macro that can be opened again: the list is
+  // read once, and the window offers it above the fields.
+  const saved = await window.inkleaf.listMacros().catch(() => []);
   let macro: Macro = existing?.macro ?? { id: `macro-${Date.now().toString(36)}`, name: '', steps: [] };
   let folder = existing?.folder ?? '';
   let fileCount = 0;
@@ -138,6 +141,7 @@ export async function macroBuilderDialog(
     const nameInput = h('input', { type: 'text', class: 'field', value: macro.name, placeholder: t('Compress and number') }) as HTMLInputElement;
     const folderLine = h('p', { class: 'field-hint' }, folder ? t('{count} files', { count: fileCount }) : t('No folder chosen'));
 
+    let savedPick: HTMLSelectElement | null = null;
     const stepRow = (step: MacroStep, index: number) => h('div', { class: 'macro-step' },
       h('span', { class: 'macro-step-name' }, t(SHORT[step.kind])),
       h('button', {
@@ -158,6 +162,22 @@ export async function macroBuilderDialog(
     }, t(LABELS[kind])));
 
     const body = h('div', { class: 'macro-builder' },
+      saved.length ? h('div', { class: 'macro-saved' },
+        h('label', { class: 'field-label' }, t('Saved macros')),
+        h('div', { class: 'macro-folder' },
+          (() => {
+            const pick = h('select', { class: 'field-input macro-saved-pick', 'aria-label': t('Saved macros') },
+              ...saved.map((one) => new Option(one.name, one.file))) as HTMLSelectElement;
+            savedPick = pick;
+            return pick;
+          })(),
+          h('button', {
+            class: 'btn btn-small',
+            onclick: (e: Event) => {
+              e.preventDefault();
+              (e.target as HTMLElement).closest('.modal')?.dispatchEvent(new CustomEvent('open'));
+            },
+          }, t('Open')))) : null,
       h('label', { class: 'field-label' }, t('Name')),
       nameInput,
       h('label', { class: 'field-label' }, t('Folder')),
@@ -200,6 +220,7 @@ export async function macroBuilderDialog(
           const root = body.closest('.modal') as HTMLElement | null;
           root?.addEventListener('rebuild', () => closeModal('rebuild'));
           root?.addEventListener('add', ((e: CustomEvent) => closeModal(`add:${e.detail}`)) as EventListener);
+          root?.addEventListener('open', () => closeModal('open'));
         },
         validate: (value) => {
           // whatever the person typed is kept before anything else happens: the
@@ -218,6 +239,16 @@ export async function macroBuilderDialog(
 
     if (answer === 'cancel') return null;
     if (answer === 'rebuild') continue;
+    if (answer === 'open') {
+      const file = savedPick?.value;
+      if (file) {
+        const text = await window.inkleaf.readMacro(file).catch(() => null);
+        const read = text ? parseMacro(text) : { error: t('That macro could not be read.') };
+        if ('error' in read) complaint = t(read.error);
+        else { macro = read.macro; complaint = ''; }
+      }
+      continue;
+    }
     if (answer.startsWith('add:')) {
       const kind = answer.slice(4) as StepKind;
       const allowed = canAddStep(macro, { kind, settings: {} });

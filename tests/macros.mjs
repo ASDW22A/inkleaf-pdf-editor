@@ -83,6 +83,10 @@ check('a trailing slash does not change it',
   check('the report text names the macro', text.includes('Compress and number'));
   check('and names every file', text.includes('a.pdf') && text.includes('b.pdf') && text.includes('c.pdf'));
   check('and counts the outcomes', /Done: 1\s+Skipped: 1\s+Failed: 1/.test(text), text.split('\n')[1]);
+  const sized = reportText(buildReport([
+    { input: 'big.pdf', outcome: 'done', output: 'big.pdf', sizeBefore: 1_500_000, sizeAfter: 840_000 },
+  ]), 'Compress and number');
+  check('a done row says what the file weighed before and after', sized.includes('1.5 MB -> 840 KB'), sized);
 }
 
 // --- 6. the macro as a file ---------------------------------------------

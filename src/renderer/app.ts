@@ -467,6 +467,7 @@ async function offerRecovery() {
 async function runMacroCommand(): Promise<void> {
   const { macroBuilderDialog } = await import('./macros-dialog');
   const { runMacro, defaultOutputDir } = await import('./macros-run');
+  const { sizeText } = await import('./macros');
   const { EditorDoc } = await import('./document');
   const { blankPdf } = await import('./page-tools');
   const { modal, h } = await import('./ui');
@@ -495,7 +496,10 @@ async function runMacroCommand(): Promise<void> {
       buttons: [{ label: t('Stop'), value: 'stop', primary: true }],
       dismissValue: 'stop',
       onOpen: (closeModal) => { closePanel = () => closeModal('stop'); },
-    }).then(() => resolve());
+    // Stop is the only way out of this panel, so closing it is the ask: the
+    // run then stops at the next file or step boundary and the file in hand
+    // writes nothing. Before this, the panel closed and the work went on.
+    }).then(() => { stop = true; resolve(); });
   });
 
   const result = await runMacro(built.macro, listed.folder, listed.files, {
@@ -512,7 +516,9 @@ async function runMacroCommand(): Promise<void> {
       const out = await prepare(bytes, { keepFormFillable: step.settings.keepFormFillable !== false } as never);
       // the row says what the copy is not: a signature in it no longer holds,
       // and protection that was on the original is not on the copy
-      const notes = [out.report.kept.signatures ? 'signature no longer holds' : '', 'protection removed'].filter(Boolean);
+      // only what prepare actually did: it removes a password only when the
+      // file had one, and the runner says so itself from the file's own state
+      const notes = [out.report.kept.signatures ? 'signature no longer holds' : ''].filter(Boolean);
       return { bytes: out.bytes, note: notes.join(', ') };
     },
     convert: async (kind, bytes, d) => {
@@ -539,7 +545,11 @@ async function runMacroCommand(): Promise<void> {
     progress: ({ file, index, total }) => { line.textContent = t('{file} — {done} of {total}', { file, done: index + 1, total }); },
     row: (r) => {
       done++;
-      rows.append(h('p', { class: `macro-row ${r.outcome}` }, `${r.input} — ${r.note ?? (r.outcome === 'done' ? t('Done') : r.outcome)}`));
+      // a row that worked says what the file weighed on both sides
+      const sizes = r.sizeBefore !== undefined && r.sizeAfter !== undefined
+        ? ` · ${t('{before} → {after}', { before: sizeText(r.sizeBefore), after: sizeText(r.sizeAfter) })}`
+        : '';
+      rows.append(h('p', { class: `macro-row ${r.outcome}` }, `${r.input} — ${r.note ?? (r.outcome === 'done' ? t('Done') : r.outcome)}${sizes}`));
     },
   });
 
@@ -4327,7 +4337,9 @@ async function start() {
             }
             const { prepare } = await import('./prepare-to-send');
             const out = await prepare(bytes, { keepFormFillable: step.settings.keepFormFillable !== false } as never);
-            const notes = [out.report.kept.signatures ? 'signature no longer holds' : '', 'protection removed'].filter(Boolean);
+            // only what prepare actually did: it removes a password only when the
+      // file had one, and the runner says so itself from the file's own state
+      const notes = [out.report.kept.signatures ? 'signature no longer holds' : ''].filter(Boolean);
             return { bytes: out.bytes, note: notes.join(', ') };
           },
           convert: async (kind, bytes, d) => {
