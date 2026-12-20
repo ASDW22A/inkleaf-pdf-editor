@@ -40,6 +40,9 @@
   .live .st.run { background: #e9eefb; color: #33477f; }
   .live .st.wait { background: #f1efe6; color: #6f6a5c; }
   .live .meta { margin: 8px 0 0; font-size: 11.5px; color: #8b9a83; }
+  .working { border: 1px solid #efe3d3; background: #fdf8f1; border-radius: 12px; padding: 12px 13px; margin: 0 0 14px; }
+  .working h2 { margin: 0 0 5px; color: #7a5a2c; }
+  .working p { margin: 0; font-size: 13px; color: #4a3a1c; }
   .moves { border-top: 1px solid #e8e4d8; border-bottom: 1px solid #e8e4d8; padding: 14px 0; margin: 0 0 18px; }
   .moves ul { list-style: none; margin: 0; padding: 0; }
   .moves li { display: flex; gap: 10px; padding: 3px 0; font-size: 13px; }
@@ -84,6 +87,11 @@
       <p class="meta" id="liveat"></p>
     </section>
 
+    <section class="working">
+      <h2>شغال دلوقتي</h2>
+      <p id="working">…</p>
+    </section>
+
     <section class="moves">
       <h2>آخر حركة</h2>
       <ul id="activity"></ul>
@@ -106,6 +114,7 @@
 
   var rowsEl = document.getElementById('rows');
   var actEl = document.getElementById('activity');
+  var workingEl = document.getElementById('working');
   var commitsEl = document.getElementById('commits');
   var ciEl = document.getElementById('ci');
   var liveAtEl = document.getElementById('liveat');
@@ -264,6 +273,7 @@
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (data) {
         updatedEl.textContent = data.updatedAt || '';
+        workingEl.textContent = (data.working && data.working.text) || '';
         renderActivity(data.activity);
         renderRows(data.rows);
         checkedEl.textContent = clock();
