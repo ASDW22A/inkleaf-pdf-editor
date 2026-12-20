@@ -146,6 +146,12 @@ jobs:
       - name: The words under a replaced picture
         run: npm run test:cover-content
 
+      # a deleted picture leaves the page it was on, not a black box: an
+      # opaque picture, one with a soft mask, and one on a coloured band, each
+      # saved and read back by poppler
+      - name: A deleted picture leaves the page
+        run: npm run test:picture-removal
+
       # every dialog is one frame: one scroller, a pinned button row, one
       # primary, Tab kept inside, Enter meaning the primary, in both languages
       - name: One frame for every dialog

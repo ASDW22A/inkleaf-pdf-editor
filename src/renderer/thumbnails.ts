@@ -3,7 +3,7 @@ import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { decorMarks } from './decor';
 import { AnnotationMode, pageViewport } from './pdf';
-import { drawAnnots, Transform } from './render';
+import { coverFillFrom, drawAnnots, Transform } from './render';
 import { h, icon, toast } from './ui';
 import type { Viewer } from './viewer';
 import { xfaOf, xfaThumbnail } from './xfa';
@@ -518,7 +518,9 @@ export class Thumbnails extends EventTarget {
     ctx.fillRect(0, 0, t.canvas.width, t.canvas.height);
     if (decor.behind.length) drawAnnots(ctx, viewport.transform as Transform, decor.behind, doc.images);
     ctx.drawImage(t.page, 0, 0);
-    drawAnnots(ctx, viewport.transform as Transform, [...decor.front, ...doc.annots(id)], doc.images);
+    drawAnnots(ctx, viewport.transform as Transform, [...decor.front, ...doc.annots(id)], doc.images, {
+      coverFill: coverFillFrom(t.canvas, viewport.transform as Transform),
+    });
 
     // an XFA form's page is HTML, which a canvas can't show: lay a small,
     // untouchable copy of it over the picture instead

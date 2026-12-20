@@ -12,6 +12,68 @@ export function apply(t: Transform, x: number, y: number): Point {
   return [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]];
 }
 
+/**
+ * The colour to paint a cover with, or null to keep the cover's own colour.
+ * A cover stands in for something the save takes out of the file, so the page
+ * on screen should show what is left underneath it. The save leaves the page
+ * beneath a picture alone; painting the box white shows a white rectangle on a
+ * page that is not white. Reading the page's own colour a couple of pixels
+ * outside the box is what the page will look like there.
+ */
+export type CoverFill = (box: Box) => string | null;
+
+/**
+ * Builds a CoverFill that reads the page out of the canvas it was drawn on.
+ * `source` is that canvas and `transform` maps the same user space the marks
+ * are drawn in to its pixels. Returns null when there is nothing to read: no
+ * canvas, a canvas the browser will not hand back (a cross-origin page), or a
+ * box that falls outside it.
+ */
+export function coverFillFrom(source: HTMLCanvasElement | null, transform: Transform): CoverFill {
+  return (box) => {
+    if (!source || !source.width || !source.height) return null;
+    try {
+      const ctx = source.getContext('2d');
+      if (!ctx) return null;
+      const a = apply(transform, box.x, box.y);
+      const b = apply(transform, box.x + box.w, box.y + box.h);
+      const x0 = Math.floor(Math.min(a[0], b[0]));
+      const y0 = Math.floor(Math.min(a[1], b[1]));
+      const x1 = Math.ceil(Math.max(a[0], b[0]));
+      const y1 = Math.ceil(Math.max(a[1], b[1]));
+      // two device pixels of the page around the box, and nothing inside it:
+      // what is inside is the very thing the cover is hiding
+      const pad = 2;
+      const rx = Math.max(0, x0 - pad);
+      const ry = Math.max(0, y0 - pad);
+      const rw = Math.min(source.width, x1 + pad) - rx;
+      const rh = Math.min(source.height, y1 + pad) - ry;
+      if (rw <= 0 || rh <= 0) return null;
+      const img = ctx.getImageData(rx, ry, rw, rh);
+      const red: number[] = [];
+      const green: number[] = [];
+      const blue: number[] = [];
+      for (let y = 0; y < rh; y++) {
+        for (let x = 0; x < rw; x++) {
+          const px = rx + x;
+          const py = ry + y;
+          if (px >= x0 && px < x1 && py >= y0 && py < y1) continue;
+          const i = (y * rw + x) * 4;
+          if (img.data[i + 3] < 250) continue; // see-through: not the page's colour
+          red.push(img.data[i]);
+          green.push(img.data[i + 1]);
+          blue.push(img.data[i + 2]);
+        }
+      }
+      if (!red.length) return null;
+      const median = (v: number[]) => v.sort((q, w) => q - w)[v.length >> 1];
+      return `rgb(${median(red)}, ${median(green)}, ${median(blue)})`;
+    } catch {
+      return null;
+    }
+  };
+}
+
 export function arrowHead(a: LineAnnot): { tip: Point; left: Point; right: Point; neck: Point } {
   const len = Math.max(a.width * 4, 8);
   const angle = Math.atan2(a.y2 - a.y1, a.x2 - a.x1);
@@ -277,7 +339,7 @@ export type ImageMap = Map<string, CanvasImageSource>;
  * Draws one annotation. The context's transform must already map PDF user
  * space to canvas pixels.
  */
-export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: ImageMap) {
+export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: ImageMap, coverFill?: CoverFill) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -371,7 +433,7 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       // deleted instead of only after the next save.
       ctx.save();
       if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
-      ctx.fillStyle = a.color;
+      ctx.fillStyle = (a.type === 'redact' && a.objectDelete ? coverFill?.(a) : null) ?? a.color;
       ctx.fillRect(a.x, a.y, a.w, a.h);
       ctx.restore();
       break;
@@ -407,7 +469,7 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       // save takes the old picture out with is painted underneath it, so the
       // page shows the replacement in place of the old picture at once
       if (a.cover) {
-        ctx.fillStyle = a.cover.color;
+        ctx.fillStyle = coverFill?.(a.cover) ?? a.cover.color;
         ctx.fillRect(a.cover.x, a.cover.y, a.cover.w, a.cover.h);
       }
       drawImage(ctx, a, images.get(a.asset));
@@ -482,6 +544,8 @@ export interface DrawOptions {
   skip?: Set<string>;
   /** For replacements being edited: draw the cover but not the old text. */
   coverOnly?: Set<string>;
+  /** The page's own colour for a cover, when the page is there to read. */
+  coverFill?: CoverFill;
 }
 
 export function drawAnnots(
@@ -500,7 +564,7 @@ export function drawAnnots(
     target.save();
     target.setTransform(...transform);
     if (!hl) target.globalCompositeOperation = 'multiply';
-    drawAnnot(target, a, images);
+    drawAnnot(target, a, images, options.coverFill);
     target.restore();
   }
   for (const a of annots) {
@@ -511,7 +575,7 @@ export function drawAnnots(
       ctx.fillStyle = a.cover.color;
       ctx.fillRect(a.cover.x, a.cover.y, a.cover.w, a.cover.h);
     } else {
-      drawAnnot(ctx, a, images);
+      drawAnnot(ctx, a, images, options.coverFill);
     }
     ctx.restore();
   }

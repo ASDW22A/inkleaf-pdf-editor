@@ -2,7 +2,7 @@
 import type { EditorDoc } from './document';
 import { decorMarks } from './decor';
 import { AnnotationMode, OPS, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
-import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
+import { coverFillFrom, drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
 import type { HandleSet } from './render';
 import type { ObjectSelection } from './object-tool';
 import { annotBounds, tints } from './geometry';
@@ -1128,9 +1128,13 @@ export class Viewer extends EventTarget {
     const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || alsoChosen.length > 0 || !!onThisPage);
     if (!marks) return;
     const transform = view.deviceTransform;
+    // a cover stands in for something the save takes out of the file, so it is
+    // painted in the page's own colour rather than white (render.ts)
+    const page = view.base && view.base.width ? view.base : null;
     drawAnnots(marks, transform, annots, doc.images, {
       skip: this.hooks.hidden(),
       coverOnly: this.hooks.coverOnly(),
+      coverFill: coverFillFrom(page, transform),
     });
     if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio, this.hooks.handleSet());
     for (const id of alsoChosen) {
