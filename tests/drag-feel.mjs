@@ -271,6 +271,54 @@ async function burstDrag(win, from, { moves = 240, perFrame = 8 } = {}) {
   return { ...cost, budget: Math.ceil(cost.ms / 16) + 2 };
 }
 
+/**
+ * The pause between the press and the picture actually moving. The pointer's
+ * first move is dispatched in the page so the time the app spends handling it
+ * is part of the number, and then the frames until the picture is drawn
+ * somewhere else are counted. This is the number a person feels as lag.
+ */
+async function pressToMove(win, point) {
+  await win.click('#rail [data-tool="select"]');
+  await win.mouse.move(point.x, point.y);
+  // what the press itself costs: the handler runs between these two listeners
+  await win.evaluate(`(() => {
+    window.__pressMs = null;
+    let t0 = 0;
+    window.addEventListener('pointerdown', () => { t0 = performance.now(); }, true);
+    window.addEventListener('pointerdown', () => { window.__pressMs = Math.round(performance.now() - t0); }, false);
+  })()`);
+  await win.mouse.down();
+  const pressMs = await win.evaluate(() => window.__pressMs);
+  // The picture moving is a document update, and the frame after it is the
+  // first one that can show it: both are timed from the pointer's first move.
+  await win.evaluate(`(() => {
+    const doc = window.__inkleaf.getDoc();
+    window.__firstMove = null;
+    window.__firstUpdate = null;
+    const ua = doc.updateAnnot.bind(doc);
+    doc.updateAnnot = (...a) => {
+      const r = ua(...a);
+      if (window.__firstUpdate === null) {
+        window.__firstUpdate = Math.round(performance.now() - window.__t0);
+        requestAnimationFrame(() => {
+          if (window.__firstMove === null) window.__firstMove = Math.round(performance.now() - window.__t0);
+        });
+      }
+      return r;
+    };
+  })()`);
+  await win.evaluate(() => { window.__t0 = performance.now(); });
+  // the real pointer moves eight pixels: everything from here to the frame that
+  // shows the picture somewhere else is the pause a person feels
+  await win.mouse.move(point.x + 8, point.y);
+  const got = await win.waitForFunction(() => window.__firstMove !== null, null, { timeout: 3000 })
+    .then(() => win.evaluate(() => ({ first: window.__firstMove, update: window.__firstUpdate })))
+    .catch(() => ({ first: -1, update: -1 }));
+  await win.mouse.up();
+  await win.waitForTimeout(200);
+  return { ...got, press: pressMs };
+}
+
 /** The cost of one burst drag of the one picture on the page in front. */
 async function dragCost(win, boxed) {
   await win.click('#rail [data-tool="select"]');
@@ -595,6 +643,12 @@ console.log('\nWhat a drag costs on a big page');
   fs.writeFileSync(big, await pdf.save());
   const { app, win, errors } = await launch(big);
   await pastePicture(app, win);
+  const bigPicture = await picture(win);
+  const centre = await pos(win, bigPicture.x + bigPicture.w / 2, bigPicture.y + bigPicture.h / 2);
+  const pause = await pressToMove(win, centre);
+  note('the press, then the first move, on a 2400x3200pt page',
+    `press handler ${pause.press}ms; first move to the document update ${pause.update}ms, to the first frame that can show it ${pause.first}ms`);
+  check('the picture starts moving within two frames of the press', pause.first >= 0 && pause.first <= 34, `${pause.first}ms`);
   const cost = await dragCost(win, await picture(win));
   reportCost('a 2400x3200pt page at 100%', cost);
   check('a drag on a big page touches the document at most once a frame', cost.updates <= cost.budget, `${cost.updates} updates in ${cost.ms}ms, budget ${cost.budget}`);
