@@ -417,8 +417,13 @@ class Writer {
         page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.5, a.size * UNDERLINE_THICKNESS), color: ink, opacity });
       }
     }
-    const hasLetters = /\p{L}/u.test(a.text ?? '');
-    if (hasLetters && written === 0) {
+    // a line whose letters did not become codes is shapes alone: the glyphs
+    // were drawn, and nothing in the file says what they are. One glyph with a
+    // code (a space, a mark) is not enough - the letters are what a reader
+    // searches for.
+    const letters = ((a.text ?? '').match(/\p{L}/gu) ?? []).length;
+    const unreadableLine = letters > 0 && written < letters;
+    if (unreadableLine) {
       // the same harm as a missing face, by another road: the words are drawn
       // and nothing in the file says what they are
       if (!this.options.allowUnsearchableText) throw new UnreadableTextError(1);
