@@ -179,10 +179,17 @@ export class Editor extends EventTarget {
   private ghost: HTMLImageElement | null = null;
   /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
   private cutOuts = new Map<string, HTMLCanvasElement>();
-  /** The four corner grips that widen a text box while it is being typed in. */
+  /** The eight grips that widen a text box while it is being typed in. */
   private grips: Record<string, HTMLDivElement> | null = null;
   /** The box as it was when a grip drag began, so Escape can put it back. */
   private gripFrom: Annot | null = null;
+  /**
+   * A text box's new shape while one of its handles is being dragged, drawn as
+   * an outline over the page. The box itself only takes it when the pointer is
+   * let go, so the words never re-wrap frame by frame under the drag.
+   */
+  private resizeGhost: HTMLDivElement | null = null;
+  private resizeTarget: Annot | null = null;
   /** The picture drawn under the pointer from a copy of the page (see drag-composite.ts). */
   readonly dragComposite = new DragComposite({
     // under the words and the marks, over the page and its own pictures
@@ -1040,6 +1047,17 @@ export class Editor extends EventTarget {
       };
     }
     const bounds = annotBounds(at.annot);
+    this.placeGrips(view, bounds);
+  }
+
+  /**
+   * Puts the eight squares on the corners and edge middles of a box. They are
+   * placed from the box they belong to, so the same call draws them on the
+   * shape a drag is about to give the box (see showResizeGhost).
+   */
+  private placeGrips(view: PageView, bounds: Box) {
+    const grips = this.grips;
+    if (!grips) return;
     // the box's four corners, in CSS pixels, with the grip centred on each
     // centred on the corner or the edge, the way Select draws the same box: a
     // small square that is part of the box, not a chip floating beside it
@@ -1049,15 +1067,15 @@ export class Editor extends EventTarget {
     };
     const midX = bounds.x + bounds.w / 2;
     const midY = bounds.y + bounds.h / 2;
-    Object.assign(this.grips.tl.style, corner(bounds.x, bounds.y + bounds.h));
-    Object.assign(this.grips.tr.style, corner(bounds.x + bounds.w, bounds.y + bounds.h));
-    Object.assign(this.grips.bl.style, corner(bounds.x, bounds.y));
-    Object.assign(this.grips.br.style, corner(bounds.x + bounds.w, bounds.y));
-    Object.assign(this.grips.top.style, corner(midX, bounds.y + bounds.h));
-    Object.assign(this.grips.right.style, corner(bounds.x + bounds.w, midY));
-    Object.assign(this.grips.bottom.style, corner(midX, bounds.y));
-    Object.assign(this.grips.left.style, corner(bounds.x, midY));
-    for (const el of Object.values(this.grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
+    Object.assign(grips.tl.style, corner(bounds.x, bounds.y + bounds.h));
+    Object.assign(grips.tr.style, corner(bounds.x + bounds.w, bounds.y + bounds.h));
+    Object.assign(grips.bl.style, corner(bounds.x, bounds.y));
+    Object.assign(grips.br.style, corner(bounds.x + bounds.w, bounds.y));
+    Object.assign(grips.top.style, corner(midX, bounds.y + bounds.h));
+    Object.assign(grips.right.style, corner(bounds.x + bounds.w, midY));
+    Object.assign(grips.bottom.style, corner(midX, bounds.y));
+    Object.assign(grips.left.style, corner(bounds.x, midY));
+    for (const el of Object.values(grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
   }
 
   private hideGrips() {
@@ -1065,9 +1083,44 @@ export class Editor extends EventTarget {
   }
 
   /**
+   * The shape the box is about to take, drawn where it will be. It is an
+   * outline and nothing more: the words stay exactly where they are until the
+   * pointer comes up, the way a moved object keeps its size until it lands.
+   */
+  private showResizeGhost(view: PageView, annot: Annot) {
+    const bounds = annotBounds(annot);
+    const [ax, ay] = this.viewer.toLocal(view, bounds.x, bounds.y + bounds.h);
+    const [bx, by] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y);
+    let el = this.resizeGhost;
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'text-resize-ghost';
+      this.resizeGhost = el;
+    }
+    if (el.parentElement !== view.overlay) view.overlay.append(el);
+    Object.assign(el.style, {
+      left: `${Math.min(ax, bx)}px`,
+      top: `${Math.min(ay, by)}px`,
+      width: `${Math.abs(bx - ax)}px`,
+      height: `${Math.abs(by - ay)}px`,
+    });
+    // the squares ride along with the outline, so the box he is dragging looks
+    // like the box he will get
+    this.placeGrips(view, bounds);
+  }
+
+  private clearResizeGhost() {
+    this.resizeGhost?.remove();
+    this.resizeGhost = null;
+    this.resizeTarget = null;
+  }
+
+  /**
    * A press on a grip resizes the box the same way Select does, and leaves the
    * typing session open: the caret goes back where it was when the grip is let
-   * go. The box itself is not drawn live, so the words stay in one place.
+   * go. While the grip is held the box does not take the new shape; an outline
+   * follows the pointer and the words stay in one place, so a drag never
+   * re-wraps them frame by frame. The release is what settles it.
    */
   private startGripDrag(e: PointerEvent, index: number) {
     const doc = this.doc;
@@ -1091,6 +1144,7 @@ export class Editor extends EventTarget {
     if (!this.gripFrom || this.drag?.kind !== 'handle') return false;
     const doc = this.doc;
     const at = doc?.findAnnot(this.text.editingId);
+    this.clearResizeGhost();
     if (doc && at) doc.updateAnnot(at.pageId, this.gripFrom);
     this.drag = null;
     this.gripFrom = null;
@@ -1120,7 +1174,10 @@ export class Editor extends EventTarget {
     const doc = this.doc;
     const pageId = drag.view.ref.id;
     this.dropQueuedDrag();
-    if (drag.kind === 'move' || drag.kind === 'handle' || drag.kind === 'turn') {
+    if (drag.kind === 'handle' && this.resizeTarget) {
+      // nothing was applied while the outline was following the pointer
+      this.clearResizeGhost();
+    } else if (drag.kind === 'move' || drag.kind === 'handle' || drag.kind === 'turn') {
       doc?.updateAnnot(pageId, drag.original);
       if (drag.kind === 'move' && drag.hidden) this.viewer.setHidden(pageId, null);
     } else if (drag.kind === 'move-many') {
@@ -2407,11 +2464,19 @@ export class Editor extends EventTarget {
         // a turned picture is resized on its own frame: its box is only what it
         // covers, so a side of that box is not a side of the picture
         const turned = original.type === 'image' && !original.native && (original.angle || 0) % 360 !== 0;
-        doc.updateAnnot(pageId, turned
+        const shaped = turned
           ? dragPictureFrame(original, drag.index, hx, hy, keepRatio)
           : drag.index >= PICTURE_SIDE_START
             ? dragPictureSide(original, drag.index, hx, hy)
-            : dragHandle(original, drag.index, hx, hy, keepRatio));
+            : dragHandle(original, drag.index, hx, hy, keepRatio);
+        // a text box waits for the release: its words would otherwise re-wrap
+        // on every frame of the drag, so only the outline follows the pointer
+        if (original.type === 'text' || original.type === 'replace') {
+          this.resizeTarget = shaped;
+          this.showResizeGhost(drag.view, shaped);
+          break;
+        }
+        doc.updateAnnot(pageId, shaped);
         break;
       }
       case 'ink': {
@@ -2567,6 +2632,12 @@ export class Editor extends EventTarget {
         break;
       case 'handle':
       case 'erase':
+        if (this.resizeTarget) {
+          // let go: the box takes the shape the outline showed, and the words
+          // settle into it in one step
+          doc.updateAnnot(pageId, this.resizeTarget);
+          this.clearResizeGhost();
+        }
         doc.commit();
         if (drag.kind === 'handle' && this.gripFrom) {
           // a grip drag leaves the typing session open: the caret goes back
@@ -2623,7 +2694,10 @@ export class Editor extends EventTarget {
     if (this.drag?.kind === 'crop' || this.drag?.kind === 'linkbox') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
-    else if (this.drag && this.drag.kind !== 'pan') this.doc?.revert();
+    // a text box's drag only ever drew an outline, so there is nothing in the
+    // document to put back and the commit before it is still the right one
+    else if (this.drag && this.drag.kind !== 'pan' && !this.resizeTarget) this.doc?.revert();
+    this.clearResizeGhost();
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');

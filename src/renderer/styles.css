@@ -3577,6 +3577,15 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   touch-action: none;
 }
 .text-grip:hover { background: var(--accent-soft, var(--panel-2)); }
+/* The box's new shape while a handle on a text box is being dragged: the words
+   stay put until the pointer comes up, so the outline is what follows it. */
+.text-resize-ghost {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: rgb(22 104 214 / 5%);
+  z-index: 3;
+}
 
 /* The update, across the bottom of the window. He asked for this in so many
    words: something under the app that shows the download happening, then says

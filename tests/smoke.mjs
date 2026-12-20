@@ -6959,10 +6959,26 @@ async function textGripTest() {
   await win.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
   await win.mouse.down();
   await win.mouse.move(right.x + right.width / 2 - 200, right.y + right.height / 2, { steps: 10 });
+  await win.waitForTimeout(250);
+  // held, the box has not taken the new width and the words have not re-wrapped:
+  // only the outline follows the pointer, and the release is what settles it
+  const held = await box();
+  const heldLines = await lines();
+  const ghost = await win.evaluate(() => {
+    const el = document.querySelector('.text-resize-ghost');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height) };
+  });
+  check('the box and its words wait while the grip is held', held.wrap === before.wrap && heldLines === linesBefore,
+    `${before.wrap} -> ${held.wrap}, ${linesBefore} -> ${heldLines}`);
+  check('and an outline follows the pointer, its right edge under it',
+    !!ghost && Math.abs(ghost.w - 200) <= 6 && ghost.h > 0, JSON.stringify({ ghost, dragged: 200 }));
   await win.mouse.up();
   await win.waitForTimeout(700);
   const widened = await box();
-  check('dragging the grip gives the box a fixed, narrower width', widened.wrap > 0 && widened.wrap < 300, `${before.wrap} -> ${widened.wrap}`);
+  check('letting go settles the width and the words in one step', widened.wrap > 0 && widened.wrap < 300, `${before.wrap} -> ${widened.wrap}`);
+  check('and the outline is gone once the box has taken the shape', (await win.locator('.text-resize-ghost').count()) === 0);
   check('and the words reflow into more lines', (await lines()) > linesBefore, `${linesBefore} -> ${await lines()}`);
   check('the session is still open', await win.isVisible('.text-editor'));
   check('and it is the same box, with the words intact', widened.id === before.id && widened.text === before.text,
@@ -7074,14 +7090,18 @@ async function gripEscapeTest() {
   await win.mouse.move(right.x + right.width / 2 - 180, right.y + right.height / 2, { steps: 8 });
   await win.waitForTimeout(200);
   const during = await box();
+  const heldOutline = await win.locator('.text-resize-ghost').count();
   await win.keyboard.press('Escape');
   await win.waitForTimeout(300);
   const afterEsc = await box();
   await win.mouse.up();
   await win.waitForTimeout(600);
   const afterUp = await box();
-  check('the drag had really changed the width', during.wrap !== before.wrap, `${before.wrap} -> ${during?.wrap}`);
-  check('Escape mid-drag puts the width back where it was', afterEsc.wrap === before.wrap, `${during?.wrap} -> ${afterEsc?.wrap}`);
+  check('the box holds its width while the grip is held', during.wrap === before.wrap, `${before.wrap} -> ${during?.wrap}`);
+  check('and the outline is there to show where it would go', heldOutline === 1, String(heldOutline));
+  check('Escape mid-drag takes the outline away and leaves the width where it was',
+    afterEsc.wrap === before.wrap && (await win.locator('.text-resize-ghost').count()) === 0,
+    `${during?.wrap} -> ${afterEsc?.wrap}`);
   check('and the session is still open, words untouched',
     (await win.isVisible('.text-editor')) && afterUp.text === before.text,
     JSON.stringify({ open: await win.isVisible('.text-editor'), same: afterUp.text === before.text }));
