@@ -25,6 +25,21 @@
   .hint { font-size: 12.5px; color: #8b8677; margin: 0 0 18px; }
   .hint b { font-weight: 600; color: #6f6a5c; }
   h2 { font-size: 15px; margin: 0 0 8px; font-weight: 700; color: #3d3a2f; }
+  .live { border: 1px solid #dfe7dc; background: #f7faf5; border-radius: 12px; padding: 12px 13px 10px; margin: 0 0 14px; }
+  .live .lead { font-size: 12.5px; color: #6b7a63; margin: 0 0 9px; }
+  .live ul { list-style: none; margin: 0 0 8px; padding: 0; }
+  .live li { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 3px 0; font-size: 13px; align-items: baseline; }
+  .live .sha { flex: 0 0 auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #6b7a63; background: #e8efe4; border-radius: 5px; padding: 1px 5px; }
+  .live .subj { flex: 1 1 12em; color: #3d3a2f; direction: ltr; text-align: left; unicode-bidi: isolate; }
+  .live .when { flex: 0 0 auto; color: #8b9a83; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .live .ci { margin: 0; font-size: 13px; color: #3d3a2f; }
+  .live .ci b { font-weight: 600; }
+  .live .st { display: inline-block; border-radius: 5px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+  .live .st.green { background: #e3f2e1; color: #2f6b2a; }
+  .live .st.red { background: #fbe4e1; color: #9b2c1f; }
+  .live .st.run { background: #e9eefb; color: #33477f; }
+  .live .st.wait { background: #f1efe6; color: #6f6a5c; }
+  .live .meta { margin: 8px 0 0; font-size: 11.5px; color: #8b9a83; }
   .moves { border-top: 1px solid #e8e4d8; border-bottom: 1px solid #e8e4d8; padding: 14px 0; margin: 0 0 18px; }
   .moves ul { list-style: none; margin: 0; padding: 0; }
   .moves li { display: flex; gap: 10px; padding: 3px 0; font-size: 13px; }
@@ -58,8 +73,16 @@
   <div class="card">
     <h1>إنكليف: اللي خلص واللي فاضل</h1>
 
-    <p class="updated"><span class="label">آخر تحديث</span><strong id="updated">…</strong></p>
+    <p class="updated"><span class="label">آخر تحديث للنسب</span><strong id="updated">…</strong></p>
     <p class="hint">لو الوقت ده قديم عندك، اعمل تحديث للصفحة. الصفحة بتسأل عن آخر نسخة كل دقيقة، وآخر فحص عندك <b id="checked">…</b>.</p>
+
+    <section class="live">
+      <p class="lead">البلوك ده لايف من GitHub كل دقيقتين، والنسب اللي تحت بتتحدث لما حاجة تنزل فعلًا.</p>
+      <h2>آخر اللي وصل main</h2>
+      <ul id="commits"></ul>
+      <p class="ci" id="ci">…</p>
+      <p class="meta" id="liveat"></p>
+    </section>
 
     <section class="moves">
       <h2>آخر حركة</h2>
@@ -74,18 +97,45 @@
 </main>
 <script>
 (function () {
+  var REPO = 'ASDW22A/inkleaf-pdf-editor';
+  var COMMITS_URL = 'https://api.github.com/repos/' + REPO + '/commits?per_page=4';
+  var RUNS_URL = 'https://api.github.com/repos/' + REPO + '/actions/runs?branch=main&per_page=1';
+  var DATA_EVERY = 60000;   // percentages and the fallback block
+  var COMMITS_EVERY = 120000; // one API call per two minutes
+  var RUNS_EVERY = 240000;    // CI state every four minutes
+
   var rowsEl = document.getElementById('rows');
   var actEl = document.getElementById('activity');
+  var commitsEl = document.getElementById('commits');
+  var ciEl = document.getElementById('ci');
+  var liveAtEl = document.getElementById('liveat');
   var updatedEl = document.getElementById('updated');
   var checkedEl = document.getElementById('checked');
   var footEl = document.getElementById('foot');
 
-  function clock() {
+  var lastGood = { commits: null, run: null, at: null };
+
+  function clock(date) {
+    var d = date || new Date();
     try {
-      return new Date().toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
+      return d.toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' });
     } catch (e) {
-      return new Date().toTimeString().slice(0, 5);
+      return d.toTimeString().slice(0, 5);
     }
+  }
+
+  function when(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var today = new Date();
+    var sameDay = d.toLocaleDateString('ar-EG', { timeZone: 'Africa/Cairo' }) ===
+                  today.toLocaleDateString('ar-EG', { timeZone: 'Africa/Cairo' });
+    var t = clock(d);
+    if (sameDay) return t;
+    try {
+      return d.toLocaleDateString('ar-EG', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'long' }) + ' · ' + t;
+    } catch (e) { return t; }
   }
 
   function renderRows(rows) {
@@ -122,7 +172,94 @@
     actEl.appendChild(frag);
   }
 
-  function load() {
+  function renderCommits(list) {
+    var frag = document.createDocumentFragment();
+    list.forEach(function (c) {
+      var li = document.createElement('li');
+      var sha = document.createElement('span'); sha.className = 'sha'; sha.textContent = c.sha;
+      var subj = document.createElement('span'); subj.className = 'subj'; subj.textContent = c.subject;
+      var w = document.createElement('span'); w.className = 'when'; w.textContent = c.when;
+      li.appendChild(sha); li.appendChild(subj); li.appendChild(w);
+      frag.appendChild(li);
+    });
+    commitsEl.textContent = '';
+    commitsEl.appendChild(frag);
+  }
+
+  function renderRun(run) {
+    if (!run) { ciEl.textContent = ''; return; }
+    var label, cls;
+    if (run.status === 'completed') {
+      if (run.conclusion === 'success') { label = 'أخضر'; cls = 'green'; }
+      else if (run.conclusion === 'cancelled') { label = 'اتلغى'; cls = 'wait'; }
+      else { label = 'أحمر'; cls = 'red'; }
+    } else if (run.status === 'in_progress') { label = 'بيجري'; cls = 'run'; }
+    else if (run.status === 'queued' || run.status === 'waiting' || run.status === 'requested') { label = 'في الانتظار'; cls = 'wait'; }
+    else { label = run.status || '؟'; cls = 'wait'; }
+
+    ciEl.textContent = '';
+    var pre = document.createTextNode('آخر CI على ');
+    var st = document.createElement('span'); st.className = 'st ' + cls; st.textContent = label;
+    var post = document.createTextNode(' · الكوميت ');
+    var sha = document.createElement('span'); sha.className = 'sha'; sha.textContent = run.sha;
+    var rest = document.createTextNode(run.when ? ' · ' + run.when : '');
+    ciEl.appendChild(pre); ciEl.appendChild(st); ciEl.appendChild(post); ciEl.appendChild(sha); ciEl.appendChild(rest);
+  }
+
+  function stamp() {
+    if (lastGood.at) liveAtEl.textContent = 'آخر سحب من GitHub ' + clock(lastGood.at) + (lastGood.stale ? ' · المحاولة الأخيرة مجابتش حاجة' : '');
+  }
+
+  function getJSON(url) {
+    return fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'x=' + Date.now(), {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/vnd.github+json' }
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function loadCommits() {
+    getJSON(COMMITS_URL).then(function (list) {
+      lastGood.commits = list.map(function (c) {
+        return {
+          sha: (c.sha || '').slice(0, 7),
+          subject: ((c.commit && c.commit.message) || '').split('\n')[0],
+          when: when(c.commit && c.commit.author && c.commit.author.date)
+        };
+      });
+      lastGood.at = new Date(); lastGood.stale = false;
+      renderCommits(lastGood.commits); stamp();
+    }).catch(function () {
+      lastGood.stale = true;
+      if (lastGood.commits) { renderCommits(lastGood.commits); }
+      else { commitsEl.textContent = 'مش قادر أجيب من GitHub دلوقتي.'; }
+      stamp();
+    });
+  }
+
+  function loadRun() {
+    getJSON(RUNS_URL).then(function (d) {
+      var r = (d.workflow_runs || [])[0];
+      if (!r) throw new Error('no runs');
+      lastGood.run = {
+        sha: (r.head_sha || '').slice(0, 7),
+        status: r.status,
+        conclusion: r.conclusion,
+        when: when(r.created_at)
+      };
+      lastGood.at = new Date(); lastGood.stale = false;
+      renderRun(lastGood.run); stamp();
+    }).catch(function () {
+      lastGood.stale = true;
+      if (lastGood.run) renderRun(lastGood.run);
+      else ciEl.textContent = 'حالة الـCI مش متاحة دلوقتي.';
+      stamp();
+    });
+  }
+
+  function loadData() {
     fetch('data.json?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (data) {
@@ -136,12 +273,16 @@
       .catch(function () {
         checkedEl.textContent = clock();
         footEl.className = 'err';
-        footEl.textContent = 'مش قادر أجيب آخر نسخة دلوقتي، واللي فوق آخر حاجة وصلت.';
+        footEl.textContent = 'مش قادر أجيب آخر نسخة من النسب دلوقتي، واللي فوق آخر حاجة وصلت.';
       });
   }
 
-  load();
-  setInterval(load, 60000);
+  loadData();
+  loadCommits();
+  loadRun();
+  setInterval(loadData, DATA_EVERY);
+  setInterval(loadCommits, COMMITS_EVERY);
+  setInterval(loadRun, RUNS_EVERY);
 })();
 </script>
 </body>
