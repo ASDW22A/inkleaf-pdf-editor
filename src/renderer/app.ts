@@ -467,11 +467,9 @@ async function offerRecovery() {
  */
 async function runMacroCommand(): Promise<void> {
   const { macroBuilderDialog } = await import('./macros-dialog');
-  const { runMacro, defaultOutputDir } = await import('./macros-run');
-  const { sizeText } = await import('./macros');
   const { EditorDoc } = await import('./document');
   const { blankPdf } = await import('./page-tools');
-  const { modal, h } = await import('./ui');
+  const { modal } = await import('./ui');
 
   const scratch = async () => EditorDoc.open(await blankPdf(595, 842), 'blank.pdf', null);
   const built = await macroBuilderDialog(scratch, toolHost);
@@ -494,6 +492,7 @@ async function runMacroCommand(): Promise<void> {
  */
 async function runMacroPanel(macro: Macro, folder: string): Promise<void> {
   const { runMacro, defaultOutputDir } = await import('./macros-run');
+  const { sizeText } = await import('./macros');
   const { EditorDoc } = await import('./document');
   const { modal, h } = await import('./ui');
   const listed = await api.scanFolder(folder);
