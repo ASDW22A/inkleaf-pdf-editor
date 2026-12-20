@@ -7,20 +7,33 @@
 // of words to remove and add to turn one version into the other (the Myers
 // diff), first line by line and then word by word inside changed lines, which
 // keeps it quick even for long documents.
+//
+// The text it compares is the text as a reader reads it (text-finder.ts): a
+// right-to-left line is put in reading order rather than the order the file
+// drew it, a line drawn one glyph per text item is read as words and not as
+// letters, and each word is folded the way a search folds it (text-search.ts),
+// so harakat, a tatweel, a joined form or an alef written with a hamza are the
+// same word on both sides and never a change.
 
 import { t } from '../shared/i18n';
 import { loadPdf, PDFDocumentProxy } from './pdf';
-import { pageRuns, placeQuad, Quad, runSpan, spanQuad } from './text-finder';
+import { matchQuads, pageLines, placeQuad, Quad, readLine } from './text-finder';
+import { fold } from './text-search';
 import { h, icon } from './ui';
 
 interface Word {
+  /** The word as the page reads it, which is what the list shows. */
   text: string;
+  /** The word folded: what the comparison compares. */
+  key: string;
   page: number;
-  quad: Quad;
+  /** One box per run the word covers; a shaped line draws it a letter at a time. */
+  quads: Quad[];
 }
 
 interface Line {
-  text: string;
+  /** The line's folded words, joined: what the line-by-line pass compares. */
+  key: string;
   words: Word[];
 }
 
@@ -86,14 +99,20 @@ async function linesOf(pdf: PDFDocumentProxy, progress: (n: number) => void): Pr
   const lines: Line[] = [];
   for (let p = 1; p <= pdf.numPages; p++) {
     progress(p);
-    const runs = await pageRuns(await pdf.getPage(p));
-    for (const run of runs) {
+    const page = await pdf.getPage(p);
+    // the page's own lines, each read the way Find reads it: in its own
+    // direction, with a word space where the page leaves one
+    for (const line of await pageLines(page)) {
+      const read = readLine(line);
       const words: Word[] = [];
-      for (const m of run.str.matchAll(/\S+/g)) {
-        const [x0, x1] = runSpan(run, m.index!, m.index! + m[0].length);
-        words.push({ text: m[0], page: p - 1, quad: spanQuad(run, x0, x1) });
+      for (const m of read.text.matchAll(/\S+/g)) {
+        const key = fold(m[0]);
+        // a lone haraka, or the space between two runs, is not a word
+        if (!key) continue;
+        const from = m.index!, to = from + m[0].length;
+        words.push({ text: m[0], key, page: p - 1, quads: matchQuads(read, from, to) });
       }
-      if (words.length) lines.push({ text: words.map((w) => w.text).join(' '), words });
+      if (words.length) lines.push({ key: words.map((w) => w.key).join(' '), words });
     }
   }
   return lines;
@@ -101,7 +120,7 @@ async function linesOf(pdf: PDFDocumentProxy, progress: (n: number) => void): Pr
 
 /** Words removed and added, grouped into changes in reading order. */
 function changes(a: Line[], b: Line[]): Change[] | null {
-  const byLine = diff(a.map((l) => l.text), b.map((l) => l.text), 3000);
+  const byLine = diff(a.map((l) => l.key), b.map((l) => l.key), 3000);
   if (!byLine) return null;
   const out: Change[] = [];
   let removedLines: Line[] = [], addedLines: Line[] = [];
@@ -109,7 +128,7 @@ function changes(a: Line[], b: Line[]): Change[] | null {
     if (!removedLines.length && !addedLines.length) return;
     // within the changed block, find exactly which words differ
     const aw = removedLines.flatMap((l) => l.words), bw = addedLines.flatMap((l) => l.words);
-    const ops = diff(aw.map((w) => w.text), bw.map((w) => w.text), 2000);
+    const ops = diff(aw.map((w) => w.key), bw.map((w) => w.key), 2000);
     if (!ops) {
       out.push({ removed: aw, added: bw });
     } else {
@@ -142,6 +161,12 @@ const excerpt = (words: Word[]) => {
   const text = words.map((w) => w.text).join(' ');
   return text.length > 60 ? `${text.slice(0, 57)}…` : text;
 };
+
+/** Letters that read right to left: Arabic, Hebrew and their joined forms. */
+const RTL = /[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
+
+/** Which way a run of words reads, so the list shows it the way the page does. */
+const directionOf = (text: string) => (RTL.test(text) ? 'rtl' : 'ltr');
 
 /** One side of the comparison: a scrolling column of rendered pages. */
 class Column {
@@ -222,8 +247,8 @@ export async function showComparison(
 
   const marksOld = new Map<number, Quad[]>(), marksNew = new Map<number, Quad[]>();
   for (const c of found ?? []) {
-    for (const w of c.removed) marksOld.set(w.page, [...(marksOld.get(w.page) ?? []), w.quad]);
-    for (const w of c.added) marksNew.set(w.page, [...(marksNew.get(w.page) ?? []), w.quad]);
+    for (const w of c.removed) marksOld.set(w.page, [...(marksOld.get(w.page) ?? []), ...w.quads]);
+    for (const w of c.added) marksNew.set(w.page, [...(marksNew.get(w.page) ?? []), ...w.quads]);
   }
 
   const left = new Column(oldPdf, before.name, 'old');
@@ -250,8 +275,8 @@ export async function showComparison(
     const first = (ws: Word[]) => ws[0];
     const ra = first(c.removed), rb = first(c.added);
     // a pure addition has no words on the left: show the nearest spot there
-    if (ra) left.reveal(ra.page, ra.quad);
-    if (rb) right.reveal(rb.page, rb.quad);
+    if (ra) left.reveal(ra.page, ra.quads[0]);
+    if (rb) right.reveal(rb.page, rb.quads[0]);
     if (!ra && rb) left.reveal(Math.min(rb.page, oldPdf.numPages - 1), undefined);
     if (!rb && ra) right.reveal(Math.min(ra.page, newPdf.numPages - 1), undefined);
     items.forEach((el, k) => el.classList.toggle('current', k === current));
@@ -267,10 +292,12 @@ export async function showComparison(
     count.textContent = t('{count, plural, one {# change} other {# changes}}', { count: found.length });
     found.forEach((c, i) => {
       const page = (c.added[0] ?? c.removed[0]).page + 1;
+      const gone = c.removed.length ? excerpt(c.removed) : '';
+      const came = c.added.length ? excerpt(c.added) : '';
       const el = h('button', { class: 'cmp-item' },
         h('span', { class: 'cmp-item-page' }, t('Page {page}', { page })),
-        c.removed.length ? h('span', { class: 'cmp-del' }, excerpt(c.removed)) : null,
-        c.added.length ? h('span', { class: 'cmp-add' }, excerpt(c.added)) : null);
+        gone ? h('span', { class: 'cmp-del', dir: directionOf(gone) }, gone) : null,
+        came ? h('span', { class: 'cmp-add', dir: directionOf(came) }, came) : null);
       el.addEventListener('click', () => go(i));
       items.push(el);
     });

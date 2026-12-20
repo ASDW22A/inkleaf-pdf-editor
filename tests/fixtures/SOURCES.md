@@ -7,6 +7,13 @@ Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
   replace-and-save test. `tests/fixtures-src/arabic-fold.mjs` writes it
   (`node tests/fixtures-src/arabic-fold.mjs`).
 
+- `arabic-compare-before.pdf`, `arabic-compare-after.pdf`: one Arabic page
+  printed by Chromium, in two versions that differ in four places a reader sees
+  (one word, one number, one line gone, one line added) and in one place a
+  reader does not: the second version writes one sentence with a tatweel where
+  the first has harakat. `tests/fixtures-src/arabic-compare/make.mjs` writes
+  them, for `tests/arabic-compare.mjs`.
+
 - `objects.pdf`: one page with a line of text, an embedded picture, a filled
   rectangle and a shading fill, for the Edit object tests. `tests/fixtures-src/objects.mjs`
   writes it without any dependency (`node tests/fixtures-src/objects.mjs`);

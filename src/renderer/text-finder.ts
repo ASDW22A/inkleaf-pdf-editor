@@ -545,7 +545,7 @@ const RTL = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u074f\u0750-\u077f\u0780-\u07bf\
 const LETTER = /[\p{L}]/u;
 
 /** One line of a page: runs sharing a baseline, in the order the file drew them. */
-interface Line {
+export interface Line {
   y: number;
   size: number;
   runs: TextRun[];
@@ -596,12 +596,9 @@ function gapIsSpace(prev: TextRun, run: TextRun, rtl: boolean): boolean {
 }
 
 /**
- * A page's text, in the order a person reads it. Each line is read in its own
- * direction, so a line the file stores right to left one glyph at a time comes
- * out as the words on the page rather than backwards, and runs that touch are
- * joined without a space.
+ * A page's lines, top to bottom, as pageText reads them.
  */
-export async function pageText(page: PDFPageProxy): Promise<PageText> {
+export async function pageLines(page: PDFPageProxy): Promise<Line[]> {
   const runs = await pageRuns(page);
   // a page set in columns - vertical Chinese is one character per run, down a
   // column - is left in the order the file drew it: grouping by baseline would
@@ -610,33 +607,65 @@ export async function pageText(page: PDFPageProxy): Promise<PageText> {
   const perRun = runs.filter((r) => [...r.str.trim()].length <= 1).length;
   const columned = runs.length > 1 && perRun > runs.length / 2
     && runs.some((r) => CJK.test([...r.str][0] ?? ''));
-  const lines = columned ? [{ y: 0, size: 0, runs: [...runs] }] : linesOf(runs);
+  return columned ? [{ y: 0, size: 0, runs: [...runs] }] : linesOf(runs);
+}
+
+/** One line's text as it reads, with its runs in reading order and where each starts. */
+export interface LineText {
+  text: string;
+  runs: TextRun[];
+  starts: number[];
+}
+
+/**
+ * One line's text in the order a person reads it: a line stored right to left
+ * is turned round, and runs that touch are joined without a space (a gap wider
+ * than a fifth of the letter size is a word space).
+ */
+export function readLine(line: Line): LineText {
+  const rtl = readsRtl(line);
+  const items = rtl ? [...line.runs].sort((a, b) => b.x - a.x) : line.runs;
+  let text = '';
+  const starts: number[] = [];
+  items.forEach((run, i) => {
+    starts.push(text.length);
+    text += run.str;
+    const next = items[i + 1];
+    if (!next) return;
+    if (/\s$/.test(run.str)) return;
+    // no space between two CJK runs, or 上古 split into 上 and 古 could only be found as "上 古"
+    const last = [...run.str].pop() ?? '', first = [...next.str][0] ?? '';
+    if (CJK.test(last) && CJK.test(first)) return;
+    if (gapIsSpace(run, next, rtl)) text += ' ';
+  });
+  return { text, runs: items, starts };
+}
+
+/**
+ * A page's text, in the order a person reads it. Each line is read in its own
+ * direction, so a line the file stores right to left one glyph at a time comes
+ * out as the words on the page rather than backwards, and runs that touch are
+ * joined without a space.
+ */
+export async function pageText(page: PDFPageProxy): Promise<PageText> {
+  const lines = await pageLines(page);
   let text = '';
   const starts: number[] = [];
   const ordered: TextRun[] = [];
   for (const line of lines) {
-    const rtl = readsRtl(line);
-    const items = rtl ? [...line.runs].sort((a, b) => b.x - a.x) : line.runs;
-    items.forEach((run, i) => {
-      starts.push(text.length);
+    const read = readLine(line);
+    read.runs.forEach((run, i) => {
+      starts.push(text.length + read.starts[i]);
       ordered.push(run);
-      text += run.str;
-      const next = items[i + 1];
-      if (!next) return;
-      if (/\s$/.test(run.str)) return;
-      // no space between two CJK runs, or 上古 split into 上 and 古 could only be found as "上 古"
-      const last = [...run.str].pop() ?? '', first = [...next.str][0] ?? '';
-      if (CJK.test(last) && CJK.test(first)) return;
-      if (gapIsSpace(run, next, rtl)) text += ' ';
     });
-    text += ' ';
+    text += read.text + ' ';
   }
   const folded = foldWithMap(text);
   return { text, runs: ordered, starts, norm: folded.text, normMap: folded.map };
 }
 
-/** Shapes covering characters [from, to) of a page's joined text, turned with it. */
-export function matchQuads(pt: PageText, from: number, to: number): Quad[] {
+/** Shapes covering characters [from, to) of a page's (or a line's) joined text, turned with it. */
+export function matchQuads(pt: Pick<PageText, 'runs' | 'starts'>, from: number, to: number): Quad[] {
   const quads: Quad[] = [];
   for (let i = 0; i < pt.runs.length; i++) {
     const start = pt.starts[i], end = start + pt.runs[i].str.length;

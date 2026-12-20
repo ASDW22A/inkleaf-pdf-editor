@@ -1083,6 +1083,52 @@ ride with it is on the branch.
 - **Known gap:** the folder name is shown as the path it is; there is no short
   name for a deep path, and no way to keep a folder from the last session.
 
+## Comparing Arabic - unversioned
+
+- **Behaviour:** Compare read a page the way the file drew it, not the way a
+  person reads it, and an Arabic comparison was wrong four ways at once. A line
+  a browser prints arrives one glyph per text item, and each letter became a
+  word of its own, so a page differing in four places reported 21 changes of
+  single letters ("-ر ش +ج"). The words came back in drawing order, which for
+  Arabic is right to left, so every excerpt read backwards ("-. ع ي ق و ت ل ا").
+  Harakat and a tatweel were characters like any other, so the same sentence
+  typeset again - حرر against حُرِّر - was reported as a change. And a word the
+  file splits across runs was compared in pieces. The same two files now report
+  the four differences a reader would name - one word changed, one number
+  changed, one line gone, one line added - each one whole word or whole line,
+  with no change for the harakat line, and each excerpt shown right to left.
+  The comparison now reads a page the way Find reads it (text-finder.ts): each
+  line in its own direction, a word space where the page leaves one, and every
+  word folded as a search folds it (text-search.ts) - harakat, a tatweel, a
+  joined form, an alef written with a hamza - so what is compared is the word a
+  reader sees, on both sides.
+- **Adaptation:** `pageText` behaves as before and is now built from two pieces
+  the comparison shares: `pageLines(page)` and `readLine(line)` in
+  text-finder.ts, with `matchQuads` taking only the runs and where each starts.
+  In compare.ts a `Word` carries its folded `key` beside the text it shows, a
+  `Line` carries its words' keys, and a word carries one box per run it covers,
+  because a shaped line draws a word a letter at a time: the mark over a changed
+  word is every letter's box, not the first one's. The list sets each excerpt's
+  direction from its own text, so Arabic reads right to left and Latin left to
+  right in the same panel. Nothing user-visible was added, so no new strings.
+- **Tests prove:** `tests/arabic-compare.mjs` (`npm run test:arabic-compare`)
+  on `arabic-compare-before.pdf` and `arabic-compare-after.pdf`, two Arabic
+  pages Chromium printed: 21 changes before the change, 4 after, with the four
+  expected pairs and every excerpt marked `dir="rtl"`; no change mentions the
+  harakat or the tatweel line. The same suite saves the open document with the
+  app's own writer and opens it again: against itself it reports "No
+  differences in the text.", and against the second file it still finds the
+  same four changes, so a file the app wrote reads back the same way a
+  browser's does. Checked beside it: an English pair still reports its four
+  changes word by word (`project/programme`, `12,500/13,500`), and a Latin word
+  changed inside an Arabic paragraph reports only that word.
+- **Not done:** a line is read in the direction most of its letters take, so a
+  Latin phrase inside an Arabic paragraph travels as one piece but a change
+  spanning several of its words is still listed word by word; a word broken
+  across two lines by the layout (a hyphenated break) is compared as two words
+  in one file and one in the other; and Compare still does not compare layout,
+  pictures or annotation, which it says in the empty state.
+
 ## What is not in a build, and why
 
 - **Shaped-line copy order** was held out of 3.4.69 and 3.4.70: the patch's

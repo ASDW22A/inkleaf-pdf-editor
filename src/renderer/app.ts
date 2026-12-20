@@ -4345,6 +4345,9 @@ async function start() {
       },
     },
     debug: {
+      /** The comparison itself, without the file dialog: before and after, as the window would show them. */
+      compare: async (before: { name: string; bytes: Uint8Array }, after: { name: string; bytes: Uint8Array }) =>
+        (await import('./compare')).showComparison(before, after, () => undefined),
       /** The text pieces of a page, the way the Word, HTML, Markdown and Excel exports read them. */
       pieces: async (page: PDFPageProxy) => (await import('./pdf-structure')).pieces(page),
       boxLines: (a: TextAnnot) => boxLines(a),
