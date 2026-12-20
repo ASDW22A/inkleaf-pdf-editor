@@ -786,6 +786,65 @@ guard protecting it; far jump and zoom after that; the compare rework is held
 until its fix joins the glyph fragments before diffing them; Word Count goes in
 with its button; the Arabic-password patch stays out of the queue.
 
+## The text box he can hold, and pages that come back fast - v3.4.99
+
+- **A text box is marked the way he picked it**: a dashed frame through the
+  squares, small hollow squares on the four corners and the four edge middles.
+  The line is stroked through the corner squares' own points rather than round a
+  rect beside them, so the line and the squares are the same points in the same
+  frame and a resize cannot part them.
+- **All eight squares resize the box.** The four in the middle of the edges sent
+  their index to the picture's side-handle path, which returns a picture's box
+  and means nothing to a text box, so they did nothing at all. The top and
+  bottom bars also had each other's sum, so both sat at nothing unless the top
+  one was dragged downwards. A square you can grab that does nothing is the
+  fault class he hates most, and both are gone.
+- **A resize settles when he lets go.** While a handle is held an outline
+  follows the pointer and the words stay exactly where they were; the release
+  gives the box that width and the words settle into it in one step, the rule a
+  moved object already followed.
+- **The box on screen is the box in the file.** The editor laid its lines out at
+  1.6 of the size while the page draws them at 1.2, so the words were spaced
+  differently while they were being typed than they would be in the file. The
+  editor now uses the page's own line height. It also draws no frame and no
+  focus ring of its own: there was one line and one set of squares, and before
+  this the box was drawn three times over - the page's line, the textarea's
+  dashed outline two pixels outside it, and the window's focus ring four pixels
+  outside that - with the squares only on the first.
+- **A page you come back to is a canvas put back, not a second parse.** A drawn
+  page's canvas is kept in a store bounded by pixels (16 million, about 64 MB,
+  which is 20-25 A4 pages at 125% and 8 at 250%), so a 500-page document holds
+  no more of them than a 20-page one. The page asked for draws before its
+  neighbours' previews, the 90 ms scroll settle no longer applies to a page turn
+  or a jump, and the next page is drawn detached while nothing is on screen.
+- **Foxit's pink accent**, light and dark, with one palette switch; the danger
+  red moves to a true red so a destructive control never reads as the accent
+  beside it.
+- **The files he had open come back** on the next start. Every tab that was open
+  returns; when one file is gone, a quiet line names it once with its path and
+  it is dropped from the session file so the next start is silent. A tab he
+  closed is not reopened.
+- **Compare reads a page the way a reader reads it, in Arabic too.** Words come
+  in reading order with a folded key, each changed word is marked with one box
+  per run, and each excerpt takes its direction from its own text.
+
+*Measured:* on a 500-page file, jump to a page never seen 1074 → 459 ms, back to
+a read page 379 → 273 ms, one-page next 295 → 125 ms, and 32 ms inside a page
+whose next page was pre-drawn; pixels identical before and after a page leaves
+and returns, 0 of 556,512 differing. On the settled text box, the line's stroke
+rows are 263-264 and 332-333 and its columns 106-107 and 262-263, with the eight
+squares' centres at 107 and 263 across and 264 and 333 down - every square
+within half a pixel of the line on all four sides.
+
+*Proven:* `tests/picture-removal-shows-page.mjs` (30 checks), the `textedges`
+smoke section (eleven checks: the side bars set the width, the top and bottom
+bars set the air, a Select press picks the box up and its square resizes it, and
+no overlay squares appear during or after a Select resize), `textgrip`,
+`gripescape` and `textwrap` beside it, `tests/reopen-last-file.mjs` (21 checks),
+`tests/arabic-compare.mjs`, `npm run test:theme` (47 checks over 24 contrast
+pairs in both palettes and the system/pick/relaunch switch), and
+`tests/bench/nav.mjs` with its before and after results.
+
 ## A deleted picture leaves the page - v3.4.98
 
 - **Deleting or replacing a picture no longer leaves a hole of some colour.**
