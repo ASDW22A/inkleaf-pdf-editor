@@ -26,6 +26,14 @@ const SETTLE_MS = 90;
 // left most recently keep these; the others make them again if you go back.
 const KEEP_PARSED = 12;
 const KEEP_PREVIEWS = 40;
+// A page that has been drawn is worth keeping: coming back to it is a canvas
+// put back, not a second parse and paint of the same page. What is kept is
+// pixels, so the store is measured in them and bounded: this many is about
+// 64 MB, which is 20-25 A4 pages at 125% zoom, or 8 at 250%. A 500-page
+// document holds no more of them than a 20-page one.
+const KEEP_PIXELS = 16_000_000;
+// and never more pages than this, however small the window is
+const KEEP_RENDERS = 60;
 
 function blankCanvas(cls: string) {
   const c = document.createElement('canvas');
@@ -37,6 +45,77 @@ function blankCanvas(cls: string) {
 /** Frees a canvas's pixel memory straight away. */
 function release(c: HTMLCanvasElement) {
   if (c.width || c.height) c.width = c.height = 0;
+}
+
+/** A page's sharp render, kept after the page has been scrolled away from. */
+interface KeptRender {
+  canvas: HTMLCanvasElement;
+  /** The zoom, rotation and marks the render was made for (PageView.renderedKey). */
+  key: string;
+  /** Device pixels per CSS pixel it was drawn at. */
+  ratio: number;
+  /** The highlights painted into it, so a page whose highlights changed is drawn again. */
+  baked: readonly Annot[];
+  pixels: number;
+}
+
+/**
+ * The sharp renders of pages that have been drawn and then left, least
+ * recently shown first. Bounded by pixels, so what a long document costs here
+ * does not grow with its length: when the next render would go over the bound,
+ * the page shown longest ago gives its pixels back.
+ */
+class KeptRenders {
+  private byPage = new Map<string, KeptRender>();
+  private held = 0;
+
+  constructor(private readonly budget: number) {}
+
+  get pages() {
+    return this.byPage.size;
+  }
+
+  get pixels() {
+    return this.held;
+  }
+
+  /** Takes the render kept for a page, if it was made for the key the page is at now. */
+  take(pageId: string, key: string): KeptRender | null {
+    const kept = this.byPage.get(pageId);
+    if (!kept) return null;
+    // it belongs to the page again: the page keeps it, or hands it back
+    this.byPage.delete(pageId);
+    this.held -= kept.pixels;
+    if (kept.key !== key) {
+      // drawn for another zoom, rotation or set of marks: no use now
+      release(kept.canvas);
+      return null;
+    }
+    return kept;
+  }
+
+  put(pageId: string, kept: KeptRender) {
+    this.drop(pageId);
+    this.byPage.set(pageId, kept);
+    this.held += kept.pixels;
+    for (const old of this.byPage.keys()) {
+      if (this.held <= this.budget && this.byPage.size <= KEEP_RENDERS) break;
+      if (old !== pageId) this.drop(old);
+    }
+  }
+
+  drop(pageId: string) {
+    const kept = this.byPage.get(pageId);
+    if (!kept) return;
+    this.byPage.delete(pageId);
+    this.held -= kept.pixels;
+    release(kept.canvas);
+  }
+
+  /** Drops every kept render, or every one of a page `keep` does not claim. */
+  clear(keep?: (pageId: string) => boolean) {
+    for (const id of [...this.byPage.keys()]) if (!keep?.(id)) this.drop(id);
+  }
 }
 
 /**
@@ -262,6 +341,21 @@ export class PageView {
     return true;
   }
 
+  /**
+   * Draws the page into a canvas of its own and hands it over, without putting
+   * it on the page: this is a page drawn before it is asked for, to be kept for
+   * the moment it is.
+   */
+  async renderKept(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake, baked: readonly Annot[], seeThrough = false): Promise<KeptRender | null> {
+    const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop);
+    const canvas = blankCanvas('page-base');
+    if (!(await this.renderInto(canvas, vp, withForms, bake, seeThrough))) {
+      release(canvas);
+      return null;
+    }
+    return { canvas, key, ratio, baked, pixels: canvas.width * canvas.height };
+  }
+
   /** Drops the sharp layers of a page that's scrolled far away. */
   releaseSharp() {
     this.cancelRender();
@@ -280,6 +374,43 @@ export class PageView {
   releasePreview() {
     release(this.preview);
     this.previewKey = '';
+  }
+
+  /**
+   * Takes the sharp render off the page and hands it over, to be kept for when
+   * the page is shown again. A blank canvas takes its place, so the page keeps
+   * the element it is made of and a render already on its way still has
+   * somewhere to land.
+   */
+  detachSharp(): KeptRender | null {
+    if (!this.renderedKey || !this.base.width || !this.base.height) return null;
+    const kept: KeptRender = {
+      canvas: this.base,
+      key: this.renderedKey,
+      ratio: this.pixelRatio,
+      baked: this.bakedHighlights,
+      pixels: this.base.width * this.base.height,
+    };
+    const blank = blankCanvas('page-base');
+    this.el.replaceChild(blank, this.base);
+    this.base = blank;
+    this.renderedKey = '';
+    this.bakedHighlights = [];
+    return kept;
+  }
+
+  /** Puts a kept render back on the page, as the page was when it was drawn. */
+  adoptSharp(kept: KeptRender): boolean {
+    // a canvas that has been freed holds nothing to put back
+    if (!kept.canvas.width || !kept.canvas.height) return false;
+    this.cancelRender();
+    release(this.base);
+    this.el.replaceChild(kept.canvas, this.base);
+    this.base = kept.canvas;
+    this.pixelRatio = kept.ratio;
+    this.bakedHighlights = kept.baked;
+    this.renderedKey = kept.key;
+    return true;
   }
 
   /** Lays the page's words out over it, once per zoom and rotation. */
@@ -386,6 +517,12 @@ export class Viewer extends EventTarget {
   private textSelectable = false;
   /** Pages scrolled away from, oldest first (see KEEP_PARSED). */
   private left = new Set<string>();
+  /** Sharp renders of pages that have been left, for coming back to (see KEEP_PIXELS). */
+  private kept = new KeptRenders(KEEP_PIXELS);
+  /** The page a scroll of ours is on its way to, until it has been drawn (see scrollToPage). */
+  private asked: string | null = null;
+  /** The page drawn in advance, and the key it was drawn at (see prefetch). */
+  private prefetched = '';
 
   constructor(readonly container: HTMLElement, readonly pagesEl: HTMLElement, private hooks: ViewerHooks) {
     super();
@@ -397,6 +534,7 @@ export class Viewer extends EventTarget {
           this.left.delete(id);
         } else {
           this.near.delete(id);
+          this.keep(id);
           this.views.get(id)?.releaseSharp();
           this.leaving(id);
         }
@@ -417,7 +555,7 @@ export class Viewer extends EventTarget {
       this.scheduleRender(SETTLE_MS);
     }, { passive: true });
     // Scrolling by hand means the page asked for is no longer wanted.
-    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; }, { passive: true });
+    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; this.asked = null; }, { passive: true });
 
     // A press on a page says which page you are on. In two-page view both are
     // on screen, so the press is what tells the one you mean from the other.
@@ -456,6 +594,8 @@ export class Viewer extends EventTarget {
     this.views.clear();
     this.near.clear();
     this.left.clear();
+    this.kept.clear();
+    this.asked = null;
     this.pagesEl.replaceChildren();
     this.liveTarget = null;
     this.doc = doc;
@@ -488,6 +628,7 @@ export class Viewer extends EventTarget {
       view.el.remove();
       this.views.delete(id);
       this.near.delete(id);
+      this.kept.drop(id);
     }
 
     let previous: HTMLElement | null = null;
@@ -711,6 +852,8 @@ export class Viewer extends EventTarget {
   scrollToPage(id: string, smooth = true, down = 0) {
     const view = this.views.get(id);
     if (!view) return;
+    // this page is the one to draw first: it is where the reader is going
+    this.asked = id;
     const into = Math.min(1, Math.max(0, down || 0)) * view.el.offsetHeight;
     if (this.mode === 'single') {
       this.showOnly(id);
@@ -817,6 +960,7 @@ export class Viewer extends EventTarget {
       v.renderedKey = '';
       v.previewKey = '';
     }
+    this.kept.clear();
     this.scheduleRender(0);
   }
 
@@ -839,6 +983,8 @@ export class Viewer extends EventTarget {
       v.previewKey = '';
       any = true;
     }
+    // the pages of this source have changed, the pages of the others have not
+    this.kept.clear((id) => this.views.get(id)?.ref.src !== srcId);
     if (any) this.scheduleRender(0);
   }
 
@@ -861,6 +1007,8 @@ export class Viewer extends EventTarget {
     if (!view || samePicture(view.hidden, hidden)) return;
     view.hidden = hidden;
     view.renderedKey = '';
+    // the kept render shows the picture this one leaves out
+    this.kept.drop(pageId);
     this.scheduleRender(0);
   }
 
@@ -871,6 +1019,7 @@ export class Viewer extends EventTarget {
       if (view.ref.src !== srcId || !view.hidden) continue;
       view.hidden = null;
       view.renderedKey = '';
+      this.kept.drop(view.ref.id);
       any = true;
     }
     if (any) this.scheduleRender(0);
@@ -963,6 +1112,20 @@ export class Viewer extends EventTarget {
         if (this.doc !== doc) return;
         const pages = this.onScreen();
 
+        // pass 0: a page that was drawn before is put back as it was, without
+        // being drawn again (see KEEP_PIXELS)
+        if (await this.bringBack(pages)) continue;
+        if (this.doc !== doc) return;
+
+        // pass 0b: the page the reader asked for comes before the pages
+        // beside it. Turning to a page used to wait for a blurry pass over
+        // every page on screen first, which is a third of the wait.
+        const asked = this.askedFor(pages);
+        if (asked) {
+          if (!(await this.paintSharp(asked))) return;
+          continue;
+        }
+
         // pass 1: previews, so nothing on screen is ever blank for long
         const needPreview = pages.find((v) => !v.renderedKey && v.previewKey !== this.previewKey(v));
         if (needPreview) {
@@ -989,35 +1152,137 @@ export class Viewer extends EventTarget {
         let rendered = false;
         for (const view of pages) {
           const vp = await this.ensurePage(view);
-          const ratio = this.sharpRatio(vp);
-          const key = `${this.scale.toFixed(4)}:${vp.rotation}:${ratio.toFixed(3)}${this.hasBehind(view) ? ':bg' : ''}`;
-          if (view.renderedKey === key) continue;
-          const ratioChanged = view.pixelRatio !== ratio;
-          view.pixelRatio = ratio;
-          if (ratioChanged) this.drawMarks(view);
-          const bake = this.bake(view);
-          const done = await view.renderSharp(key, vp, ratio, view.ref.src === doc.mainSource, bake.fn, this.hasBehind(view));
-          if (!done || this.doc !== doc) return;
-          if (this.textSelectable) view.layOutText(vp);
-          view.bakedHighlights = bake.list;
-          if (view.liveUntilRender) {
-            view.liveUntilRender = false;
-            this.dropLive(view);
-          }
-          if (this.near.has(view.ref.id)) {
-            this.drawMarks(view);
-            this.hooks.afterRender(view);
-          } else {
-            view.releaseSharp();
-          }
+          if (view.renderedKey === this.sharpKey(view, vp, this.sharpRatio(vp))) continue;
+          if (!(await this.paintSharp(view))) return;
           rendered = true;
           break; // re-check order: the user may have scrolled meanwhile
         }
-        if (!rendered) return;
+        if (!rendered) {
+          // nothing on screen is waiting: draw the page after this one, so a
+          // turn to it is a canvas put back (see prefetch). Not waited for: a
+          // scroll that arrives meanwhile must not queue behind it.
+          void this.prefetch();
+          return;
+        }
       }
     } catch (err) {
       console.error('page render failed', err);
     }
+  }
+
+  /** The zoom, rotation and marks a sharp render is made for. */
+  private sharpKey(view: PageView, vp: PageViewport, ratio: number) {
+    return `${this.scale.toFixed(4)}:${vp.rotation}:${ratio.toFixed(3)}${this.hasBehind(view) ? ':bg' : ''}`;
+  }
+
+  /**
+   * Draws one page sharp, with everything it carries, and says whether the
+   * render landed. A page that has left the screen meanwhile keeps its render
+   * for coming back to instead of throwing it away.
+   */
+  private async paintSharp(view: PageView): Promise<boolean> {
+    const doc = this.doc;
+    if (!doc) return false;
+    const vp = await this.ensurePage(view);
+    const ratio = this.sharpRatio(vp);
+    const key = this.sharpKey(view, vp, ratio);
+    const ratioChanged = view.pixelRatio !== ratio;
+    view.pixelRatio = ratio;
+    if (ratioChanged) this.drawMarks(view);
+    const bake = this.bake(view);
+    const done = await view.renderSharp(key, vp, ratio, view.ref.src === doc.mainSource, bake.fn, this.hasBehind(view));
+    if (!done || this.doc !== doc) return false;
+    if (view.ref.id === this.asked) this.asked = null;
+    if (this.textSelectable) view.layOutText(vp);
+    view.bakedHighlights = bake.list;
+    if (view.liveUntilRender) {
+      view.liveUntilRender = false;
+      this.dropLive(view);
+    }
+    if (this.near.has(view.ref.id)) {
+      this.drawMarks(view);
+      this.hooks.afterRender(view);
+    } else {
+      this.keep(view.ref.id);
+      view.releaseSharp();
+    }
+    return true;
+  }
+
+  /**
+   * Puts a kept render back on the page it belongs to, if one is kept for the
+   * zoom, rotation and marks the page is at now. One page per call, so the
+   * order of the pages is looked at again before the next.
+   */
+  private async bringBack(pages: PageView[]): Promise<boolean> {
+    for (const view of pages) {
+      if (view.renderedKey) continue;
+      const vp = await this.ensurePage(view);
+      const kept = this.kept.take(view.ref.id, this.sharpKey(view, vp, this.sharpRatio(vp)));
+      if (!kept || !view.adoptSharp(kept)) continue;
+      if (view.ref.id === this.asked) this.asked = null;
+      if (this.textSelectable) view.layOutText(vp);
+      if (this.near.has(view.ref.id)) {
+        this.drawMarks(view);
+        this.hooks.afterRender(view);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** Keeps a page's sharp render for when the page is shown again. */
+  private keep(pageId: string) {
+    const view = this.views.get(pageId);
+    const kept = view?.detachSharp();
+    if (kept) this.kept.put(pageId, kept);
+  }
+
+  /**
+   * Draws the page after the one being read, into the kept renders, when there
+   * is nothing else to draw. A page turn is then a canvas put back rather than
+   * a page read and painted: the page was drawn before it was asked for.
+   *
+   * One page, and only when nothing on screen is waiting: work done in advance
+   * must never come before work the reader is waiting on. The page already
+   * behind is not drawn this way, because the reader was just on it and its
+   * render is kept already.
+   */
+  private async prefetch(): Promise<void> {
+    const doc = this.doc;
+    if (!doc || this.asked || this.arriving) return;
+    if (!this.currentPageId) return;
+    const next = doc.pages[doc.pageIndex(this.currentPageId) + 1];
+    const view = next ? this.views.get(next.id) : null;
+    // a page beside this one is drawn anyway; one already drawn needs nothing
+    if (!next || !view || this.near.has(next.id) || view.renderedKey) return;
+    const vp = await this.ensurePage(view);
+    if (this.doc !== doc) return;
+    const ratio = this.sharpRatio(vp);
+    const key = this.sharpKey(view, vp, ratio);
+    if (this.prefetched === `${next.id}:${key}`) return;
+    this.prefetched = `${next.id}:${key}`;
+    const bake = this.bake(view);
+    const kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
+    if (!kept || this.doc !== doc) return;
+    this.kept.put(next.id, kept);
+  }
+
+  /**
+   * The page the reader asked for, when there is one: the page a scroll of ours
+   * is going to, or the page a one-page view is showing. Null while they are
+   * scrolling by hand, where the page in the middle changes every frame and a
+   * sharp render per frame is what the settle below exists to avoid.
+   */
+  private askedFor(pages: PageView[]): PageView | null {
+    const id = this.asked ?? (this.mode === 'single' ? this.currentPageId : null);
+    if (!id) return null;
+    return pages.find((v) => v.ref.id === id && !v.renderedKey) ?? null;
+  }
+
+  /** What the kept renders are holding, for the timing script and the tests. */
+  get keptRenders() {
+    return { pages: this.kept.pages, megabytes: Math.round((this.kept.pixels * 4) / 1048576) };
   }
 
   private previewKey(view: PageView) {

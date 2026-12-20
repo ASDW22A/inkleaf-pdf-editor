@@ -1,0 +1,94 @@
+{
+  "file": "nav.pdf",
+  "label": "after2",
+  "pages": 500,
+  "pagesReached": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    104,
+    103,
+    102,
+    101,
+    100,
+    151,
+    152,
+    153,
+    154,
+    155,
+    154,
+    153,
+    152,
+    151,
+    150
+  ],
+  "lastLanded": 106.39999999990687,
+  "next page (PageDown)": 606,
+  "next page (PageDown) runs": [
+    763,
+    583,
+    559,
+    561,
+    563
+  ],
+  "previous page (PageUp)": 561,
+  "previous page (PageUp) runs": [
+    562,
+    563,
+    559,
+    561,
+    561
+  ],
+  "jump far, page never seen": 459,
+  "jump far, page never seen runs": [
+    234,
+    569,
+    761,
+    274
+  ],
+  "back to a page already read": 273,
+  "back to a page already read runs": [
+    157,
+    355,
+    288,
+    290
+  ],
+  "next page (instant)": 76,
+  "next page (instant) runs": [
+    123,
+    81,
+    86,
+    43,
+    49
+  ],
+  "one-page view: next page": 125,
+  "one-page view: next page runs": [
+    229,
+    107,
+    121,
+    55,
+    114
+  ],
+  "one-page view: previous page": 151,
+  "one-page view: previous page runs": [
+    134,
+    153,
+    142,
+    136,
+    192
+  ],
+  "one-page view: back to a page read": 181,
+  "one-page view: back to a page read runs": [
+    237,
+    219,
+    130,
+    138
+  ],
+  "memory: whole app (MB)": 1160,
+  "memory: renderer (MB)": 629,
+  "scroll 20 steps": 3649,
+  "zoom to 2×": 739,
+  "errors": []
+}
