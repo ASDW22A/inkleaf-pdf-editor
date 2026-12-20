@@ -594,10 +594,18 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
     // edges, and a corner says where the box is as well as a bar down the side
     const bar = size;
     const inset = (HANDLE_BORDER * dpr) / 2;
+    // A text box's corner handles sit just outside the box, with its outline
+    // passing between the square and the words: on the edge they eat into the
+    // first and last letter, which is what the box is for reading.
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const out = (size / 2 + 1 * dpr);
     for (const [hx, hy] of shown) {
       const [px, py] = apply(transform, hx, hy);
+      const dx = soft ? (px < cx ? -out : px > cx ? out : 0) : 0;
+      const dy = soft ? (py < cy ? -out : py > cy ? out : 0) : 0;
       ctx.beginPath();
-      ctx.rect(px - size / 2 + inset, py - bar / 2 + inset, size - inset * 2, bar - inset * 2);
+      ctx.rect(px + dx - size / 2 + inset, py + dy - bar / 2 + inset, size - inset * 2, bar - inset * 2);
       ctx.fill();
       ctx.stroke();
     }
