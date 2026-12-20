@@ -10,15 +10,17 @@ import type { PageView, Viewer } from './viewer';
 type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
 
 /**
- * The edit box's own line height, taller than the page's 1.2. Arabic letters
- * carry dots below and vowel marks above the body of the letter, and at 1.2
- * they reach into the line above. The box is where the words are typed, not
- * the page, so it takes the room they need: the page keeps its own line height
- * and nothing here draws anything.
+ * The edit box lays its lines out at the page's own line height, so the words
+ * are spaced while they are typed exactly as they will be on the page: the box
+ * on screen is the box in the file. It used to be 1.6 to give Arabic dots and
+ * vowel marks room, which made the typed words sit further apart than the page
+ * would draw them - the editor was comfortable and wrong. A glyph that reaches
+ * into the line above now reaches in the editor too, because it reaches on the
+ * page.
  */
-const BOX_LINE_HEIGHT = 1.6;
+const BOX_LINE_HEIGHT = LINE_HEIGHT;
 
-/** How far the taller box hangs above the line the page draws first. */
+/** How far the box hangs above the line the page draws first: not at all now. */
 const BOX_LIFT = (BOX_LINE_HEIGHT - LINE_HEIGHT) / 2;
 
 /**

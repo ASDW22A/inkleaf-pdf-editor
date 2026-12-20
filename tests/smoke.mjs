@@ -6945,6 +6945,24 @@ async function textGripTest() {
   await win.keyboard.type('Widening this box has to reflow the words inside it nicely.');
   await win.waitForTimeout(500);
   check('the box being typed in shows four corner grips', (await grips()) === 8, String(await grips()));
+  // what is typed is what the page will draw: the editor lays its lines out at
+  // the page's own line height, not a taller one of its own
+  const editorBox = await win.evaluate(() => {
+    const area = document.querySelector('.text-editor');
+    const cs = getComputedStyle(area);
+    const font = parseFloat(cs.fontSize);
+    return { line: parseFloat(cs.lineHeight), font, height: area.clientHeight, lines: Math.round(area.value.length ? area.scrollHeight / parseFloat(cs.lineHeight) : 1) };
+  });
+  check('the editor spaces its lines as the page does', Math.abs(editorBox.line - editorBox.font * 1.2) < 0.6,
+    JSON.stringify(editorBox));
+  const drawnBox = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    const scale = window.__inkleaf.viewer.scale;
+    return { lines: window.__inkleaf.debug.boxLines(a).length, height: window.__inkleaf.debug.boxLines(a).length * a.size * 1.2 * scale };
+  });
+  check('and the box on screen is as tall as the box the page draws', Math.abs(editorBox.height - (drawnBox.height + 2)) < 2.5,
+    JSON.stringify({ editor: editorBox.height, page: drawnBox.height, lines: drawnBox.lines }));
   if (shots) await win.screenshot({ path: path.join(shots, 'text-grip-typing.png') });
 
   // caret in the middle of a word, then narrow the box with the right grip
