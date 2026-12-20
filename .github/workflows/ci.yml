@@ -113,6 +113,9 @@ jobs:
       - name: The macro builder, pressed
         run: npm run test:macros-builder
 
+      - name: The document's language, in the file
+        run: npm run test:doc-lang
+
       - name: Compress shows the size first
         run: npm run test:compress-estimate
 

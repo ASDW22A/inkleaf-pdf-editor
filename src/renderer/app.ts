@@ -4308,6 +4308,11 @@ async function start() {
     pageRuns: async (page: PDFPageProxy) => (await import('./text-finder')).pageRuns(page),
     /** Opens a PDF the way the app does, without showing it: a proxy whose pages were never drawn. */
     openPdf: async (bytes: Uint8Array) => (await import('./pdf')).loadPdf(bytes),
+    /** What a document says its language is, read the way opening reads it. */
+    docLanguage: async (bytes: Uint8Array) => {
+      const { EditorDoc } = await import('./document');
+      return (await EditorDoc.open(bytes, 'language.pdf', null)).lang;
+    },
     /** A folder search without the dialog, for tests: list it, show the pane, search. */
     searchFolder: async (folder: string, words: string) => {
       const listed = await api.scanFolder(folder);

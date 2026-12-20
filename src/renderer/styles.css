@@ -1230,6 +1230,8 @@ button.form-field {
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
 .facts dt { color: var(--ink-3); }
 .facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* a control in a fact's value keeps to the column it is drawn in */
+.facts dd .doc-lang { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 
 /* Get Started: the built-in AI offered the first time (get-started.ts) */
 .get-started p { margin: 0 0 12px; line-height: 1.5; }

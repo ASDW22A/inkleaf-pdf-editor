@@ -132,7 +132,15 @@ const typed = await win.evaluate(async () => {
 });
 await win.mouse.click(typed.x, typed.y);
 await win.waitForTimeout(500);
-const editing = await win.evaluate(() => !!document.querySelector('.text-editor, .field-input'));
+// what counts is typing starting on the page: an editor, or a field focused
+// there. A control in the properties panel is not that, and the panel is open
+// while this runs.
+const editing = await win.evaluate(() => {
+  if (document.querySelector('.text-editor')) return true;
+  const page = document.querySelector('.page');
+  const active = document.activeElement;
+  return !!page && !!active && page.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+});
 check('and a click where the field was starts no typing', !editing);
 
 check('no page errors', errors.length === 0, errors.join(', '));
