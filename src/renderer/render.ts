@@ -622,8 +622,10 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
       // a square can sit on the line or just outside it, always square-on to
       // the side it belongs to
       if (apart) {
+        // the box counts y up the page, the canvas counts it down: the vertical
+        // step goes the other way, or the top and bottom squares move inside
         px += (hx > midX + 0.01 ? 1 : hx < midX - 0.01 ? -1 : 0) * apart;
-        py += (hy > midY + 0.01 ? 1 : hy < midY - 0.01 ? -1 : 0) * apart;
+        py -= (hy > midY + 0.01 ? 1 : hy < midY - 0.01 ? -1 : 0) * apart;
       }
       ctx.beginPath();
       ctx.rect(px - size / 2 + inset, py - bar / 2 + inset, size - inset * 2, bar - inset * 2);

@@ -1071,7 +1071,10 @@ export class Editor extends EventTarget {
     const corner = (x: number, y: number) => {
       const [lx, ly] = this.viewer.toLocal(view, x, y);
       const dx = x > bounds.x + bounds.w / 2 + 0.01 ? 1 : x < bounds.x + bounds.w / 2 - 0.01 ? -1 : 0;
-      const dy = y > bounds.y + bounds.h / 2 + 0.01 ? 1 : y < bounds.y + bounds.h / 2 - 0.01 ? -1 : 0;
+      // the box's y counts up the page and the screen's counts down it, so the
+      // vertical step is taken the other way round: without this the top and
+      // bottom squares moved inside the box
+      const dy = y > bounds.y + bounds.h / 2 + 0.01 ? -1 : y < bounds.y + bounds.h / 2 - 0.01 ? 1 : 0;
       return { left: `${lx - square / 2 + dx * apart}px`, top: `${ly - square / 2 + dy * apart}px` };
     };
     const midX = bounds.x + bounds.w / 2;
@@ -1109,21 +1112,30 @@ export class Editor extends EventTarget {
       this.resizeGhost = el;
     }
     if (el.parentElement !== view.overlay) view.overlay.append(el);
+    // whole pixels, each edge on its own: half a pixel of offset reads as a
+    // second line beside the box's own, all the way through the drag
+    const left = Math.round(Math.min(ax, bx)), top = Math.round(Math.min(ay, by));
+    const right = Math.round(Math.max(ax, bx)), bottom = Math.round(Math.max(ay, by));
     Object.assign(el.style, {
-      left: `${Math.min(ax, bx)}px`,
-      top: `${Math.min(ay, by)}px`,
-      width: `${Math.abs(bx - ax)}px`,
-      height: `${Math.abs(by - ay)}px`,
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
     });
     // the squares ride along with the outline, so the box he is dragging looks
-    // like the box he will get
-    this.placeGrips(view, bounds);
+    // like the box he will get - but only while a box is being typed in: in
+    // Select they belong to the page's own drawing, and appending them here
+    // left a second set of squares behind after Escape
+    if (this.text.active) this.placeGrips(view, bounds);
   }
 
   private clearResizeGhost() {
     this.resizeGhost?.remove();
     this.resizeGhost = null;
     this.resizeTarget = null;
+    // a ghost that moved the overlay's squares has to put them back where the
+    // box really is, or take them away when no box is open
+    this.layoutGrips();
   }
 
   /**
