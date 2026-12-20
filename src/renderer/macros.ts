@@ -157,7 +157,7 @@ export interface Report {
   done: number;
   skipped: number;
   failed: number;
-  rows: { input: string; outcome: Outcome; output: string; note: string }[];
+  rows: { input: string; outcome: Outcome; output: string; note: string; sizeBefore?: number; sizeAfter?: number }[];
 }
 
 /** The report the person reads, and the same thing written beside the files. */
@@ -167,6 +167,10 @@ export function buildReport(results: readonly FileResult[]): Report {
     outcome: r.outcome,
     output: r.output ?? '',
     note: rowNote(r),
+    // what the file weighed on both sides, kept rather than dropped: a report
+    // that cannot say what a compress step saved is a report of nothing
+    sizeBefore: r.sizeBefore,
+    sizeAfter: r.sizeAfter,
   }));
   return {
     done: results.filter((r) => r.outcome === 'done').length,
@@ -174,6 +178,12 @@ export function buildReport(results: readonly FileResult[]): Report {
     failed: results.filter((r) => r.outcome === 'failed').length,
     rows,
   };
+}
+
+/** A file's size in words, for a report that has to say what a step did. */
+export function sizeText(bytes: number): string {
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e5) / 10} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 }
 
 /** The report as the text file that stays in the output folder. */
@@ -185,7 +195,12 @@ export function reportText(report: Report, macroName: string): string {
   ];
   for (const row of report.rows) {
     const wrote = row.output ? ` -> ${row.output}` : '';
-    lines.push(`${row.input}${wrote}   ${row.note}`);
+    // what the file weighed before and after: the whole point of a compress
+    // step, and the one thing a person wants to see on a row that worked
+    const sizes = row.sizeBefore !== undefined && row.sizeAfter !== undefined
+      ? `   ${sizeText(row.sizeBefore)} -> ${sizeText(row.sizeAfter)}`
+      : '';
+    lines.push(`${row.input}${wrote}${sizes}   ${row.note ?? ''}`.trimEnd());
   }
   return lines.join('\n') + '\n';
 }
