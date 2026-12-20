@@ -149,7 +149,7 @@ fn redact_content(
     let image_names = image_names(doc, resources);
     // pictures are cleaned for both kinds of box; words only for redaction
     let picture_boxes = walk.picture_boxes();
-    let (_, report) = redact::redact_stream(data, &fonts, walk.rects, ctm);
+    let (_, report) = redact::redact_stream_pictures(data, &fonts, walk.rects, ctm, walk.pictures);
     out.removed_glyphs += report.removed_glyphs;
     out.cleaned_images += report.removed_inline_images;
     for f in report.skipped_fonts {
@@ -202,6 +202,7 @@ fn redact_content(
         image_names: &image_names,
         placements: walk.placements,
         used: &mut *walk.used,
+        drop_pictures: walk.pictures,
     };
     let (rewritten, report) = redact::redact_stream_edits(data, &fonts, walk.rects, ctm, edits);
     out.placed += report.placed;
@@ -222,7 +223,10 @@ fn redact_content(
     // picture in its own layer now, or it was taken out altogether, and either
     // way a name left behind would keep its bytes in the file for nothing.
     let mut dropped = false;
-    for (name, _) in &report.drawn {
+    // the pictures the stream draws, and the ones a box took out whole: a name
+    // nothing draws here any more goes, or its bytes would stay in the file
+    // through it
+    for name in report.drawn.iter().map(|(n, _)| n).chain(report.dropped_names.iter()) {
         let still_used = report.drawn.iter().enumerate().any(|(other, (n, _))| {
             n == name && !renames.contains_key(&other) && !lifted.contains(&other)
         });
@@ -232,7 +236,8 @@ fn redact_content(
         }
     }
     if renames.is_empty() && !dropped {
-        return ((own_changed || report.placed > 0).then_some(rewritten), None);
+        let changed = own_changed || report.placed > 0 || report.dropped_pictures > 0;
+        return (changed.then_some(rewritten), None);
     }
     let mut new_resources = resources.clone();
     new_resources.set("XObject", xobjects);

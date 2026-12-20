@@ -2462,6 +2462,31 @@ print(' '.join(pages))
 `, file);
 }
 
+/**
+ * One pixel of a page in grey, read by poppler: 0 is black and 255 is white.
+ * `x` and `y` are in points on the page, with y counted from the bottom.
+ */
+function greyAt(file, x, y) {
+  const prefix = path.join(out, `grey-${Math.random().toString(36).slice(2)}`);
+  execFileSync('pdftoppm', ['-gray', '-r', '72', '-f', '1', '-l', '1', file, prefix]);
+  const name = fs.readdirSync(out).find((n) => n.startsWith(path.basename(prefix)) && n.endsWith('.pgm'));
+  const raw = fs.readFileSync(path.join(out, name));
+  fs.unlinkSync(path.join(out, name));
+  const fields = [];
+  let i = 0;
+  while (fields.length < 4) {
+    while (i < raw.length && [0x20, 0x0a, 0x0d, 0x09].includes(raw[i])) i++;
+    if (raw[i] === 0x23) { while (raw[i] !== 0x0a) i++; continue; }
+    const start = i;
+    while (i < raw.length && raw[i] > 0x20) i++;
+    fields.push(raw.slice(start, i).toString());
+  }
+  i++;
+  const w = Number(fields[1]);
+  const h = Number(fields[2]);
+  return raw[i + (h - 1 - Math.round(y)) * w + Math.round(x)];
+}
+
 /** InkLeaf's own marks stay editable after saving, closing and opening again (issue #42). */
 async function ownMarksTest() {
   console.log('InkLeaf’s marks, editable after reopening');
@@ -6462,7 +6487,14 @@ print(' '.join(out))
   const oldPicture = imageHashes(path.join(fixtures, 'objects.pdf'));
   const left = imageHashes(replaced);
   check('replacing a picture takes the old picture out of the file', !!oldPicture && !left.split(' ').includes(oldPicture), `old ${oldPicture} left ${left}`);
-  check('and the new picture is drawn in its box', pagePictures(replaced).split(' ')[0].startsWith('2|'), pagePictures(replaced));
+  // One picture on the page, and it is the new one, drawn in the box the old
+  // one had: the old picture's drawing left the file with its bytes, so no
+  // cleaned copy of it is left behind. The box is read by a renderer, not by
+  // the resource list, because that is what a reader shows.
+  check('the page holds one picture, the new one', pagePictures(replaced).split(' ')[0].startsWith('1|'), pagePictures(replaced));
+  const inside = greyAt(replaced, box.x + 60 + box.w / 2, box.y + 80 + box.h / 2);
+  const beside = greyAt(replaced, box.x + 60 + box.w + 40, box.y + 80 + box.h / 2);
+  check('and the new picture is drawn in its box', inside < beside - 40, `in the box ${inside}, beside it ${beside}`);
 
   check('no errors', errors.length === 0 && errors2.length === 0, [...errors, ...errors2].join('\n      '));
   await quit(app2, win2);

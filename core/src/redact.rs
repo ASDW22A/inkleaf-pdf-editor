@@ -55,6 +55,15 @@ impl Rect {
         self.contains(x, y)
     }
 
+    /// True when the box covers all of `area`, edges included: a picture the
+    /// box takes out whole, with no rim of it left outside the box.
+    pub fn covers_all(&self, area: [f64; 4]) -> bool {
+        let (lx, hx) = (self.x0.min(self.x1), self.x0.max(self.x1));
+        let (ly, hy) = (self.y0.min(self.y1), self.y0.max(self.y1));
+        let (al, ab, ar, at) = (area[0].min(area[2]), area[1].min(area[3]), area[0].max(area[2]), area[1].max(area[3]));
+        lx <= al + EDGE && ly <= ab + EDGE && hx >= ar - EDGE && hy >= at - EDGE
+    }
+
     /// True when the box covers part of `area` (a glyph's own box), by more
     /// than a hair. Touching an edge alone covers nothing.
     pub fn covers(&self, area: [f64; 4]) -> bool {
@@ -164,6 +173,10 @@ pub struct StreamEdits<'a> {
     pub placements: &'a [Placement],
     /// One flag per placement, set when it was applied.
     pub used: &'a mut Vec<bool>,
+    /// Boxes that take a picture out whole: a picture they cover entirely is
+    /// not drawn at all, so the page beneath it shows through (the box a
+    /// deleted or replaced picture carries, see exporter.ts).
+    pub drop_pictures: &'a [Rect],
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -181,6 +194,13 @@ pub struct StreamReport {
     /// Marked-content ids whose text lost glyphs, so their tags' alt text can go too.
     #[serde(skip)]
     pub touched_mcids: Vec<i64>,
+    /// Pictures a box took out whole: the `Do` was dropped, and the page
+    /// beneath them is what the page shows.
+    pub dropped_pictures: usize,
+    /// Their resource names, so the picture's bytes can leave the file with
+    /// the drawing that showed them.
+    #[serde(skip)]
+    pub dropped_names: Vec<Vec<u8>>,
     /// Pictures drawn somewhere else, from a placement.
     pub placed: usize,
     /// Pictures taken out of the place they were drawn and left for the page
@@ -403,6 +423,18 @@ impl<'a> Redactor<'a> {
             "T*" => self.move_line(0.0, -self.gs.leading),
             "Do" => {
                 let Operand::Name(name) = op.operands.first()?.clone() else { return None };
+                // A box that takes a picture out whole drops the drawing: what
+                // is under the picture is what the page showed there, and
+                // blanking its pixels would leave a black rectangle on a page
+                // that is not black.
+                if !self.edits.drop_pictures.is_empty() {
+                    let area = bounds(&self.gs.ctm, 0.0, 0.0, 1.0, 1.0);
+                    if self.edits.drop_pictures.iter().any(|b| b.covers_all(area)) {
+                        self.report.dropped_pictures += 1;
+                        self.report.dropped_names.push(name.clone());
+                        return Some(Vec::new());
+                    }
+                }
                 let nth = self.report.drawn.len();
                 self.report.drawn.push((name.clone(), self.gs.ctm));
                 let renamed = self.edits.renames.get(&nth).cloned();
@@ -627,7 +659,28 @@ pub fn redact_stream_with(
 ) -> (Vec<u8>, StreamReport) {
     let images = HashSet::new();
     let mut used = Vec::new();
-    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used };
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[] };
+    redact_stream_edits(data, fonts, rects, ctm, edits)
+}
+
+/// Like `redact_stream`, and also drops the drawing of any picture that
+/// `drop_pictures` covers whole, so the page beneath it shows.
+pub fn redact_stream_pictures(
+    data: &[u8],
+    fonts: &HashMap<Vec<u8>, FontMetrics>,
+    rects: &[Rect],
+    ctm: Matrix,
+    drop_pictures: &[Rect],
+) -> (Vec<u8>, StreamReport) {
+    let images = HashSet::new();
+    let mut used = Vec::new();
+    let edits = StreamEdits {
+        renames: &HashMap::new(),
+        image_names: &images,
+        placements: &[],
+        used: &mut used,
+        drop_pictures,
+    };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
 

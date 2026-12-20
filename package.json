@@ -1,7 +1,7 @@
 {
   "name": "inkleaf",
   "productName": "Inkleaf",
-  "version": "3.4.97",
+  "version": "3.4.98",
   "description": "A free, open-source, offline PDF editor: edit text, annotate, sign, fill and build forms, OCR, compress, compare and convert.",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/priyanshdas/inkleaf",
@@ -66,6 +66,7 @@
     "test:drag-feel": "node scripts/build.mjs && xvfb-run -a node tests/drag-feel.mjs",
     "test:move-layer": "node scripts/build.mjs && xvfb-run -a node tests/picture-move-layer.mjs",
     "test:cover-content": "node scripts/build.mjs && xvfb-run -a node tests/picture-cover-keeps-content.mjs",
+    "test:picture-removal": "node scripts/build.mjs && xvfb-run -a node tests/picture-removal-shows-page.mjs",
     "test:scan-routes": "node scripts/build.mjs && xvfb-run -a node tests/scan-dialog-routes.mjs",
     "test:layout-narrow": "node scripts/build.mjs && xvfb-run -a node tests/layout-narrow.mjs",
     "test:arabic-textlayer": "node scripts/build.mjs && xvfb-run -a node tests/arabic-textlayer.mjs",

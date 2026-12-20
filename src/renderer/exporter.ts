@@ -769,11 +769,11 @@ class Writer {
       case 'image': {
         // a picture the file itself drew is moved, not drawn again here
         if (a.native) break;
-        // the box that takes the picture this one replaced out of the file is
-        // painted first, so the saved page shows what the app showed
-        if (a.cover) {
-          page.drawRectangle({ x: a.cover.x, y: a.cover.y, width: a.cover.w, height: a.cover.h, color: color(a.cover.color) });
-        }
+        // the picture this one replaced left the file with the box it carries
+        // (the core drops the drawing whole), so the page beneath it is what
+        // the saved page shows there, the same as the page on screen. Nothing
+        // is painted in its place: a white box would be a white box on a page
+        // that is not white.
         const image = await this.image(a.asset);
         if (!image) break;
         const { lw, lh } = imageLocalSize(a);
