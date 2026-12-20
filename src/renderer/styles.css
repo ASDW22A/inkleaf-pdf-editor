@@ -67,6 +67,20 @@
 
   /* the accent */
   --accent: #1668d6;
+  /* The text box's line and the squares that sit on it: one set of numbers,
+     read by the line drawn on the page and by the squares in the overlay, so
+     the two cannot drift apart. */
+  --box-line: var(--mark);
+  --box-line-width: 1px;
+  --box-line-alpha: 0.45;
+  --box-square: 6px;
+  --box-square-border: 1px;
+  --box-square-line: var(--mark);
+  --box-square-fill: #ffffff;
+  /* how far each square sits from the line: 0 puts its centre on the line */
+  --box-square-offset: 0px;
+  /* eight squares (corners and edge middles) or four (corners only) */
+  --box-handles: eight;
   --accent-soft: #e6effc;
   --accent-ink: #ffffff;
   --danger: #c4314b;
@@ -1031,8 +1045,9 @@ button.form-field {
   margin: 0;
   padding: 0;
   border: 0;
-  outline: 1px dashed var(--mark);
-  outline-offset: 2px;
+  /* no frame of its own: the box is the one line the page draws round the
+     words, and the squares sit on that line */
+  outline: 0;
   background: transparent;
   resize: none;
   overflow: hidden;
@@ -1041,6 +1056,13 @@ button.form-field {
   user-select: text;
   caret-color: currentColor;
   color-scheme: light;
+}
+
+/* The caret is what shows this box has the keyboard. The window's focus ring
+   would draw a second frame two pixels outside the box's own line, which is
+   how the squares came to look like they had left it. */
+.text-editor:focus-visible {
+  box-shadow: none;
 }
 
 .text-hover {
@@ -3567,12 +3589,11 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    hand looks for on any box in this app. */
 .text-grip {
   position: absolute;
-  width: 6px;
-  height: 6px;
-  border: 1px solid var(--mark);
-  border-radius: 2px;
-  background: var(--panel);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+  width: var(--box-square);
+  height: var(--box-square);
+  border: var(--box-square-border) solid var(--box-square-line);
+  border-radius: 1px;
+  background: var(--box-square-fill);
   cursor: ew-resize;
   touch-action: none;
 }

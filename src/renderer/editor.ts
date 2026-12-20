@@ -1058,12 +1058,21 @@ export class Editor extends EventTarget {
   private placeGrips(view: PageView, bounds: Box) {
     const grips = this.grips;
     if (!grips) return;
-    // the box's four corners, in CSS pixels, with the grip centred on each
-    // centred on the corner or the edge, the way Select draws the same box: a
-    // small square that is part of the box, not a chip floating beside it
+    // the square's own size, from the same token the page draws its squares
+    // with, so a square is centred on the line however big the design makes it
+    const tokens = getComputedStyle(document.documentElement);
+    const square = parseFloat(tokens.getPropertyValue('--box-square')) || 6;
+    // the same two numbers the page's own squares use: how far a square sits
+    // from the line, and whether there are four or eight of them
+    const apart = parseFloat(tokens.getPropertyValue('--box-square-offset')) || 0;
+    const four = tokens.getPropertyValue('--box-handles').trim() === 'four';
+    // the box's corners, in CSS pixels, with the square centred on each: a
+    // square that is part of the line, not a chip floating beside it
     const corner = (x: number, y: number) => {
       const [lx, ly] = this.viewer.toLocal(view, x, y);
-      return { left: `${lx - 3}px`, top: `${ly - 3}px` };
+      const dx = x > bounds.x + bounds.w / 2 + 0.01 ? 1 : x < bounds.x + bounds.w / 2 - 0.01 ? -1 : 0;
+      const dy = y > bounds.y + bounds.h / 2 + 0.01 ? 1 : y < bounds.y + bounds.h / 2 - 0.01 ? -1 : 0;
+      return { left: `${lx - square / 2 + dx * apart}px`, top: `${ly - square / 2 + dy * apart}px` };
     };
     const midX = bounds.x + bounds.w / 2;
     const midY = bounds.y + bounds.h / 2;
@@ -1075,6 +1084,8 @@ export class Editor extends EventTarget {
     Object.assign(grips.right.style, corner(bounds.x + bounds.w, midY));
     Object.assign(grips.bottom.style, corner(midX, bounds.y));
     Object.assign(grips.left.style, corner(bounds.x, midY));
+    // corners only when the design says four
+    for (const name of ['top', 'right', 'bottom', 'left']) grips[name].style.display = four ? 'none' : '';
     for (const el of Object.values(grips)) if (el.parentElement !== view.overlay) view.overlay.append(el);
   }
 

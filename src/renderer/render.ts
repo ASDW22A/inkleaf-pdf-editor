@@ -554,17 +554,32 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--mark').trim() || '#1668d6';
-  // A text box is outlined lightly: the words inside it are the mark, and a
-  // heavy dashed frame around them competes with what is being written.
+  const root = getComputedStyle(document.documentElement);
+  const accent = root.getPropertyValue('--mark').trim() || '#1668d6';
+  // The line and the squares are one thing, and the numbers for both come from
+  // the same tokens: the line is stroked from the box's own rect and each
+  // square is centred on that same rect, so they cannot come apart. A text box
+  // is outlined lightly: the words inside it are the mark, and a heavy dashed
+  // frame around them competes with what is being written.
   const soft = a.type === 'text' || a.type === 'replace';
-  ctx.strokeStyle = accent;
-  ctx.globalAlpha = soft ? 0.45 : 1;
-  ctx.lineWidth = (soft ? 1 : 1.25) * dpr;
+  const token = (name: string, fallback: string) => root.getPropertyValue(name).trim() || fallback;
+  const number = (name: string, fallback: number) => {
+    const value = parseFloat(token(name, ''));
+    return Number.isFinite(value) ? value : fallback;
+  };
+  ctx.strokeStyle = soft ? token('--box-line', accent) : accent;
+  ctx.globalAlpha = soft ? number('--box-line-alpha', 0.45) : 1;
+  ctx.lineWidth = (soft ? number('--box-line-width', 1) : 1.25) * dpr;
   if (!soft) ctx.setLineDash([5 * dpr, 4 * dpr]);
   // Select gives a placed picture eight handles and no turning knob: resizing
   // is what that tool does with a picture, and turning stays Edit object's.
-  const shown = handles === 'picture' ? (a.type === 'image' ? pictureFrame(a) : []) : handles === 'annot' ? handlesFor(a) : [];
+  const small = a.type === 'text' || a.type === 'replace';
+  const four = small && token('--box-handles', 'eight') === 'four';
+  const all = handles === 'picture' ? (a.type === 'image' ? pictureFrame(a) : []) : handles === 'annot' ? handlesFor(a) : [];
+  // four squares means the corners only: an edge middle is the one point that
+  // shares a coordinate with the box's own middle
+  const midX = b.x + b.w / 2, midY = b.y + b.h / 2;
+  const shown = four ? all.filter(([hx, hy]) => Math.abs(hx - midX) > 0.01 && Math.abs(hy - midY) > 0.01) : all;
   // a turned picture is outlined as the picture itself, not as the box it
   // covers: the handles sit on that outline, so the outline has to be it
   const turned = handles === 'picture' && a.type === 'image' && (a.angle || 0) % 360 !== 0;
@@ -587,22 +602,29 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
 
   // A text box's own squares are smaller and thinner than a picture's: they
   // mark the corners of the words' box, they are not a frame round a picture.
-  const small = a.type === 'text' || a.type === 'replace';
-  const size = (small ? HANDLE_SIZE * 0.6 : HANDLE_SIZE) * dpr;
-  const border = (small ? 1 : HANDLE_BORDER) * dpr;
+  // a text box's squares come from the same tokens as the line they sit on
+  const size = (small ? number('--box-square', HANDLE_SIZE * 0.6) : HANDLE_SIZE) * dpr;
+  const border = (small ? number('--box-square-border', 1) : HANDLE_BORDER) * dpr;
   if (shown.length) {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = small ? token('--box-square-fill', '#fff') : '#fff';
     // the border is drawn inside the block, so the block stays 8px across
     // however thick the border is, and the white left inside is what reads as
     // a handle on a white page and on a dark picture alike
-    ctx.strokeStyle = accent;
+    ctx.strokeStyle = small ? token('--box-square-line', accent) : accent;
     ctx.lineWidth = border;
     // the same square everywhere, small on a text box: it is centred on the
     // corner, so it reads as part of the box rather than a chip beside it
     const bar = size;
     const inset = border / 2;
+    const apart = (small ? number('--box-square-offset', 0) : 0) * dpr;
     for (const [hx, hy] of shown) {
-      const [px, py] = apply(transform, hx, hy);
+      let [px, py] = apply(transform, hx, hy);
+      // a square can sit on the line or just outside it, always square-on to
+      // the side it belongs to
+      if (apart) {
+        px += (hx > midX + 0.01 ? 1 : hx < midX - 0.01 ? -1 : 0) * apart;
+        py += (hy > midY + 0.01 ? 1 : hy < midY - 0.01 ? -1 : 0) * apart;
+      }
       ctx.beginPath();
       ctx.rect(px - size / 2 + inset, py - bar / 2 + inset, size - inset * 2, bar - inset * 2);
       ctx.fill();
