@@ -7150,6 +7150,70 @@ async function textEdgeTest() {
   await win.evaluate(() => document.documentElement.style.removeProperty('--box-square-offset'));
   await win.evaluate(() => window.__inkleaf.editor.layoutGrips());
 
+  // In Select the squares belong to the selection: a first press picks the box
+  // up, and the squares resize it once it is selected. They used to send their
+  // index to the picture's side-handle path and do nothing at all.
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(500);
+  await win.evaluate(() => window.__inkleaf.editor.setTool('object'));
+  await win.waitForTimeout(400);
+  const boxRect = () => win.evaluate(() => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const d = getDoc();
+    const a = d.annots(d.pages[0].id).find((x) => x.type === 'text');
+    const v = viewer.views.get(d.pages[0].id);
+    const r = v.el.getBoundingClientRect();
+    // the squares sit on the box's own frame, which is the words plus the air
+    const pad = a.air ?? a.size * 0.18;
+    const w = (a.wrap || window.__inkleaf.debug.textWidth(a)) + pad * 2;
+    const h = window.__inkleaf.debug.boxLines(a).length * a.size * 1.2 + pad * 2;
+    const [mx, my] = viewer.toLocal(v, a.x - pad + w / 2, a.y + pad - h / 2);
+    const [rx, ry] = viewer.toLocal(v, a.x - pad + w, a.y + pad - h / 2);
+    return { mid: { x: r.left + mx, y: r.top + my }, right: { x: r.left + rx, y: r.top + ry }, wrap: Math.round(a.wrap ?? 0) };
+  });
+  const pick = await boxRect();
+  await win.mouse.click(pick.mid.x, pick.mid.y);
+  await win.waitForTimeout(500);
+  const picked = await win.evaluate(() => window.__inkleaf.editor.selectedAnnot()?.type ?? null);
+  check('a Select press picks the text box up', picked === 'text', String(picked));
+  await win.mouse.move(pick.right.x, pick.right.y);
+  await win.waitForTimeout(200);
+  const onHandle = await win.evaluate(([x, y]) => {
+    const ed = window.__inkleaf.editor;
+    const { viewer, getDoc } = window.__inkleaf;
+    const d = getDoc();
+    const v = viewer.views.get(d.pages[0].id);
+    const a = d.annots(d.pages[0].id).find((q) => q.type === 'text');
+    return { handle: ed.handleAt(v, x, y), x: Math.round(a.x), tool: ed.tool, selected: ed.selectedAnnot()?.type ?? null };
+  }, [pick.right.x, pick.right.y]);
+  await win.mouse.down();
+  await win.mouse.move(pick.right.x - 60, pick.right.y, { steps: 6 });
+  await win.waitForTimeout(200);
+  await win.mouse.up();
+  await win.waitForTimeout(600);
+  const resized = await boxRect();
+  check('and its right-middle square resizes it', resized.wrap > 0 && resized.wrap < pick.wrap - 10,
+    `${pick.wrap} -> ${resized.wrap} ${JSON.stringify(onHandle)}`);
+
+  // a Select resize must not leave the overlay's squares behind after Escape:
+  // the drag's outline used to append them again, and nothing took them away
+  const second = await boxRect();
+  await win.mouse.move(second.right.x, second.right.y);
+  await win.waitForTimeout(200);
+  await win.mouse.down();
+  await win.mouse.move(second.right.x - 40, second.right.y, { steps: 6 });
+  await win.waitForTimeout(250);
+  // held: the overlay's squares belong to a text session, so a Select resize
+  // must not put them on screen at the outline's corners
+  check('no overlay squares appear during a Select resize',
+    (await win.locator('.text-grip').count()) === 0, String(await win.locator('.text-grip').count()));
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(400);
+  await win.mouse.up();
+  await win.waitForTimeout(500);
+  check('and Escape mid-resize leaves no overlay squares on screen',
+    (await win.locator('.text-grip').count()) === 0, String(await win.locator('.text-grip').count()));
+
   check('no errors', errors.length === 0, JSON.stringify(errors).slice(0, 400));
   await quit(app, win);
 }
