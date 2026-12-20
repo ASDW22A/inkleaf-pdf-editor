@@ -27,7 +27,7 @@ const STANDARD: { font: FontFamily; name: string }[] = [
 
 const BACKGROUNDS = ['#ffffff', '#fff3a3', '#d9f2e4', '#dbeafe', '#fde2e7', '#1a1a1a'];
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72];
-const GAP = 8;
+const GAP = 14;
 
 /** Rough standard-font fallback for an installed family, by its name. */
 function guessStandard(name: string): FontFamily {

@@ -552,9 +552,13 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--mark').trim() || '#1668d6';
+  // A text box is outlined lightly: the words inside it are the mark, and a
+  // heavy dashed frame around them competes with what is being written.
+  const soft = a.type === 'text' || a.type === 'replace';
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.25 * dpr;
-  ctx.setLineDash([5 * dpr, 4 * dpr]);
+  ctx.globalAlpha = soft ? 0.45 : 1;
+  ctx.lineWidth = (soft ? 1 : 1.25) * dpr;
+  if (!soft) ctx.setLineDash([5 * dpr, 4 * dpr]);
   // Select gives a placed picture eight handles and no turning knob: resizing
   // is what that tool does with a picture, and turning stays Edit object's.
   const shown = handles === 'picture' ? (a.type === 'image' ? pictureFrame(a) : []) : handles === 'annot' ? handlesFor(a) : [];
@@ -576,6 +580,7 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
     }
   }
   ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
 
   const size = HANDLE_SIZE * dpr;
   if (shown.length) {
@@ -585,9 +590,9 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
     // a handle on a white page and on a dark picture alike
     ctx.strokeStyle = accent;
     ctx.lineWidth = HANDLE_BORDER * dpr;
-    // a text box is widened by its two ends, so they are drawn as bars down the
-    // side of the box: a thing to grab, not a dot to find
-    const bar = a.type === 'text' ? size * 2.5 : size;
+    // the same small square everywhere: a text box is widened by its two end
+    // edges, and a corner says where the box is as well as a bar down the side
+    const bar = size;
     const inset = (HANDLE_BORDER * dpr) / 2;
     for (const [hx, hy] of shown) {
       const [px, py] = apply(transform, hx, hy);

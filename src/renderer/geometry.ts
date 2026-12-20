@@ -64,7 +64,10 @@ export function userToFrame(f: Frame, ux: number, uy: number): Point {
 function textFrameBox(a: TextAnnot | ReplaceAnnot | CalloutAnnot) {
   const { width, height } = measureText(a);
   const pad = a.background ? a.size * 0.18 : 0;
-  return { x0: -pad, y0: -pad, x1: width + pad, y1: height + pad };
+  // a little room above and below the words even with no background: the box
+  // is what the hand aims at, and words sitting on the line read as cramped
+  const air = a.size * 0.14;
+  return { x0: -pad, y0: -pad - air, x1: width + pad, y1: height + pad + air };
 }
 
 export function textBounds(a: TextAnnot | ReplaceAnnot | CalloutAnnot): Box {
@@ -457,10 +460,13 @@ export function handlesFor(a: Annot): Point[] {
     }
     case 'text':
     case 'replace': {
-      // halfway down the start and the end of the lines; a line lifted out of
-      // the page is widened the same way a text box is
+      // the four corners, small: the box is widened by either end, and the
+      // corners are where a hand looks for a box to drag
       const { width, height } = measureText(a);
-      return [frameToUser(a, 0, height / 2), frameToUser(a, width, height / 2)];
+      return [
+        frameToUser(a, 0, 0), frameToUser(a, width, 0),
+        frameToUser(a, 0, height), frameToUser(a, width, height),
+      ];
     }
     default:
       return [];
@@ -581,7 +587,9 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
     // dragging the start end moves the box too, so the other end stays put
     const width = measureText(a).width;
     const [lx] = userToFrame(a, x, y);
-    if (index === 1) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };
+    // the two corners on the end edge set the width; the two on the start edge
+    // move the box, so the other edge stays where it was
+    if (index === 1 || index === 3) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };
     const start = Math.min(lx, width - MIN_TEXT_WIDTH);
     const [nx, ny] = frameToUser(a, start, 0);
     return { ...a, x: nx, y: ny, wrap: width - start };
