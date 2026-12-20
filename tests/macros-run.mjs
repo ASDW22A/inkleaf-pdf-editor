@@ -103,6 +103,38 @@ check('the size before and after are in the report',
   const stopped = await runMacro(macro, '/in', FILES, deps, { stopped: () => ++n > 3 });
   check('a stop ends the run early', stopped.report.rows.length < 7, `${stopped.report.rows.length} rows`);
   check('and the rows already decided stay', stopped.report.rows.length >= 1);
+
+// Stop is a button, and it has to stop: the files after the one in hand never
+// start, and the file in hand writes nothing when the ask arrives mid-file.
+{
+  const files = [
+    { path: '/in/a.pdf', name: 'a.pdf' },
+    { path: '/in/b.pdf', name: 'b.pdf' },
+    { path: '/in/c.pdf', name: 'c.pdf' },
+  ];
+  const made = new Map();
+  const started = [];
+  const counting = {
+    ...deps,
+    apply: (doc, step) => { started.push(doc.name); applied.push(`${doc.name}:${step.kind}`); },
+    write: async (dir, name, bytes) => { made.set(name, bytes.length); return `${dir}/${name}`; },
+  };
+  const outputs = () => [...made.keys()].filter((n) => n !== 'report.txt');
+
+  // the ask arrives once the first file has been decided
+  const afterOne = await runMacro(macro, '/in', files, counting, { stopped: () => outputs().length >= 1 });
+  check('Stop after the first file leaves the other two unstarted', started.length === 1 && outputs().length === 1, JSON.stringify({ started, made: [...made.keys()] }));
+  check('and the report is the file that ran, not the whole folder', afterOne.report.rows.length === 1, JSON.stringify(afterOne.report.rows.map((r) => r.input)));
+
+  // the ask arrives while the first file's steps are running
+  made.clear();
+  started.length = 0;
+  let asked = false;
+  const midFile = { ...counting, apply: (doc, step) => { asked = true; applied.push(`${doc.name}:${step.kind}`); } };
+  const nothing = await runMacro(macro, '/in', files, midFile, { stopped: () => asked });
+  check('Stop during a file writes nothing for that file', outputs().length === 0, JSON.stringify([...made.keys()]));
+  check('and the run ends with an empty report rather than half a file', nothing.report.rows.length === 0, `${nothing.report.rows.length} rows`);
+}
 }
 
 // a conversion is the last step, and names the output after its new type

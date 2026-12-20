@@ -126,8 +126,9 @@ Three things the main process does with these files (`src/main/main.ts:876-912`)
    step, and a folder ("Give the macro a name.", "Add at least one step.", "Choose a folder
    first.").
 
-Saving keeps the macro as a file. There is no window that lists saved macros in this version:
-the builder starts a new macro each time, and the file is there to keep, copy or send.
+Saving keeps the macro as a file. The builder lists the macros already saved above the fields,
+with **Open** beside the list: choosing one fills the builder with it, so a saved macro is
+something you can come back to, not only a file to keep, copy or send.
 
 **The run** (`runMacro`, `src/renderer/macros-run.ts:66`):
 
@@ -136,9 +137,10 @@ the builder starts a new macro each time, and the file is there to keep, copy or
   Information are skipped).
 - A panel opens, titled with the macro's name, showing the file being worked on and
   "12 of 40", and one line per file as soon as that file is decided. It has one button, Stop.
-- Stop (or Esc) closes that panel. The run itself carries on to the end of the list, and the
-  report appears when it does: the pipeline can stop between steps (`stopped`,
-  `src/renderer/macros-run.ts:43`) but the button is not wired to it yet.
+- Stop (or Esc) closes that panel and stops the run: the file being worked on is abandoned
+  without writing anything, the files after it are never started, and the report covers the
+  files already decided (`stopped`, `src/renderer/macros-run.ts:43`). A stop is not a failure -
+  the rows already decided stay as they are.
 - When the run ends, a Finished window says how many were done, skipped and failed, names the
   output folder, and offers Close and Open the folder.
 
@@ -159,19 +161,19 @@ same name from two subfolders both survive.
 Macro: Compress and number
 Done: 2   Skipped: 1   Failed: 0
 
-a.pdf -> a.pdf   already compact
-b.pdf -> b.pdf   Done
+a.pdf -> a.pdf   1.4 MB -> 1.4 MB   already compact
+b.pdf -> b.pdf   2.1 MB -> 840 KB   Done
 c.pdf   Needs a password
 ```
 
-A row is the input, an arrow and the output when there is one, then what happened. The notes a
-row can carry:
+A row is the input, an arrow and the output when there is one, then what the file weighed
+before and after when it came out, then what happened. The notes a row can carry:
 
 | Note | Means |
 | --- | --- |
 | `Done` | The file came out. |
 | `already compact` | A Compress step ran and the file did not get smaller. |
-| `protection removed` | The file opened with restrictions and the copy does not have them. |
+| `protection removed` | The file opened with a password and the copy does not have one. Only said when the file really had it. |
 | `signature no longer holds` | A Prepare to send step ran on a signed file. |
 | `Needs a password` | The file needs one to open, and a run cannot ask (§4). |
 | `Failed: <message>` | A step threw; the message is the reason. |

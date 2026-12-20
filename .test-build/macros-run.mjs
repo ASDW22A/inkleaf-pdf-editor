@@ -41,7 +41,11 @@ function buildReport(results) {
     input: r.input,
     outcome: r.outcome,
     output: r.output ?? "",
-    note: rowNote(r)
+    note: rowNote(r),
+    // what the file weighed on both sides, kept rather than dropped: a report
+    // that cannot say what a compress step saved is a report of nothing
+    sizeBefore: r.sizeBefore,
+    sizeAfter: r.sizeAfter
   }));
   return {
     done: results.filter((r) => r.outcome === "done").length,
@@ -49,6 +53,10 @@ function buildReport(results) {
     failed: results.filter((r) => r.outcome === "failed").length,
     rows
   };
+}
+function sizeText(bytes) {
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e5) / 10} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
 }
 function reportText(report, macroName) {
   const lines = [
@@ -58,7 +66,8 @@ function reportText(report, macroName) {
   ];
   for (const row of report.rows) {
     const wrote = row.output ? ` -> ${row.output}` : "";
-    lines.push(`${row.input}${wrote}   ${row.note}`);
+    const sizes = row.sizeBefore !== void 0 && row.sizeAfter !== void 0 ? `   ${sizeText(row.sizeBefore)} -> ${sizeText(row.sizeAfter)}` : "";
+    lines.push(`${row.input}${wrote}${sizes}   ${row.note ?? ""}`.trimEnd());
   }
   return lines.join("\n") + "\n";
 }
@@ -247,6 +256,40 @@ check(
   const stopped = await runMacro(macro, "/in", FILES, deps, { stopped: () => ++n > 3 });
   check("a stop ends the run early", stopped.report.rows.length < 7, `${stopped.report.rows.length} rows`);
   check("and the rows already decided stay", stopped.report.rows.length >= 1);
+  {
+    const files = [
+      { path: "/in/a.pdf", name: "a.pdf" },
+      { path: "/in/b.pdf", name: "b.pdf" },
+      { path: "/in/c.pdf", name: "c.pdf" }
+    ];
+    const made = /* @__PURE__ */ new Map();
+    const started = [];
+    const counting = {
+      ...deps,
+      apply: (doc, step) => {
+        started.push(doc.name);
+        applied.push(`${doc.name}:${step.kind}`);
+      },
+      write: async (dir, name, bytes) => {
+        made.set(name, bytes.length);
+        return `${dir}/${name}`;
+      }
+    };
+    const outputs = () => [...made.keys()].filter((n2) => n2 !== "report.txt");
+    const afterOne = await runMacro(macro, "/in", files, counting, { stopped: () => outputs().length >= 1 });
+    check("Stop after the first file leaves the other two unstarted", started.length === 1 && outputs().length === 1, JSON.stringify({ started, made: [...made.keys()] }));
+    check("and the report is the file that ran, not the whole folder", afterOne.report.rows.length === 1, JSON.stringify(afterOne.report.rows.map((r) => r.input)));
+    made.clear();
+    started.length = 0;
+    let asked = false;
+    const midFile = { ...counting, apply: (doc, step) => {
+      asked = true;
+      applied.push(`${doc.name}:${step.kind}`);
+    } };
+    const nothing = await runMacro(macro, "/in", files, midFile, { stopped: () => asked });
+    check("Stop during a file writes nothing for that file", outputs().length === 0, JSON.stringify([...made.keys()]));
+    check("and the run ends with an empty report rather than half a file", nothing.report.rows.length === 0, `${nothing.report.rows.length} rows`);
+  }
 }
 {
   written.clear();
