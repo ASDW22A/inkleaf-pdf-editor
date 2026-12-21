@@ -400,7 +400,7 @@ async function choosePages(
   const slider = h('input', { class: 'print-slider', type: 'range', min: '1', max: String(Math.max(1, total())), value: String(shown + 1), 'aria-label': t('Page') }) as HTMLInputElement;
   const counter = h('div', { class: 'print-counter' }, pageField, h('span', { class: 'print-of' }, '/', totalText));
   const pager = h('div', { class: 'print-pager' }, previous, counter, next);
-  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), facts, stage, progressLine, pager, slider);
+  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, progressLine, pager, slider, facts);
 
   /** The size the preview draws at: the page fitted to the pane, at twice the pixels. */
   const fitTo = (size: { w: number; h: number }) => {
