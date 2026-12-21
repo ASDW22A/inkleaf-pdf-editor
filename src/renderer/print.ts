@@ -16,6 +16,7 @@ import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
   scaledPages, usesInches, type PagePicture, type PerSheet, type PrintSettings,
 } from './print-layout';
+import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
 import { h, icon, modal, type ModalHandle } from './ui';
 
@@ -558,7 +559,7 @@ async function choosePages(
   const printerNote = h('p', { class: 'field-hint print-printer-note', hidden: true });
   let deviceName = '';
   const loadPrinters = async () => {
-    const list = (await window.inkleaf.printers?.().catch(() => [])) ?? [];
+    const list = (await window.inkleaf.printers?.().catch((err) => { logCaught('print.ts (anon)', err); return []; })) ?? [];
     printerSelect.replaceChildren();
     if (!list.length) {
       // nothing to choose: the system's own dialog is what asks for one

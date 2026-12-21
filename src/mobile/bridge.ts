@@ -29,6 +29,7 @@ import { AI_PROVIDERS, AiProvider, AiProviderId, checkServerUrl, providerById } 
 import type {
   AiConfig, AiStatus, AppInfo, CopyKind, InkleafApi, MenuCommand, OpenedFile, PickedFile, RecentFile, RecoveredFile, ThemeSetting,
 } from '../shared/api';
+import { logCaught } from './debug-log';
 import { CONVERTIBLE } from '../shared/api';
 import { t, UI_LANGUAGES } from '../shared/i18n';
 import { createLink } from './link-client';
@@ -84,14 +85,16 @@ const store = {
     try {
       const raw = localStorage.getItem(`inkleaf.${key}`);
       return raw === null ? fallback : (JSON.parse(raw) as T);
-    } catch {
+    } catch (err) {
+      logCaught('bridge.ts get', err);
       return fallback;
     }
   },
   set(key: string, value: unknown) {
     try {
       localStorage.setItem(`inkleaf.${key}`, JSON.stringify(value));
-    } catch {
+    } catch (err) {
+      logCaught('bridge.ts set', err);
       // storage full or unavailable: the setting just isn't remembered
     }
   },
@@ -251,7 +254,8 @@ const aiMock = () => platform === 'web' && store.get('ai-mock', false);
 async function aiKey(id: AiProviderId): Promise<string> {
   try {
     return String((await SecureStorage.get(keyName(id))) ?? '');
-  } catch {
+  } catch (err) {
+    logCaught('bridge.ts aiKey', err);
     return '';
   }
 }
@@ -340,7 +344,8 @@ function loadCatalog(): { locale: string; strings: Record<string, string> } {
     request.send();
     const parsed = JSON.parse(request.responseText) as { strings?: Record<string, string> };
     return { locale: wanted, strings: parsed.strings ?? {} };
-  } catch {
+  } catch (err) {
+    logCaught('bridge.ts loadCatalog', err);
     return { locale: 'en', strings: {} };
   }
 }
@@ -413,7 +418,7 @@ const api: InkleafApi & {
   },
   async removePacks(prefix) {
     for (const name of Object.keys(PACK_FILES)) {
-      if (name.startsWith(prefix)) await Filesystem.deleteFile({ path: `${PACKS}/${name}`, directory: Directory.Data }).catch(() => {});
+      if (name.startsWith(prefix)) await Filesystem.deleteFile({ path: `${PACKS}/${name}`, directory: Directory.Data }).catch((err) => { logCaught('bridge.ts removePacks', err); });
     }
   },
   onPackProgress(fn) {
@@ -571,7 +576,7 @@ const api: InkleafApi & {
     return listModels(nativeHttp, provider, url, key);
   },
   async aiRemoveKey(id) {
-    await SecureStorage.remove(keyName(id)).catch(() => {});
+    await SecureStorage.remove(keyName(id)).catch((err) => { logCaught('bridge.ts aiRemoveKey', err); });
     const stored = aiStored();
     delete stored.hasKey[id];
     store.set('ai', stored);
@@ -624,7 +629,7 @@ const api: InkleafApi & {
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     await writeData(`${BACKUPS}/${id}.pdf`, data);
     const list = [{ id, name: baseName(path), savedAt: Date.now(), size: data.length }, ...store.get<BackupEntry[]>('backups', [])];
-    for (const old of list.splice(40)) await Filesystem.deleteFile({ path: `${BACKUPS}/${old.id}.pdf`, directory: Directory.Data }).catch(() => {});
+    for (const old of list.splice(40)) await Filesystem.deleteFile({ path: `${BACKUPS}/${old.id}.pdf`, directory: Directory.Data }).catch((err) => { logCaught('bridge.ts backupOriginal', err); });
     store.set('backups', list);
   },
   openBackups() {},
@@ -647,7 +652,7 @@ const api: InkleafApi & {
     const all = store.get<Record<string, RecoveredFile>>('recovery', {});
     delete all[id];
     store.set('recovery', all);
-    Filesystem.deleteFile({ path: `${RECOVERY}/${id}.pdf`, directory: Directory.Data }).catch(() => {});
+    Filesystem.deleteFile({ path: `${RECOVERY}/${id}.pdf`, directory: Directory.Data }).catch((err) => { logCaught('bridge.ts clearRecovery', err); });
   },
   async recoveries() {
     // only offer what's left from before this launch
@@ -790,7 +795,7 @@ async function prepare() {
     const { uri } = await Filesystem.getUri({ path: PACKS, directory: Directory.Data });
     filesRoot = uri;
     api.packBase = `${Capacitor.convertFileSrc(uri)}/`;
-    await installBundledOcr().catch(() => {});
+    await installBundledOcr().catch((err) => { logCaught('bridge.ts prepare', err); });
 
     // with native screens, the app handles the back button itself
     if (!engine) App.addListener('backButton', ({ canGoBack }) => {

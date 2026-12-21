@@ -10,6 +10,7 @@
 import { MENU } from '../shared/commands';
 import { t } from '../shared/i18n';
 import { h, icon, modal } from './ui';
+import { logCaught } from './debug-log';
 
 export type QatKind = 'command' | 'tool' | 'menu';
 
@@ -89,7 +90,8 @@ export function loadQat(): QatItem[] {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULTS.map(cloneItem);
     return parsed.filter(isItem).map(cloneItem);
-  } catch {
+  } catch (err) {
+    logCaught('qat.ts loadQat', err);
     return DEFAULTS.map(cloneItem);
   }
 }
@@ -97,7 +99,8 @@ export function loadQat(): QatItem[] {
 export function saveQat(items: QatItem[]): void {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(items.map(cloneItem)));
-  } catch {
+  } catch (err) {
+    logCaught('qat.ts saveQat', err);
     // only a convenience: it's just not remembered
   }
 }

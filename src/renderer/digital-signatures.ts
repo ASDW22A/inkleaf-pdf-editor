@@ -26,6 +26,7 @@ import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { t } from '../shared/i18n';
 import type { SignatureInfo } from './core';
+import { logCaught } from './debug-log';
 
 const OID = {
   data: '1.2.840.113549.1.7.1',
@@ -308,7 +309,8 @@ export function trustedFingerprints(): Set<string> {
   try {
     const list = JSON.parse(localStorage.getItem(TRUST_KEY) ?? '[]') as { fingerprint: string }[];
     return new Set(list.map((x) => x.fingerprint));
-  } catch {
+  } catch (err) {
+    logCaught('digital-signatures.ts trustedFingerprints', err);
     return new Set();
   }
 }
@@ -318,7 +320,8 @@ export function trustSigner(details: CertificateDetails) {
     const list = JSON.parse(localStorage.getItem(TRUST_KEY) ?? '[]') as { fingerprint: string; name: string }[];
     if (!list.some((x) => x.fingerprint === details.fingerprint)) list.push({ fingerprint: details.fingerprint, name: details.name });
     localStorage.setItem(TRUST_KEY, JSON.stringify(list));
-  } catch {
+  } catch (err) {
+    logCaught('digital-signatures.ts trustSigner', err);
     // storage refused: it's trusted for now only
   }
 }

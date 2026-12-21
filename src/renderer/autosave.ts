@@ -14,6 +14,7 @@
 
 import type { EditorDoc } from './document';
 import { newId } from './geometry';
+import { logCaught } from './debug-log';
 
 const KEY = 'inkleaf.autosave';
 /** Quiet time after the last change before auto-saving. */
@@ -59,7 +60,8 @@ export class AutoSave {
     let saved: string | null = null;
     try {
       saved = localStorage.getItem(KEY);
-    } catch {
+    } catch (err) {
+      logCaught('autosave.ts readEnabled', err);
       // storage unavailable: default on
     }
     // Saving happens when you save, and closing with changes asks. Constant
@@ -73,7 +75,8 @@ export class AutoSave {
     this.enabled = on;
     try {
       localStorage.setItem(KEY, on ? 'on' : 'off');
-    } catch {
+    } catch (err) {
+      logCaught('autosave.ts setEnabled', err);
       // fine
     }
     if (on) for (const doc of this.host.docs()) this.schedule(doc);

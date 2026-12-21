@@ -23,6 +23,7 @@ import { pageViewport } from './pdf';
 import { drawAnnots, type Transform } from './render';
 import { h, icon, imageFileToDataUrl, modal, promptDialog } from './ui';
 import type { Annot, Band, Decor, FontFamily, HeaderFooter, ImageAnnot, PageNumbers, PageRange, PageRef, TextAnnot, Watermark } from './types';
+import { logCaught } from './debug-log';
 
 /** Which of the two the window is adding, or changing. */
 export type WatermarkLayer = 'watermark' | 'background';
@@ -386,7 +387,8 @@ function readTemplates(): SavedTemplate[] {
   try {
     const raw = JSON.parse(localStorage.getItem(TEMPLATES_KEY) ?? '[]');
     return Array.isArray(raw) ? raw.filter((x) => isRecord(x) && typeof x.name === 'string') : [];
-  } catch {
+  } catch (err) {
+    logCaught('watermark.ts readTemplates', err);
     return [];
   }
 }
@@ -394,7 +396,8 @@ function readTemplates(): SavedTemplate[] {
 function writeTemplates(list: SavedTemplate[]) {
   try {
     localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list));
-  } catch {
+  } catch (err) {
+    logCaught('watermark.ts writeTemplates', err);
     // a full or locked store just means no templates; the watermark still works
   }
 }

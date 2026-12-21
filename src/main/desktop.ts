@@ -15,7 +15,7 @@
 import { t } from '../shared/i18n';
 import { app, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import { execFile } from 'node:child_process';
-import { logDebug } from './debug-log';
+import { logDebug, logCaught } from './debug-log';
 import { existsSync, mkdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -565,7 +565,7 @@ export async function applyDesktopSettings(change: Partial<DesktopSettings>): Pr
     if (typeof change[key] === 'boolean') clean[key] = change[key];
   }
   host.write(clean);
-  if (clean.startAtLogin !== undefined) await setLogin(clean.startAtLogin).catch(() => {});
+  if (clean.startAtLogin !== undefined) await setLogin(clean.startAtLogin).catch((err) => { logCaught('desktop.ts applyDesktopSettings', err); });
   if (clean.openDownloads !== undefined) {
     if (clean.openDownloads) watchDownloads();
     else stopWatchingDownloads();

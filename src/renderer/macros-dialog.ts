@@ -12,6 +12,7 @@ import type { Macro, MacroStep, StepKind } from './macros';
 import { addStep, canAddStep, DOCUMENT_STEPS, FINISH_STEPS, OUTPUT_STEPS, parseMacro } from './macros';
 import { h, modal } from './ui';
 import { t } from '../shared/i18n';
+import { logCaught } from './debug-log';
 
 export interface BuilderResult {
   macro: Macro;
@@ -131,7 +132,7 @@ export async function macroBuilderDialog(
 ): Promise<BuilderResult | null> {
   // A macro that was saved is a macro that can be opened again: the list is
   // read once, and the window offers it above the fields.
-  const saved = await window.inkleaf.listMacros().catch(() => []);
+  const saved = await window.inkleaf.listMacros().catch((err) => { logCaught('macros-dialog.ts macroBuilderDialog', err); return []; });
   let macro: Macro = existing?.macro ?? { id: `macro-${Date.now().toString(36)}`, name: '', steps: [] };
   let folder = existing?.folder ?? '';
   let fileCount = 0;
@@ -242,7 +243,7 @@ export async function macroBuilderDialog(
     if (answer === 'open') {
       const file = savedPick?.value;
       if (file) {
-        const text = await window.inkleaf.readMacro(file).catch(() => null);
+        const text = await window.inkleaf.readMacro(file).catch((err) => { logCaught('macros-dialog.ts macroBuilderDialog', err); return null; });
         const read = text ? parseMacro(text) : { error: t('That macro could not be read.') };
         if ('error' in read) complaint = t(read.error);
         else { macro = read.macro; complaint = ''; }

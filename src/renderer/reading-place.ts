@@ -1,3 +1,4 @@
+import { logCaught } from './debug-log';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Where you were in each PDF, so it opens there again: after closing its
 // tab, opening it from Recent Files, double-clicking it next week, or
@@ -17,7 +18,8 @@ type Places = Record<string, { page: number; at: number }>;
 function load(): Places {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Places;
-  } catch {
+  } catch (err) {
+    logCaught('reading-place.ts load', err);
     return {};
   }
 }
@@ -38,7 +40,8 @@ export function rememberPage(path: string | null, fingerprint: string | null, pa
   const kept = Object.entries(places).sort((a, b) => b[1].at - a[1].at).slice(0, KEEP * 2);
   try {
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
-  } catch {
+  } catch (err) {
+    logCaught('reading-place.ts rememberPage', err);
     // storage full or switched off: it just won't be remembered
   }
 }

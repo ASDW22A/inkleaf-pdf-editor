@@ -21,6 +21,7 @@ import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
 import { objectAt, stepObject } from './object-tool';
 import type { ObjectFilter, ObjectSelection } from './object-tool';
+import { logCaught } from './debug-log';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
@@ -40,7 +41,8 @@ type Drag =
 export function commentAuthor(): string {
   try {
     return localStorage.getItem('inkleaf.author') ?? '';
-  } catch {
+  } catch (err) {
+    logCaught('editor.ts commentAuthor', err);
     return '';
   }
 }

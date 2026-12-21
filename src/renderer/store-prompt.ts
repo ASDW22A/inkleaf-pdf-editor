@@ -10,6 +10,7 @@
 import { t } from '../shared/i18n';
 import { ANDROID_APK_URL, DONATE_URL, STORE_PRODUCT_ID, WEBSITE_URL } from '../shared/config';
 import { h, icon, modal, toast } from './ui';
+import { logCaught } from './debug-log';
 
 const KEY = 'inkleaf.storePrompt';
 const FIRST_AFTER = 5;
@@ -25,7 +26,8 @@ function read(): PromptState {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as PromptState | null;
     if (s && typeof s.saves === 'number') return s;
-  } catch {
+  } catch (err) {
+    logCaught('store-prompt.ts read', err);
     // unreadable: start over
   }
   return { saves: 0, askAt: FIRST_AFTER };
@@ -34,7 +36,8 @@ function read(): PromptState {
 function write(s: PromptState) {
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
+  } catch (err) {
+    logCaught('store-prompt.ts write', err);
     // storage refused: it just asks again another time
   }
 }

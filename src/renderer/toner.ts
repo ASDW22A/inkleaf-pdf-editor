@@ -1,3 +1,4 @@
+import { logCaught } from './debug-log';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Saving toner when printing. Coloured bands, shaded boxes and tinted
 // backgrounds use far more toner than the words on them. Each printed page
@@ -20,7 +21,8 @@ export function rememberedToner(): TonerMode {
   try {
     const v = localStorage.getItem(KEY);
     return v === 'light' || v === 'text' ? v : 'off';
-  } catch {
+  } catch (err) {
+    logCaught('toner.ts rememberedToner', err);
     return 'off';
   }
 }
@@ -28,7 +30,8 @@ export function rememberedToner(): TonerMode {
 export function rememberToner(mode: TonerMode) {
   try {
     localStorage.setItem(KEY, mode);
-  } catch { /* fine: it's just not remembered */ }
+  } catch (err) {
+    logCaught('toner.ts rememberToner', err); /* fine: it's just not remembered */ }
 }
 
 /** Below this brightness (0-255) a pixel counts as text or a line. */

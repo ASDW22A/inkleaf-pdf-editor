@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { logCaught } from './debug-log';
 
 /** Formats LibreOffice can turn into a PDF. */
 export const OFFICE_FORMATS = ['doc', 'docx', 'odt', 'rtf', 'xls', 'xlsx', 'ods', 'ppt', 'pptx', 'odp'];
@@ -225,7 +226,7 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     void resolvesLocal(target.hostname).then((local) => {
       if (local || win.isDestroyed()) return;
       verified.add(target.hostname);
-      void win.loadURL(next).catch(() => undefined);
+      void win.loadURL(next).catch((err) => { logCaught('convert.ts loadUrl', err); return undefined; });
     });
   };
   win.webContents.on('will-navigate', onHop);

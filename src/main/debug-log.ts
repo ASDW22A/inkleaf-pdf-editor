@@ -92,3 +92,8 @@ export function writeJsonAtomic(file: string, value: unknown, options: { tell?: 
     return false;
   }
 }
+
+/** Records a caught error that the caller is about to swallow, naming where. */
+export function logCaught(where: string, err: unknown) {
+  logDebug(`${where}: ${err instanceof Error ? err.message : String(err)}`);
+}

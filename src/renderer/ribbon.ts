@@ -16,6 +16,7 @@ import { TIPS } from './rail';
 import { commandKey, showKey, toolKey } from './shortcuts';
 import type { AppCommand } from '../shared/commands';
 import type { Tool } from './types';
+import { logCaught } from './debug-log';
 
 interface Button {
   label: string;
@@ -462,14 +463,16 @@ const TIP_DELAY = 400;
 const read = (key: string) => {
   try {
     return localStorage.getItem(key);
-  } catch {
+  } catch (err) {
+    logCaught('ribbon.ts readSetting', err);
     return null;
   }
 };
 const write = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value);
-  } catch {
+  } catch (err) {
+    logCaught('ribbon.ts rememberSetting', err);
     // only a convenience: it's just not remembered
   }
 };

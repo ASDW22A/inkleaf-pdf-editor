@@ -2,6 +2,7 @@
 import { currentLocale, isRtl, t } from '../shared/i18n';
 import { isMobile } from '../shared/platform';
 import { icons } from './generated/icons';
+import { logCaught } from './debug-log';
 
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, string | number | boolean | EventListener | undefined> & {
@@ -196,7 +197,8 @@ function readGeometry(key: string): Geometry | null {
     if (!raw) return null;
     const g = JSON.parse(raw) as Geometry;
     return [g.w, g.h, g.dx, g.dy].every((n) => Number.isFinite(n)) ? g : null;
-  } catch {
+  } catch (err) {
+    logCaught('ui.ts readGeometry', err);
     return null;
   }
 }
@@ -204,7 +206,8 @@ function readGeometry(key: string): Geometry | null {
 function writeGeometry(key: string, g: Geometry) {
   try {
     localStorage.setItem(GEOMETRY_PREFIX + key, JSON.stringify(g));
-  } catch {
+  } catch (err) {
+    logCaught('ui.ts writeGeometry', err);
     // a full or locked store only means the dialog opens at its usual size
   }
 }

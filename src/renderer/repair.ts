@@ -13,6 +13,7 @@
 import { t } from '../shared/i18n';
 import { core } from './core';
 import { loadPdf } from './pdf';
+import { logCaught } from './debug-log';
 
 export interface Repaired {
   bytes: Uint8Array;
@@ -78,7 +79,8 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
     const { pdf } = await core.repair(bytes);
     const pages = await usable(pdf);
     if (pages) return { bytes: pdf, pages, method: 'rebuilt' };
-  } catch {
+  } catch (err) {
+    logCaught('repair.ts repairPdf', err);
     // on to the next approach
   }
 
@@ -89,7 +91,8 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
       const { pdf } = await core.repair(retrailed).catch(() => ({ pdf: retrailed }));
       const pages = await usable(pdf);
       if (pages) return { bytes: pdf, pages, method: 'rebuilt' };
-    } catch {
+    } catch (err) {
+      logCaught('repair.ts repairPdf', err);
       // on to the next approach
     }
     bytes = retrailed;
@@ -104,7 +107,8 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
       const pages = await usable(out);
       if (pages) return { bytes: out, pages, method: 'reread' };
     }
-  } catch {
+  } catch (err) {
+    logCaught('repair.ts repairPdf', err);
     // on to the last resort
   }
 

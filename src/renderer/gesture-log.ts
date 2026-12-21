@@ -22,7 +22,7 @@
 
 import { rememberSwitch } from '../shared/switch-memory';
 import { t } from '../shared/i18n';
-import { logDebug } from './debug-log';
+import { logDebug, logCaught } from './debug-log';
 import { toast } from './ui';
 
 const GESTURE_LOG = false;
@@ -48,7 +48,8 @@ export function gestureLogOn(): boolean {
   if (GESTURE_LOG || sessionOn) return true;
   try {
     return localStorage.getItem(KEY) === '1';
-  } catch {
+  } catch (err) {
+    logCaught('gesture-log.ts gestureLogOn', err);
     return false;
   }
 }

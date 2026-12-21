@@ -7,6 +7,7 @@
 import { t } from '../shared/i18n';
 import { embeddable } from './tools';
 import { h, icon, modal, toast } from './ui';
+import { logCaught } from './debug-log';
 
 type Mode = 'original' | 'document' | 'bw';
 type Pt = { x: number; y: number };
@@ -312,7 +313,8 @@ function loadStored(): Stored {
     // before scanners had their own settings: one scanner, colour and resolution
     if (typeof raw.id === 'string') return { last: raw.id, scanners: { [raw.id]: { color: raw.color, dpi: raw.dpi } } };
     return { last: typeof raw.last === 'string' ? raw.last : undefined, scanners: raw.scanners && typeof raw.scanners === 'object' ? raw.scanners : {} };
-  } catch {
+  } catch (err) {
+    logCaught('scan.ts loadStored', err);
     return { scanners: {} };
   }
 }
@@ -433,7 +435,8 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     stored.scanners[scannerPick.value] = read();
     try {
       localStorage.setItem(SCANNER_KEY, JSON.stringify(stored));
-    } catch {
+    } catch (err) {
+      logCaught('scan.ts rememberScanner', err);
       // only a convenience
     }
   };

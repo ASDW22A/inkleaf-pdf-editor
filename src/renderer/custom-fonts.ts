@@ -9,6 +9,7 @@
 
 import { msg } from '../shared/i18n';
 import type { Font as FontkitFont } from '@pdf-lib/fontkit';
+import { logCaught } from './debug-log';
 
 export interface Face {
   key: string;
@@ -72,7 +73,8 @@ export function patchFontkit(fk: FontkitFont) {
       return anchor ? getAnchor.call(this, anchor) : { x: 0, y: 0 };
     };
     anchorsPatched = true;
-  } catch {
+  } catch (err) {
+    logCaught('custom-fonts.ts patchFontkit', err);
     // a font without a usable GPOS table: try with the next one
   }
 }

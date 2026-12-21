@@ -16,6 +16,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { logCaught } from './debug-log';
 
 export type DefaultAppState = 'default' | 'not-default' | 'unsupported';
 export type DefaultAppResult = 'done' | 'settings' | 'unsupported' | 'failed';
@@ -180,13 +181,13 @@ export async function keepPdfPreviews(): Promise<void> {
       const current = (await regValue(key, null)) ?? (await regValue(`HKCR\\${progId}\\ShellEx\\${kind}`, null));
       const ours = own.get(kind);
       if (ours) {
-        if (current?.toUpperCase() !== ours) await run('reg', ['add', key, '/ve', '/d', ours, '/f']).catch(() => {});
+        if (current?.toUpperCase() !== ours) await run('reg', ['add', key, '/ve', '/d', ours, '/f']).catch((err) => { logCaught('default-app.ts keepPdfPreviews', err); });
         continue;
       }
       if (isClsid(current) && (await clsidExists(current))) continue;
       if (!borrowed.has(kind)) borrowed.set(kind, await borrowedHandler(kind, progIds));
       const clsid = borrowed.get(kind);
-      if (clsid) await run('reg', ['add', key, '/ve', '/d', clsid, '/f']).catch(() => {});
+      if (clsid) await run('reg', ['add', key, '/ve', '/d', clsid, '/f']).catch((err) => { logCaught('default-app.ts keepPdfPreviews', err); });
     }
   }
 }
@@ -263,7 +264,8 @@ export async function makeDefaultApp(): Promise<DefaultAppResult> {
     try {
       await shell.openExternal(await windowsSettingsLink());
       return 'settings';
-    } catch {
+    } catch (err) {
+      logCaught('default-app.ts makeDefaultApp', err);
       return 'failed';
     }
   }
@@ -274,7 +276,8 @@ export async function makeDefaultApp(): Promise<DefaultAppResult> {
     if (!desktop) return 'unsupported';
     try {
       await run('xdg-mime', ['default', desktop, 'application/pdf']);
-    } catch {
+    } catch (err) {
+      logCaught('default-app.ts makeDefaultApp', err);
       return 'failed';
     }
     return (await linuxDefault()) === desktop ? 'done' : 'failed';

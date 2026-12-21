@@ -12,6 +12,7 @@
 import { msg, t } from '../shared/i18n';
 import { AppCommand, displayShortcut, MENU, MenuItemSpec, shortcutFor } from '../shared/commands';
 import type { MarkupKind, Tool } from './types';
+import { logCaught } from './debug-log';
 
 const STORE = 'inkleaf.shortcuts';
 
@@ -145,7 +146,8 @@ function load(): Saved {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}');
     return saved && typeof saved === 'object' ? saved : {};
-  } catch {
+  } catch (err) {
+    logCaught('shortcuts.ts load', err);
     return {};
   }
 }
@@ -153,7 +155,8 @@ function load(): Saved {
 function keep(saved: Saved) {
   try {
     localStorage.setItem(STORE, JSON.stringify(saved));
-  } catch {
+  } catch (err) {
+    logCaught('shortcuts.ts keep', err);
     // not kept for next time, but works until then
   }
   saved_ = saved;

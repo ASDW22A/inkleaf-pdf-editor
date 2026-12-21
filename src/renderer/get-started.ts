@@ -13,6 +13,7 @@ import { t } from '../shared/i18n';
 import { DEFAULT_LOCAL_MODEL, LOCAL_MODELS, LocalAiEvent, LocalModel } from '../shared/local-models';
 import type { InkleafApi } from '../shared/api';
 import { h, isModalOpen, modal, toast } from './ui';
+import { logCaught } from './debug-log';
 
 const DONE_KEY = 'inkleaf.getStarted';
 
@@ -22,7 +23,8 @@ const size = (bytes: number) => (bytes >= 1e9 ? t('{n} GB', { n: gb(bytes) }) : 
 function markDone() {
   try {
     localStorage.setItem(DONE_KEY, '1');
-  } catch {
+  } catch (err) {
+    logCaught('get-started.ts markDone', err);
     // private storage: it may ask again next time, which is harmless
   }
 }
@@ -30,7 +32,8 @@ function markDone() {
 function answered(): boolean {
   try {
     return !!localStorage.getItem(DONE_KEY);
-  } catch {
+  } catch (err) {
+    logCaught('get-started.ts answered', err);
     return true;
   }
 }
@@ -198,7 +201,7 @@ async function downloadAll(api: InkleafApi, models: LocalModel[], useWhenDone: b
 
   if (done.length && useWhenDone) {
     // use the first one downloaded, unless another AI was already set up
-    await api.aiSave({ provider: 'builtin', model: done[0] }).catch(() => {});
+    await api.aiSave({ provider: 'builtin', model: done[0] }).catch((err) => { logCaught('get-started.ts downloadAll', err); });
   }
   if (failed.length) toast(failed.join(' '), 'error', 9000);
   else if (done.length) toast(t('The built-in AI is ready. Try Tools › Ask This PDF.'), 'success', 6000);

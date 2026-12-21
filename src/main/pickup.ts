@@ -10,7 +10,7 @@
 //   keeps it until it's picked up, or for 7 days at most.
 
 import { t } from '../shared/i18n';
-import { logDebug } from './debug-log';
+import { logDebug, logCaught } from './debug-log';
 import { app } from 'electron';
 import dgram from 'node:dgram';
 import http from 'node:http';
@@ -97,7 +97,8 @@ export async function startSending(id: string, check: string, data: Uint8Array, 
     await ensureServing();
     waiting.set(id, { check, data, onTaken: () => report({ id, state: 'taken' }) });
     nearby = localAddresses().map((a) => `${a.address}:${serverPort}`);
-  } catch {
+  } catch (err) {
+    logCaught('pickup.ts startSending', err);
     // no local network: the relay can still carry it
   }
   void upload(id, check, data, report);

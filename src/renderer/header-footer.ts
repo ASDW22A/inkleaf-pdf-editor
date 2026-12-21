@@ -22,6 +22,7 @@ import { pageViewport } from './pdf';
 import { drawAnnots, type Transform } from './render';
 import type { FontFamily, HeaderFooter, HfBates, HfDateFormat, NumberFormat, TextAlign } from './types';
 import { h, icon, modal, toast } from './ui';
+import { logCaught } from './debug-log';
 
 /** Points to millimetres, for the margin fields. */
 const PT_TO_MM = 25.4 / 72;
@@ -77,7 +78,8 @@ function readTemplates(): HfTemplate[] {
     const raw = localStorage.getItem(TEMPLATES_KEY);
     const list = raw ? (JSON.parse(raw) as HfTemplate[]) : [];
     return Array.isArray(list) ? list.filter((item) => item && typeof item.name === 'string' && item.hf) : [];
-  } catch {
+  } catch (err) {
+    logCaught('header-footer.ts readTemplates', err);
     return [];
   }
 }
@@ -85,7 +87,8 @@ function readTemplates(): HfTemplate[] {
 function writeTemplates(list: HfTemplate[]) {
   try {
     localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list));
-  } catch {
+  } catch (err) {
+    logCaught('header-footer.ts writeTemplates', err);
     /* just not remembered */
   }
 }

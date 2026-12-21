@@ -42,6 +42,7 @@ import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
+import { logCaught } from './debug-log';
 import type { PDFPageProxy } from './pdf';
 import { chooseSignature } from './signature';
 import { Thumbnails } from './thumbnails';
@@ -425,7 +426,7 @@ function updateSaveState() {
 
 /** Offers back unsaved work from a session that didn't close normally. */
 async function offerRecovery() {
-  const found = await api.recoveries().catch(() => []);
+  const found = await api.recoveries().catch((err) => { logCaught('app.ts offerRecovery', err); return []; });
   if (!found.length) return;
   const when = (ms: number) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const choice = await modal({
@@ -1066,7 +1067,8 @@ async function rememberThumbnail(opened: EditorDoc) {
     canvas.height = Math.floor(viewport.height);
     await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
     api.setRecentThumb(opened.path, canvas.toDataURL('image/jpeg', 0.72));
-  } catch {
+  } catch (err) {
+    logCaught('app.ts rememberThumbnail', err);
     // a missing thumbnail just shows a plain card
   }
 }
@@ -1129,12 +1131,12 @@ async function openFileNow(file: OpenedFile) {
     rememberThumbnail(opened);
     // marks already in the file (InkLeaf's own from an earlier save, and
     // other apps') can be edited or deleted, and its comments become notes
-    opened.adoptExistingMarks().catch(() => {})
+    opened.adoptExistingMarks().catch((err) => { logCaught('app.ts adoptExistingMarks', err); })
       .then(() => opened.adoptExistingNotes())
       .then(() => opened.adoptExistingLinks())
       .then(() => {
         if (opened === doc) renderSide();
-      }).catch(() => {});
+      }).catch((err) => { logCaught('app.ts adoptExistingNotesLinks', err); });
     if (opened.wasProtected) {
       toast(t('This PDF is protected: it doesn’t allow changes. Saving it will ask whether to keep the protection.'), 'info', 8000);
     }
@@ -1712,7 +1714,8 @@ async function clipboardPicture(): Promise<Blob | null> {
       const type = item.types.find((ty) => ty.startsWith('image/'));
       if (type) return await item.getType(type);
     }
-  } catch {
+  } catch (err) {
+    logCaught('app.ts clipboardPicture', err);
     // no permission, or nothing readable
   }
   return null;
@@ -1895,7 +1898,8 @@ function chosenDirections(): Record<string, boolean> {
   try {
     const saved = JSON.parse(localStorage.getItem(DIRECTIONS_KEY) ?? '{}');
     return saved && typeof saved === 'object' ? saved : {};
-  } catch {
+  } catch (err) {
+    logCaught('app.ts chosenDirections', err);
     return {};
   }
 }
@@ -1909,7 +1913,8 @@ function rememberDirection(d: EditorDoc, rtl: boolean) {
   // only the most recent few hundred are worth keeping
   const keys = Object.keys(all);
   for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete all[k];
-  try { localStorage.setItem(DIRECTIONS_KEY, JSON.stringify(all)); } catch { /* fine: it's just not remembered */ }
+  try { localStorage.setItem(DIRECTIONS_KEY, JSON.stringify(all)); } catch (err) {
+    logCaught('app.ts rememberDirection', err); /* fine: it's just not remembered */ }
 }
 
 /** Whether a document reads right to left: as chosen before, or as the PDF says (its /Direction /R2L). */
@@ -1920,7 +1925,8 @@ async function readingDirection(d: EditorDoc): Promise<boolean> {
     const prefs: unknown = await d.sources.get(d.mainSource)?.pdf.getViewerPreferences();
     const direction = prefs instanceof Map ? prefs.get('Direction') : (prefs as { Direction?: string } | null)?.Direction;
     return direction === 'R2L';
-  } catch {
+  } catch (err) {
+    logCaught('app.ts readingDirection', err);
     return false;
   }
 }
@@ -2053,7 +2059,8 @@ async function run(command: Command) {
         // on a phone the panels are drawers over the page: one at a time
         if (!hidden) $('#app').classList.add(cls === 'sidebar-hidden' ? 'inspector-hidden' : 'sidebar-hidden');
       } else {
-        try { localStorage.setItem(`inkleaf.${cls}`, hidden ? '1' : ''); } catch { /* fine */ }
+        try { localStorage.setItem(`inkleaf.${cls}`, hidden ? '1' : ''); } catch (err) {
+          logCaught('app.ts rememberPanelHidden', err); /* fine */ }
       }
       updatePanelButtons();
       viewer.layout();
@@ -2242,7 +2249,8 @@ async function run(command: Command) {
     case 'mode-single': {
       const mode = command.slice(5) as ReadingMode;
       viewer.setMode(mode);
-      try { localStorage.setItem('inkleaf.mode', mode); } catch { /* fine */ }
+      try { localStorage.setItem('inkleaf.mode', mode); } catch (err) {
+        logCaught('app.ts rememberMode', err); /* fine */ }
       return;
     }
     case 'reading-rtl': {
@@ -3210,7 +3218,8 @@ function savedLayout(): { ribbon: boolean; chosen: boolean } {
     // anything else of Inkleaf's in storage means it's been used before this version
     const returning = Object.keys(localStorage).some((k) => k.startsWith('inkleaf.'));
     return { ribbon: !returning, chosen: false };
-  } catch {
+  } catch (err) {
+    logCaught('app.ts savedLayout', err);
     return { ribbon: true, chosen: false };
   }
 }
@@ -3260,7 +3269,8 @@ function setLayout(useRibbon: boolean, remember: boolean) {
   renderUpdateStrip();
   textToolbar.dock(useRibbon && ribbon ? ribbon.fontSlot : null);
   if (remember) {
-    try { localStorage.setItem(LAYOUT_KEY, useRibbon ? 'ribbon' : 'classic'); } catch { /* fine: chosen again next time */ }
+    try { localStorage.setItem(LAYOUT_KEY, useRibbon ? 'ribbon' : 'classic'); } catch (err) {
+      logCaught('app.ts setLayout', err); /* fine: chosen again next time */ }
   }
   updatePanelButtons();
   updateChrome();
@@ -3545,7 +3555,7 @@ type MenuItems = (MenuItem | 'separator')[];
 
 /** The open button's menu: opening, recent files, and the ways of making a new PDF. */
 async function openMenu(): Promise<MenuItems> {
-  const recent: RecentFile[] = await api.recentFiles().catch(() => []);
+  const recent: RecentFile[] = await api.recentFiles().catch((err) => { logCaught('app.ts openMenu', err); return []; });
   const recentItems = (): MenuItems => recent.slice(0, 12).map((r) => ({
     label: r.name.replace(/\.pdf$/i, ''),
     icon: 'file-text',
@@ -3935,7 +3945,7 @@ window.addEventListener('focus', async () => {
 
 async function renderWelcome() {
   if (doc) return;
-  const recent: RecentFile[] = await api.recentFiles().catch(() => []);
+  const recent: RecentFile[] = await api.recentFiles().catch((err) => { logCaught('app.ts renderWelcome', err); return []; });
   const root = $('#welcome');
 
   const card = (r: RecentFile) => {
@@ -4068,7 +4078,8 @@ window.addEventListener('drop', async (e) => {
     if (path) {
       try {
         return await api.openPath(path);
-      } catch {
+      } catch (err) {
+        logCaught('app.ts openPathFallback', err);
         // fall through and read it ourselves
       }
     }
@@ -4208,7 +4219,8 @@ async function start() {
     setLayout(layout.ribbon, false);
     // someone who knows the classic layout hears about the ribbon once
     if (!layout.chosen && !layout.ribbon) {
-      try { localStorage.setItem(LAYOUT_KEY, 'classic'); } catch { /* fine */ }
+      try { localStorage.setItem(LAYOUT_KEY, 'classic'); } catch (err) {
+        logCaught('app.ts rememberLayout', err); /* fine */ }
       setTimeout(() => toast(t('New: a ribbon toolbar, like Word’s. Try it from the menu: {path}.', { path: `${t('View')} › ${t('Ribbon Toolbar')}` }), 'info', 9000), 2500);
     }
   }
@@ -4224,7 +4236,8 @@ async function start() {
   try {
     if (!isMobile() && localStorage.getItem('inkleaf.sidebar-hidden')) $('#app').classList.add('sidebar-hidden');
     if (!isMobile() && localStorage.getItem('inkleaf.inspector-hidden')) $('#app').classList.add('inspector-hidden');
-  } catch {
+  } catch (err) {
+    logCaught('app.ts restorePanelHidden', err);
     // ignore
   }
   bootPhase('start');
@@ -4239,7 +4252,8 @@ async function start() {
     if (localStorage.getItem('inkleaf.author') === null && userName) localStorage.setItem('inkleaf.author', userName);
     const mode = localStorage.getItem('inkleaf.mode') as ReadingMode | null;
     if (mode === 'spread' || mode === 'single') viewer.setMode(mode);
-  } catch {
+  } catch (err) {
+    logCaught('app.ts restoreStartSettings', err);
     // storage unavailable: defaults are fine
   }
   api.onUpdate(onUpdate);
@@ -4276,7 +4290,7 @@ async function start() {
   // the first time, offer the built-in AI (installed builds only: the
   // Windows installer may already have asked, and then this stays away)
   if (info.packaged && !isMobile() && !api.engine) {
-    setTimeout(() => void import('./get-started').then((m) => m.maybeGetStarted(api, !!info.store)).catch(() => {}), 1500);
+    setTimeout(() => void import('./get-started').then((m) => m.maybeGetStarted(api, !!info.store)).catch((err) => { logCaught('app.ts (anon)', err); }), 1500);
   }
 
   // exact font widths and the PDF writer aren't needed until you edit, so

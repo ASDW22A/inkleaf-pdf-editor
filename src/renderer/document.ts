@@ -9,6 +9,7 @@ import { readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
 import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import { logCaught } from './debug-log';
 
 export interface Source {
   id: string;
@@ -1033,7 +1034,8 @@ async function languageOf(bytes: Uint8Array): Promise<string | null> {
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
     const value = pdf.catalog.get(PDFName.of('Lang'));
     return value instanceof PDFString ? value.decodeText().trim() || null : null;
-  } catch {
+  } catch (err) {
+    logCaught('document.ts languageOf', err);
     return null;
   }
 }

@@ -10,3 +10,8 @@ export function logDebug(line: string) {
     // nowhere left to say it
   }
 }
+
+/** Records a caught error that the caller is about to swallow, naming where. */
+export function logCaught(where: string, err: unknown) {
+  logDebug(`${where}: ${err instanceof Error ? err.message : String(err)}`);
+}

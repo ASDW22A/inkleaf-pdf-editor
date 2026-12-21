@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { logDebug, setNoticeSink, useLogDirectory, writeJson, writeJsonAtomic } from './debug-log';
+import { logDebug, setNoticeSink, useLogDirectory, writeJson, writeJsonAtomic, logCaught } from './debug-log';
 import { safeLink } from './safe-link';
 
 // Where the main process spends the time before the window exists: one line in
@@ -185,7 +185,8 @@ const recentFile = () => path.join(app.getPath('userData'), 'recent.json');
 function readJson<T>(file: string, fallback: T): T {
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
+  } catch (err) {
+    logCaught('main.ts readJson', err);
     return fallback;
   }
 }
@@ -269,7 +270,8 @@ function loadBounds(): Electron.Rectangle | null {
       return saved.x >= a.x - 50 && saved.y >= a.y - 50 && saved.x < a.x + a.width && saved.y < a.y + a.height;
     });
     return visible ? saved : null;
-  } catch {
+  } catch (err) {
+    logCaught('main.ts loadBounds', err);
     return null;
   }
 }
@@ -278,7 +280,8 @@ function saveBounds(win: BrowserWindow) {
   if (win.isMinimized() || win.isFullScreen()) return;
   try {
     writeFileSync(stateFile(), JSON.stringify(win.getNormalBounds()));
-  } catch {
+  } catch (err) {
+    logCaught('main.ts saveBounds', err);
     // not worth bothering anyone about
   }
 }
@@ -767,7 +770,8 @@ function needsAgreement(): boolean {
   if (installed) return false;
   try {
     return JSON.parse(readFileSync(legalFile(), 'utf8')).agreed !== TERMS_VERSION;
-  } catch {
+  } catch (err) {
+    logCaught('main.ts needsAgreement', err);
     return true;
   }
 }
@@ -892,7 +896,8 @@ function registerIpc() {
       const stats = await Promise.all(names.map(async (n) => ({ n, t: (await fs.stat(path.join(searchIndexDir(), n))).mtimeMs })));
       stats.sort((a, b) => b.t - a.t);
       for (const old of stats.slice(20)) await fs.rm(path.join(searchIndexDir(), old.n), { force: true });
-    } catch {
+    } catch (err) {
+      logCaught('main.ts pruneSearchIndex', err);
       // a cache it cannot prune is still a cache it can read
     }
   };
@@ -910,7 +915,8 @@ function registerIpc() {
       await fs.mkdir(searchIndexDir(), { recursive: true });
       await fs.writeFile(searchIndexFile(String(folder)), text);
       await pruneSearchIndex();
-    } catch {
+    } catch (err) {
+      logCaught('main.ts writeSearchIndex', err);
       // the index is a shortcut; losing it costs time, not answers
     }
   });
@@ -931,19 +937,22 @@ function registerIpc() {
         try {
           const text = await fs.readFile(path.join(macrosDir(), file), 'utf8');
           out.push({ file, name: String(JSON.parse(text)?.name ?? file.replace(/\.json$/, '')) });
-        } catch {
+        } catch (err) {
+          logCaught('main.ts listMacros', err);
           // a macro file that cannot be read is left where it is, not deleted
         }
       }
       return out;
-    } catch {
+    } catch (err) {
+      logCaught('main.ts listMacros', err);
       return [];
     }
   });
   ipcMain.handle('macros:read', async (_event, file: unknown) => {
     try {
       return await fs.readFile(macroFile(file), 'utf8');
-    } catch {
+    } catch (err) {
+      logCaught('main.ts readMacro', err);
       return null;
     }
   });
@@ -1274,7 +1283,8 @@ function registerIpc() {
         status: 0,
         isDefault: (p as { isDefault?: boolean }).isDefault ?? false,
       }));
-    } catch {
+    } catch (err) {
+      logCaught('main.ts listPrinters', err);
       return [];
     }
   });
@@ -1386,7 +1396,8 @@ function registerIpc() {
         }
       }));
       return list.filter((r) => r && existsSync(path.join(recoveryDir(), `${r.id}.pdf`)));
-    } catch {
+    } catch (err) {
+      logCaught('main.ts listRecoveries', err);
       return [];
     }
   });
@@ -1466,7 +1477,7 @@ function registerIpc() {
   ipcMain.handle('default-app:state', async () => {
     const state = await defaultAppState();
     // just made the default: make sure File Explorer can still preview PDFs, without waiting for a restart
-    if (state === 'default') void keepPdfPreviews().catch(() => {});
+    if (state === 'default') void keepPdfPreviews().catch((err) => { logCaught('main.ts keepPdfPreviews', err); });
     return { state, dismissed: !!readJson<{ defaultAppDismissed?: boolean }>(settingsFile(), {}).defaultAppDismissed };
   });
   ipcMain.handle('default-app:make', () => makeDefaultApp());
@@ -1643,7 +1654,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32' && !process.windowsStore) app.setAppUserModelId('io.github.priyanshdas.inkleaf');
     // File Explorer's preview pane for PDFs, which needs a nudge once Inkleaf is the default.
     // It runs a handful of small programs, so it waits until the window is up.
-    setTimeout(() => void keepPdfPreviews().catch(() => {}), 8000);
+    setTimeout(() => void keepPdfPreviews().catch((err) => { logCaught('main.ts keepPdfPreviews', err); }), 8000);
     // Our own pages may list the fonts installed on this computer (for the
     // font picker); nothing else gets a browser permission.
     // camera only, for Scan to PDF; it asks the system the first time
