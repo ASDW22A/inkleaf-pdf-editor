@@ -119,6 +119,9 @@ jobs:
       - name: Stop, in the app
         run: npm run test:macro-stop
 
+      - name: A far jump on a long file
+        run: npm run test:far-jump
+
       - name: Compress shows the size first
         run: npm run test:compress-estimate
 
