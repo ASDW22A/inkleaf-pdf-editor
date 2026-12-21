@@ -89,5 +89,52 @@ check('Don’t save closes the window', gone === 0, String(gone));
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 200));
 
 await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+
+// --- the same dialog with the app in Arabic -----------------------------------
+// He reads the app in Arabic, so the question has to be Arabic too: the words,
+// the buttons, and the direction it reads in.
+const arabic = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-close-ar-'));
+fs.writeFileSync(path.join(arabic, 'settings.json'), JSON.stringify({ language: 'ar', theme: 'light' }));
+const arApp = await electron.launch({
+  args: ['--no-sandbox', root, path.join(root, 'tests/fixtures/sample.pdf')],
+  cwd: root,
+  env: { ...process.env, INKLEAF_USER_DATA: arabic },
+});
+const arWin = await arApp.firstWindow();
+const arErrors = [];
+arWin.on('pageerror', (e) => arErrors.push(e.message));
+await arWin.setViewportSize({ width: 1180, height: 780 });
+await arWin.waitForFunction(() => !!window.__inkleaf?.viewer, null, { timeout: 60000 });
+await arWin.waitForTimeout(1800);
+check('the Arabic window is right to left', await arWin.evaluate(() => document.documentElement.dir) === 'rtl');
+await arWin.evaluate(() => {
+  const doc = window.__inkleaf.getDoc();
+  doc.addAnnot(doc.pages[0].id, {
+    id: 'close-ar-1', type: 'note', pageId: doc.pages[0].id,
+    x: 40, y: 40, size: 12, text: 'first', color: '#ff0000', opacity: 1, angle: 0,
+  });
+});
+await arWin.evaluate(() => { void window.__inkleaf.run('toggle-ribbon'); });
+await new Promise((r) => setTimeout(r, 900));
+void arApp.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.close(); }).catch(() => {});
+await arWin.waitForSelector('.modal', { timeout: 15000 });
+await new Promise((r) => setTimeout(r, 500));
+const askedAr = await arWin.evaluate(() => {
+  const m = [...document.querySelectorAll('.modal')].pop();
+  return {
+    title: m?.querySelector('.modal-title, h2, header')?.textContent ?? '',
+    body: m?.textContent ?? '',
+    buttons: [...(m?.querySelectorAll('button') ?? [])].map((b) => b.textContent?.trim()).filter(Boolean),
+    dir: m ? getComputedStyle(m).direction : '',
+  };
+});
+check('the Arabic question is Arabic', /حفظ/.test(askedAr.title) && /sample\.pdf/.test(askedAr.body), askedAr.title + ' | ' + askedAr.body.slice(0, 80));
+check('its buttons are Arabic', ['حفظ', 'عدم الحفظ', 'إلغاء'].every((b) => askedAr.buttons.includes(b)), JSON.stringify(askedAr.buttons));
+check('and it reads right to left', askedAr.dir === 'rtl', askedAr.dir);
+check('no page errors in Arabic', arErrors.length === 0, arErrors.join(' | ').slice(0, 200));
+await arWin.locator('.modal button', { hasText: 'إلغاء' }).first().click();
+await new Promise((r) => setTimeout(r, 800));
+await arWin.screenshot({ path: process.env.INKLEAF_SHOTS ? path.join(process.env.INKLEAF_SHOTS, 'close-dialog-ar.png') : path.join(os.tmpdir(), 'close-dialog-ar.png') });
+await Promise.race([arApp.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');
