@@ -400,7 +400,17 @@ export class TextEditor {
     if (next.type === 'text' && !next.wrap && this.view) {
       const width = measureText(next).width;
       const room = this.roomToGrow(next, width);
-      if (width > room) next = { ...next, wrap: Math.max(MIN_TEXT_WIDTH, room) };
+      if (width > room) {
+        const wrap = Math.max(MIN_TEXT_WIDTH, room);
+        // A box that grew away from its anchor has already walked past the
+        // edge it was wrapping at: an Arabic box grows leftwards, so by the
+        // time it wraps its left edge is off the page, and text drawn there
+        // is outside the page box and gone from the file. Put it back on the
+        // page before it wraps.
+        const page = this.getDoc()!.viewBox(this.view.ref);
+        const x = next.angle % 360 === 0 ? Math.min(Math.max(next.x, page.x), page.x + page.w - wrap) : next.x;
+        next = { ...next, wrap, x };
+      }
     }
     doc.updateAnnot(this.pageId, next, { quiet: annot.type === 'text' });
     // after the box itself has the new edge, so the bar reads it from the box
