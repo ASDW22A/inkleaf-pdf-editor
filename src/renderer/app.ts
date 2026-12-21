@@ -4338,6 +4338,12 @@ async function start() {
     pageRuns: async (page: PDFPageProxy) => (await import('./text-finder')).pageRuns(page),
     /** Opens a PDF the way the app does, without showing it: a proxy whose pages were never drawn. */
     openPdf: async (bytes: Uint8Array) => (await import('./pdf')).loadPdf(bytes),
+    /** A translated line, laid over the one it replaces, as Translate builds it. */
+    overlayFor: async (run: unknown, text: string) => {
+      const { measureText } = await import('./fonts');
+      const annot = (await import('./ai-tools')).overlay(run as never, text);
+      return { annot, block: measureText(annot) };
+    },
     /** What a document says its language is, read the way opening reads it. */
     docLanguage: async (bytes: Uint8Array) => {
       const { EditorDoc } = await import('./document');
