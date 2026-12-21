@@ -24,6 +24,15 @@ const check = (label, ok, extra = '') => {
 };
 
 // a blank A4 page, so the only text on it is the box being typed into
+// A step that hangs is worse than one that fails: say where it is, and give
+// up after five minutes so CI reports a red step instead of waiting forever.
+const began = Date.now();
+const phase = (name) => console.log(`  … ${name} (${Math.round((Date.now() - began) / 1000)}s)`);
+setTimeout(() => {
+  console.log('  ✗ the test hung: the last phase above is where it stopped');
+  process.exit(1);
+}, 300000).unref?.();
+
 const file = path.join(out, 'blank.pdf');
 {
   const pdf = await PDFDocument.create();
@@ -37,12 +46,15 @@ const app = await electron.launch({
   cwd: root,
   env: { ...process.env, INKLEAF_USER_DATA: profile },
 });
+phase('the app is launched');
 const win = await app.firstWindow();
+phase('a window is open');
 const errors = [];
 win.on('pageerror', (e) => errors.push(e.message));
 await win.setViewportSize({ width: 1280, height: 900 });
 await win.waitForFunction(() => !!window.__inkleaf?.viewer, null, { timeout: 25000 });
 await win.waitForTimeout(700);
+phase('the viewer is up');
 
 const boxes = () => win.evaluate(() => {
   const d = window.__inkleaf.getDoc();
@@ -57,6 +69,7 @@ const span = async (id) => win.evaluate((id) => {
 }, id);
 
 const page = await win.locator('.page').first().boundingBox();
+phase('the page is measured');
 
 console.log('the Add text box grows with the words');
 
@@ -78,6 +91,7 @@ check('and it has not wrapped: the words are on one line', !english.wrap, `wrap 
 await win.keyboard.press('Escape');
 await win.waitForTimeout(200);
 
+phase('English typed');
 // --- Arabic: the right edge stays, the left one moves out --------------------
 await win.mouse.dblclick(page.x + page.width * 0.55, page.y + page.height * 0.4);
 await win.waitForSelector('.text-editor', { timeout: 3000 });
@@ -106,6 +120,7 @@ await win.keyboard.press('Escape');
 await win.waitForTimeout(300);
 
 // --- what a reader finds in the saved file ----------------------------------
+phase('Arabic typed');
 const saved = path.join(out, 'typed.pdf');
 const bytes = await win.evaluate(async () => {
   const { exportPdf, getDoc } = window.__inkleaf;
