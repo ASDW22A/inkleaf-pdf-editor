@@ -2047,7 +2047,9 @@ kbd {
 #sidebar .side-pane, #sidebar .side-only { display: none; }
 #sidebar[data-pane="pages"] [data-for="pages"],
 #sidebar[data-pane="bookmarks"] [data-for="bookmarks"],
-#sidebar[data-pane="comments"] [data-for="comments"] { display: block; }
+#sidebar[data-pane="comments"] [data-for="comments"],
+#sidebar[data-pane="fields"] [data-for="fields"],
+#sidebar[data-pane="a11y"] [data-for="a11y"] { display: block; }
 #sidebar .side-only[data-for="pages"] { display: none; }
 #sidebar[data-pane="pages"] .side-only[data-for="pages"] { display: inline-flex; gap: 2px; }
 #bookmarks, #comments { padding: 10px 10px 24px; }

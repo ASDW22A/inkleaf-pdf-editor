@@ -2279,6 +2279,8 @@ async function run(command: Command) {
     case 'donate': return api.openExternal(DONATE_URL || REPO_URL);
     case 'show-comments': return showSide('comments');
     case 'show-bookmarks': return showSide('bookmarks');
+    case 'show-fields': return showSide('fields');
+    case 'show-a11y': return showSide('a11y');
     case 'check-updates': return api.checkForUpdates();
     case 'gesture-log': {
       // A drag that does nothing on one machine: this writes every input event
@@ -2777,7 +2779,7 @@ editor.addEventListener('link-open', (event) => {
 
 // --- sidebar: pages, bookmarks, comments ---------------------------------------------------------
 
-type SidePane = 'pages' | 'bookmarks' | 'comments' | 'search';
+type SidePane = 'pages' | 'bookmarks' | 'comments' | 'search' | 'fields' | 'a11y';
 let sidePane: SidePane = 'pages';
 
 function showSide(pane: SidePane) {
@@ -2801,6 +2803,7 @@ function renderSide() {
   }
   if (sidePane === 'bookmarks') void bookmarks.render();
   if (sidePane === 'comments') comments.render();
+  if (sidePane === 'fields' || sidePane === 'a11y') void renderReadingPane(sidePane);
   sideBadges();
 }
 
@@ -2808,6 +2811,40 @@ function sideBadges() {
   const n = comments.count();
   $('#comment-count').textContent = n ? String(n) : '';
   if (sidePane === 'comments') comments.render();
+}
+
+// --- the field inspector and the accessibility check --------------------------------------------
+// Two panels that read the document and list what they find: the fields a form
+// carries and their values, and what a screen reader would make of the tags.
+// Both are read-only - nothing here edits the file - and both read the bytes
+// the document would save, so they see what a reader would get.
+const paneKeys: Partial<Record<'fields' | 'a11y', unknown>> = {};
+
+async function renderReadingPane(pane: 'fields' | 'a11y') {
+  const doc = getDoc();
+  const host = $(`#${pane}`);
+  if (!host) return;
+  if (!doc) {
+    host.replaceChildren();
+    return;
+  }
+  const key = doc.version().snapshot;
+  if (paneKeys[pane] === key) return;
+  paneKeys[pane] = key;
+  try {
+    const [{ exportPdf }, panel] = await Promise.all([
+      import('./exporter'),
+      pane === 'fields' ? import('./field-inspector') : import('./a11y-check'),
+    ]);
+    const bytes = (await exportPdf(doc, undefined, { allowUnsearchableText: true })).bytes;
+    host.replaceChildren();
+    if (pane === 'fields') await (panel as typeof import('./field-inspector')).openFieldInspector({ bytes, container: host });
+    else await (panel as typeof import('./a11y-check')).openA11yCheck({ bytes, container: host });
+  } catch (err) {
+    paneKeys[pane] = undefined;
+    logCaught('app.ts renderReadingPane', err);
+    host.replaceChildren(h('p', { class: 'panel-empty' }, t('Couldn’t read the document.')));
+  }
 }
 
 document.querySelectorAll<HTMLElement>('.side-tab').forEach((tab) => {
