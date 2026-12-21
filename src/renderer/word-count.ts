@@ -9,8 +9,13 @@
 // characters, which poppler and other writers leave in a text layer, are not
 // part of any word.
 
-/** Characters that carry no sound of their own and never separate a word. */
-const JOINING = /[\u0640\u200c\u200d\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+/**
+ * Characters that carry no sound of their own and never separate a word: the
+ * format characters (joiners, bidi marks) and the tatweel that stretches a
+ * word. Written as a property escape so no two joined characters sit side by
+ * side in a character class.
+ */
+const JOINING = /[\p{Cf}\u0640]/gu;
 
 /** Letters, digits and the marks that belong to them: the body of a word. */
 const BODY = /[\p{L}\p{N}\p{M}]/u;
@@ -26,7 +31,7 @@ function isWord(token: string): boolean {
  * `،` and `-` is none.
  */
 export function words(text: string): string[] {
-  const cleaned = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  const cleaned = text.replace(/\p{Cf}/gu, '');
   const out: string[] = [];
   for (const raw of cleaned.split(/[\s\u00a0]+/)) {
     if (!raw) continue;
