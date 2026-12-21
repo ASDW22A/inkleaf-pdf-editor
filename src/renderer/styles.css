@@ -4461,3 +4461,16 @@ html.mobile .wm-preview { position: static; }
 .a11y-check-page { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
 .a11y-check-message { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 .a11y-check-empty { color: var(--ink-3); font-size: 12px; padding: 8px 9px; }
+
+/* Word Count: the number large, then a page-by-page table */
+.wc-body { display: flex; flex-direction: column; gap: 10px; min-width: 260px; }
+.wc-total { display: flex; align-items: baseline; gap: 6px; }
+.wc-big { font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.wc-label { color: var(--muted); }
+.wc-sub { color: var(--muted); font-size: 12px; }
+.wc-table { max-height: 220px; overflow: auto; border-top: 1px solid var(--line); }
+.wc-head, .wc-row { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; padding: 4px 0; }
+.wc-head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+.wc-row + .wc-row { border-top: 1px solid var(--line); }
+.wc-num { text-align: right; font-variant-numeric: tabular-nums; min-width: 48px; }
+.wc-dim { color: var(--muted); }

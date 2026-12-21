@@ -61,7 +61,9 @@ export async function showWordCount(doc: EditorDoc) {
       h('div', { class: 'wc-total' },
         h('span', { class: 'wc-big' }, count.words.toLocaleString()),
         h('span', { class: 'wc-label' }, t('words'))),
-      h('div', { class: 'wc-sub' }, t('{chars} characters, {pages} pages', { chars: count.chars.toLocaleString(), pages: count.pages.length })),
+      h('div', { class: 'wc-sub' }, count.pages.length === 1
+        ? t('{chars} characters, one page', { chars: count.chars.toLocaleString() })
+        : t('{chars} characters, {pages} pages', { chars: count.chars.toLocaleString(), pages: count.pages.length })),
       h('div', { class: 'wc-head' },
         h('span', { class: 'wc-page' }, t('Page')),
         h('span', { class: 'wc-num' }, t('Words')),
