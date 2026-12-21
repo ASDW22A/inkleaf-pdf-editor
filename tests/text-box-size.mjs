@@ -63,12 +63,28 @@ await win.waitForTimeout(400);
 const before = await box();
 await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
 await win.waitForTimeout(200);
-// The fourth path - the box being moved - is not covered, and this is why.
-// Clicking a text box with the select tool does select it (editor.selection
-// gets its id). Dragging it does not move it: mouse down on the box's middle,
-// drag 50x30 points, mouse up, and x and y are exactly where they were. That
-// is a defect in the drag, not in the box's size, and it is named here rather
-// than papered over with a check that passes for the wrong reason.
+// The fourth path: the box is dragged and its size goes with it. The press is
+// aimed through the viewer's own transform at the middle of the box - a text
+// mark's y is the top of its box, so the middle is half a height below it.
+const at = await win.evaluate(() => {
+  const d = window.__inkleaf.getDoc();
+  const page = d.pages[0];
+  const a = d.annots(page.id).find((x) => x.type === 'text');
+  const view = window.__inkleaf.viewer.views.get(page.id);
+  const r = view.overlay.getBoundingClientRect();
+  const [lx, ly] = window.__inkleaf.viewer.toLocal(view, a.x + a.w / 2, a.y - a.h / 2);
+  return { x: Math.round(r.left + lx), y: Math.round(r.top + ly) };
+});
+await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+await win.mouse.move(at.x, at.y);
+await win.mouse.down();
+await win.mouse.move(at.x + 50, at.y + 30, { steps: 10 });
+await win.mouse.up();
+await win.waitForTimeout(400);
+const after = await box();
+check('a dragged box moves and keeps its size',
+  after && Math.abs(after.x - before.x) > 5 && Math.abs(after.w - before.w) < 0.5 && Math.abs(after.h - before.h) < 0.5,
+  `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 200));
 
 await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
