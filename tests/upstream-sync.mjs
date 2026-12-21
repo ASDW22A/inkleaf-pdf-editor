@@ -124,6 +124,33 @@ function run({ fork, upstream }, env = {}) {
   check('and it is not upstream\'s copy', fs.readFileSync(path.join(p.fork, 'core/prebuilt/inkleaf_core.wasm')).equals(Buffer.from([0, 97, 115, 109, 5, 5, 5])), 'the wasm changed');
 }
 
+// --- the wasm conflicted, and so did the script that rebuilds it ------------------
+// The real run on 21 December had both: scripts/build.mjs conflicted, so the
+// rebuild died on its conflict markers, and the run answered "the core wasm
+// conflicted and could not be rebuilt" while 69 paths conflicted and none of them
+// was named. The rebuild here fails the way the real one does when the script it
+// runs is conflicted, and the paths must come first.
+{
+  const p = pair(
+    { 'core/prebuilt/inkleaf_core.wasm': Buffer.from([0, 97, 115, 109, 5, 5, 5]), 'scripts/build.mjs': 'ours\n' },
+    { 'core/prebuilt/inkleaf_core.wasm': WASM_THEIRS, 'scripts/build.mjs': 'theirs\n' },
+  );
+  const r = run(p, {
+    // fails the way node does on a file full of conflict markers: a non-zero
+    // status, not an exit that would take the whole script with it
+    UPSTREAM_SYNC_REBUILD: "if grep -q '^<<<<<<<' scripts/build.mjs; then false; else touch rebuilt.marker; fi",
+  });
+  check('a conflicted build script fails the run', r.status === 1, `exit ${r.status}`);
+  check(
+    'and it is listed as a conflict to resolve by hand',
+    /Upstream conflicts this fork must resolve by hand/.test(r.stderr) && /^ {2}scripts\/build\.mjs$/m.test(r.stderr),
+    r.stderr.slice(0, 300),
+  );
+  check('and the wasm is not blamed for it', !/could not be rebuilt/.test(r.stderr), r.stderr.slice(0, 300));
+  check('and the rebuild is never attempted', !fs.existsSync(path.join(p.fork, 'rebuilt.marker')), 'the rebuild ran with a conflicted script');
+  check('and it leaves no sync branch behind', r.branch === '', r.branch);
+}
+
 // --- nothing new upstream ---------------------------------------------------------
 {
   const p = pair({ 'docs/ours.md': 'x\n' }, { 'docs/theirs.md': 'y\n' });
