@@ -8,6 +8,9 @@
 // left to right across the line: "بين سكنية شقة إيجار" for a line that reads
 // "إيجار شقة سكنية بين".
 //
+// A wrapped line that saves no text at all is a separate defect, tested in
+// tests/wrapped-line-saves-text.mjs.
+//
 // One line per file: a second text box in the same window is a different story
 // (the Add text tool has to be armed again), and what is being tested is what
 // the save writes, not how boxes are added.
@@ -61,10 +64,12 @@ async function saveLine(file, text) {
   return errors;
 }
 
-const read = (file) => execFileSync('pdftotext', ['-raw', file, '-']).toString().replace(/\s+/g, ' ').trim();
+// poppler wraps every right-to-left stretch in bidi embedding marks; they are
+// not letters and not part of what the file says
+const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const read = (file) => execFileSync('pdftotext', ['-raw', file, '-']).toString().replace(BIDI, '').replace(/\s+/g, ' ').trim();
 
 const cases = [
-  ['a wrapped line', 'إيجار شقة سكنية بين الطرفين في القاهرة الكبرى والمحافظات', 'إيجار شقة سكنية بين الطرفين'],
   ['one line', 'إيجار شقة', 'إيجار شقة'],
   ['a number and a Latin word inside it', 'إيجار 1234 شقة Rent', 'إيجار 1234 شقة Rent'],
 ];

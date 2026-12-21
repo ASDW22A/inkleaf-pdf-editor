@@ -126,6 +126,8 @@ export interface TextRun {
   /** null: the standard PDF font for the style. */
   face: Face | null;
   rtl: boolean;
+  /** Place in reading order, before UAX #9 L2 puts the runs in visual order. */
+  logicalIndex?: number;
   /** The face it should have, still loading; measured with a stand-in meanwhile. */
   pending?: FontScript;
 }
@@ -216,6 +218,7 @@ export function lineRuns(style: StyleLike, line: string): TextRun[] {
     else logical.push({ text: ch, slot: slots[i], level: charLevels[i] });
   });
 
+  logical.forEach((r, i) => { (r as Logical & { logicalIndex?: number }).logicalIndex = i; });
   // UAX #9 rule L2: from the highest level down to the lowest odd one,
   // reverse every stretch of runs at that level or higher
   const max = Math.max(...logical.map((r) => r.level));
@@ -237,7 +240,7 @@ export function lineRuns(style: StyleLike, line: string): TextRun[] {
     // the shaper puts right-to-left glyphs in visual order itself; the
     // standard fonts aren't shaped, so their characters are reversed here
     if (rtl && !r.slot.face) text = Array.from(text).reverse().join('');
-    return { text, face: r.slot.face, rtl, pending: r.slot.pending };
+    return { text, face: r.slot.face, rtl, pending: r.slot.pending, logicalIndex: (r as Logical & { logicalIndex?: number }).logicalIndex };
   });
   if (runCache.size > 500) runCache.clear();
   runCache.set(key, runs);
