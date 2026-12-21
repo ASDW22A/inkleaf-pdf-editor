@@ -20,6 +20,12 @@ const PREVIEW_RATIO = 0.5;
 // Wait this long after the last scroll before doing sharp renders, so a
 // fast scroll only pays for cheap previews.
 const SETTLE_MS = 90;
+// After a zoom step the page's existing picture is already stretched to the
+// new size by CSS, so it can be read at once; the sharp re-render waits this
+// long for the zoom to settle, so a burst of steps (Ctrl+wheel, repeated
+// Ctrl+=) pays for one sharp render at the final size instead of competing
+// with the frames that show the stretch.
+const ZOOM_SETTLE_MS = 120;
 // pdf.js keeps every page it has drawn ready to draw again (its pictures
 // decoded, its drawing commands read), and each page keeps a blurry preview.
 // Scrolling through 300 pages kept all of it: over a gigabyte. Only the pages
@@ -506,6 +512,8 @@ export class Viewer extends EventTarget {
   private renderTimer = 0;
   private renderLoop: Promise<void> | null = null;
   private lastScroll = 0;
+  /** When the zoom last changed, for the sharp-render settle above. */
+  private lastZoom = 0;
   /** Page tops in document order, for finding the current page quickly. */
   private offsets: number[] = [];
   private offsetsValid = false;
@@ -806,6 +814,9 @@ export class Viewer extends EventTarget {
     const topPad = this.pagesEl.offsetTop;
 
     this.scale = scale;
+    // only a zoom of pages already drawn settles: the first sizing of a
+    // document must not delay its first sharp page
+    if ([...this.views.values()].some((v) => v.renderedKey)) this.lastZoom = performance.now();
     this.layout();
     c.scrollLeft = contentX * ratio - ax;
     c.scrollTop = (contentY - topPad) * ratio + topPad - ay;
@@ -1150,8 +1161,13 @@ export class Viewer extends EventTarget {
         // a press is not a scroll.
         const waiting = pages.some((v) => v.hidden);
         const sinceScroll = performance.now() - this.lastScroll;
+        const sinceZoom = performance.now() - this.lastZoom;
         if (!waiting && sinceScroll < SETTLE_MS) {
           this.scheduleRender(SETTLE_MS - sinceScroll + 5);
+          return;
+        }
+        if (!waiting && this.lastZoom && sinceZoom < ZOOM_SETTLE_MS) {
+          this.scheduleRender(ZOOM_SETTLE_MS - sinceZoom + 5);
           return;
         }
         let rendered = false;
