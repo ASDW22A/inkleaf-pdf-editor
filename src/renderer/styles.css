@@ -2985,7 +2985,9 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 /* --- print preview -----------------------------------------------------------------------------
    The pages exactly as they'll print, with the choice of which ones. */
 .print-dialog { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 40%); gap: 14px; align-items: stretch; height: min(calc(100vh - 190px), 800px); }
-.print-group { display: flex; flex-direction: column; gap: 2px; padding: 3px 7px 4px; border: 1px solid var(--line); border-radius: 7px; }
+.print-group { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 11px 8px 5px; border: 1px solid var(--line); border-radius: 4px; }
+/* Foxit's print dialog names each group on the line of its box, not above it. */
+.print-group > .print-heading { position: absolute; top: -6.5px; inset-inline-start: 7px; margin: 0; padding-inline: 4px; background: var(--panel); font-size: 11px; line-height: 13px; font-weight: 650; color: var(--ink-2); }
 /* the range control's own frame would be a box inside the group's box */
 .print-group .page-range { border: 0; padding: 0; gap: 3px; }
 .print-group .page-range-sample { display: none; }
