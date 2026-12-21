@@ -125,6 +125,10 @@ jobs:
       - name: A zoom burst settles before the sharp render
         run: npm run test:zoom-settle
 
+      - name: Add text grows with the words
+        timeout-minutes: 12
+        run: npm run test:text-grows
+
       - name: Compress shows the size first
         run: npm run test:compress-estimate
 
