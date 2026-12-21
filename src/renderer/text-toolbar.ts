@@ -92,12 +92,16 @@ export class TextToolbar {
    * over the box being edited.
    */
   dock(slot: HTMLElement | null) {
-    this.docked = !!slot;
+    // a slot that is not in the page is no dock at all: the bar floats instead
+    this.docked = !!(slot && slot.isConnected);
     this.hide();
     this.el.classList.toggle('docked', this.docked);
     this.el.style.transform = '';
     this.el.style.visibility = '';
-    (slot ?? document.body).append(this.el);
+    // A slot that is not in the page (a ribbon tab without a font group)
+    // would leave the bar attached to nothing and invisible: fall back to the
+    // floating bar, which is where classic layout keeps it anyway.
+    (slot && slot.isConnected ? slot : document.body).append(this.el);
     this.update();
   }
 
@@ -183,7 +187,8 @@ export class TextToolbar {
     let y = top - hgt - GAP;
     if (y < area.top + 4) y = bottom + GAP;
     y = Math.min(Math.max(y, area.top + 4), area.bottom - hgt - 4);
-    let x = left;
+    // centred on the box, and never off the window
+    let x = (left + right) / 2 - w / 2;
     x = Math.min(Math.max(x, area.left + 8), area.right - w - 8);
     this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }

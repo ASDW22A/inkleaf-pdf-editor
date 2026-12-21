@@ -2706,7 +2706,8 @@ export class Editor extends EventTarget {
         break;
       case 'box': {
         const a = doc.annots(pageId).find((x) => x.id === drag.id);
-        const tooSmall = !a || !('w' in a) || a.w * this.viewer.scale < 4 || a.h * this.viewer.scale < 4;
+        const box = a ? annotBounds(a) : null;
+        const tooSmall = !a || !box || box.w * this.viewer.scale < 4 || box.h * this.viewer.scale < 4;
         if (tooSmall && a && (a.type === 'rect' || a.type === 'ellipse')) {
           // a plain click drops a default-sized shape
           doc.updateAnnot(pageId, { ...a, x: a.x - 40, y: a.y - 30, w: 80, h: 60 });

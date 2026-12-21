@@ -10,6 +10,7 @@ import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
 import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 import { logCaught } from './debug-log';
+import { measureText } from './fonts';
 
 export interface Source {
   id: string;
@@ -578,6 +579,7 @@ export class EditorDoc extends EventTarget {
   // their own. Call commit() when the gesture is finished.
 
   addAnnot(pageId: string, annot: Annot) {
+    annot = withTextBox(annot);
     // a box that is not a box: a rotated or cropped page can hand back an edge
     // nobody expected, and a mark with NaN in its rect can land anywhere or
     // make a reader refuse the page. It is refused here, once, for every mark.
@@ -591,6 +593,7 @@ export class EditorDoc extends EventTarget {
 
   /** `quiet` skips the change event, for edits nothing on screen depends on. */
   updateAnnot(pageId: string, annot: Annot, options: { quiet?: boolean } = {}) {
+    annot = withTextBox(annot);
     const list = this.annots(pageId);
     const current = list.find((a) => a.id === annot.id);
     // an update that changes nothing shouldn't count as an edit
@@ -1038,4 +1041,18 @@ async function languageOf(bytes: Uint8Array): Promise<string | null> {
     logCaught('document.ts languageOf', err);
     return null;
   }
+}
+
+/**
+ * A text box carries its own size. It is measured from its words here, once,
+ * every time the box changes: everything downstream - the formatting bar's
+ * place above the box, the check that a save puts the words on the page - reads
+ * this box instead of measuring the text its own way. A box saved before this
+ * had a size falls back to the same measurement when it is read.
+ */
+function withTextBox(a: Annot): Annot {
+  if (a.type !== 'text') return a;
+  const { width, height } = measureText(a);
+  if (a.w === width && a.h === height) return a;
+  return { ...a, w: width, h: height };
 }
