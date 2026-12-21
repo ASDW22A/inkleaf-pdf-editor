@@ -263,8 +263,27 @@ export async function aiSettings(): Promise<boolean> {
   return choice === 'ok' || (await api().aiStatus()).ready;
 }
 
+/**
+ * Is there a model to answer with? If not, say what is missing in the tool's own
+ * words before any settings window: pressing Summarize and landing in a page of
+ * API keys reads as the app ignoring the press.
+ */
 async function ensureReady(): Promise<boolean> {
-  if ((await api().aiStatus()).ready) return true;
+  const status = await api().aiStatus();
+  if (status.ready) return true;
+  const smallest = LOCAL_MODELS.reduce((a, b) => (a.size <= b.size ? a : b));
+  const gb = (smallest.size / 1e9).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const answer = await modal({
+    title: t('AI needs a model'),
+    body: h('div', { class: 'ai-needs' },
+      h('p', {}, t('This works with a model. Download one to run on this computer - no key, no account, and the document stays here - or connect a service you already use.')),
+      h('p', { class: 'field-hint' }, t('The smallest is {size} and downloads once.', { size: t('{n} GB', { n: gb }) }))),
+    buttons: [
+      { label: t('Choose a model'), value: 'settings', primary: true },
+      { label: t('Not now'), value: 'cancel' },
+    ],
+  });
+  if (answer !== 'settings') return false;
   return aiSettings();
 }
 
