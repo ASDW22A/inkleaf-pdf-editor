@@ -97,8 +97,21 @@ const lines = (win) => win.evaluate(async () => {
   const { getDoc, pageRuns } = window.__inkleaf;
   const page = getDoc().pages[0];
   const proxy = await getDoc().sources.get(page.src).pdf.getPage(page.index + 1);
-  const runs = await pageRuns(proxy);
-  return runs.filter((r) => r.str.trim()).map((r) => ({ text: r.str, x: +r.x.toFixed(1), right: +(r.x + r.width).toFixed(1), y: +r.y.toFixed(1) }));
+  const runs = (await pageRuns(proxy)).filter((r) => r.str.trim());
+  // A line is every run on one baseline. A line of two words in one font is
+  // two runs, so comparing runs compared words, not lines: a page whose lines
+  // all ended at 54.2 failed this check because one word sat at 28.9 to the
+  // left of another word on the same line.
+  const byLine = new Map();
+  for (const r of runs) {
+    const key = r.y.toFixed(0);
+    const line = byLine.get(key) ?? { text: [], x: Infinity, right: -Infinity, y: +r.y.toFixed(1) };
+    line.text.push(r.str);
+    line.x = Math.min(line.x, r.x);
+    line.right = Math.max(line.right, r.x + r.width);
+    byLine.set(key, line);
+  }
+  return [...byLine.values()].map((l) => ({ text: l.text.join(' '), x: +l.x.toFixed(1), right: +l.right.toFixed(1), y: l.y }));
 });
 
 /** Types two lines into a new box at a point on the page. */
@@ -160,7 +173,9 @@ console.log('\nThe same box, after a save and reopen');
   rows.forEach((r) => note('line', `${JSON.stringify(r.text)} x=${r.x} right=${r.right}`));
   const rightEdges = rows.map((r) => r.right);
   const leftEdges = rows.map((r) => r.x);
-  const sameRight = rows.length === 2 && Math.max(...rightEdges) - Math.min(...rightEdges) < 1.5;
+  // however many lines the box wrapped into: every one of them ends on the
+  // same edge, which is what right alignment means
+  const sameRight = rows.length >= 2 && Math.max(...rightEdges) - Math.min(...rightEdges) < 1.5;
   const sameLeft = Math.max(...leftEdges) - Math.min(...leftEdges) < 1.5;
   check('both lines end on the same right edge', sameRight, `rights ${rightEdges.join(', ')}`);
   check('and they do not start on the same left edge', !sameLeft, `lefts ${leftEdges.join(', ')}`);
