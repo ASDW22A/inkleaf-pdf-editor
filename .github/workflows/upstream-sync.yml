@@ -48,41 +48,25 @@ jobs:
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
           git fetch --no-tags upstream "$UPSTREAM_BRANCH"
           upstream_sha=$(git rev-parse "upstream/${UPSTREAM_BRANCH}")
-          behind=$(git rev-list --count "HEAD..${upstream_sha}")
           echo "upstream=${upstream_sha}" >> "$GITHUB_OUTPUT"
-          if [ "$behind" = "0" ]; then
-            echo "Nothing new upstream."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "Merging ${behind} upstream commit(s) from ${upstream_sha}."
-
+          echo "$EXCLUDE" > "$RUNNER_TEMP/exclude.txt"
           # the version upstream is on, so the pull request says what is coming
           git show "upstream/${UPSTREAM_BRANCH}:package.json" > "$RUNNER_TEMP/upstream-package.json"
           echo "version=$(jq -r .version "$RUNNER_TEMP/upstream-package.json")" >> "$GITHUB_OUTPUT"
           echo "was=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
-
-          git switch -C "$SYNC_BRANCH"
-          # A merge that cannot be finished leaves everything as it was.
-          if ! git merge --no-commit --no-ff "$upstream_sha"; then
-            echo "::warning::Upstream touched files that conflict with this fork."
-          fi
-
-          # The Windows-only rule, applied whatever upstream did to these paths.
-          while IFS= read -r path; do
-            [ -n "$path" ] && git rm -r -q --ignore-unmatch "$path"
-          done <<< "$EXCLUDE"
-
-          if [ -n "$(git ls-files -u)" ]; then
-            echo "::warning::Conflicts outside the excluded paths. Nothing was pushed; main and the sync branch are untouched."
-            git merge --abort || true
-            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+          # Everything that can go wrong happens in this script, which the tests
+          # run against throwaway repositories. A conflict that needs a person
+          # fails this step: a sync that brought nothing must never be green.
+          if scripts/upstream-sync.sh "$upstream_sha" "$RUNNER_TEMP/exclude.txt" "$SYNC_BRANCH"; then
+            if git rev-parse --verify --quiet "$SYNC_BRANCH" > /dev/null; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit 1
           fi
-
-          git commit -q -m "chore: merge upstream ${UPSTREAM_REPO}@${upstream_sha:0:7} (Windows-only exclusions applied)"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Push the sync branch
         if: steps.merge.outputs.changed == 'true'
