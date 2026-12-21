@@ -2199,7 +2199,6 @@ async function run(command: Command) {
     case 'repair': return tool(t('Couldn’t repair the PDF'), () => repairFile());
     case 'unlock': return tool(t('Couldn’t unlock the PDF'), unlockFile);
     case 'pdf-to-pdfa': return tool(t('Couldn’t make a PDF/A'), () => saveAsPdfA(doc!));
-    case 'word-count': return tool(t('Couldn’t count the words'), async () => (await import('./word-count-dialog')).showWordCount(doc!));
     case 'ai-settings': return tool(t('Couldn’t change the AI settings'), async () => void (await aiTools()).aiSettings());
     case 'ai-summarize': return tool(t('Couldn’t summarize this PDF'), async () => (await aiTools()).summarize(doc!, aiHost));
     case 'ai-translate': return tool(t('Couldn’t translate this PDF'), async () => (await aiTools()).translate(doc!, aiHost));

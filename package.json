@@ -60,7 +60,6 @@
     "test:far-jump": "node scripts/build.mjs && xvfb-run -a node tests/far-jump.mjs",
     "test:zoom-settle": "node scripts/build.mjs && xvfb-run -a node tests/zoom-settle.mjs",
     "test:text-grows": "node scripts/build.mjs && xvfb-run -a node tests/text-grows.mjs",
-    "test:word-count": "node scripts/build.mjs && xvfb-run -a node tests/word-count.mjs",
     "test:comments": "esbuild tests/comments-panel.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/comments-panel.mjs && node .test-build/comments-panel.mjs",
     "test:saved-text": "node scripts/build.mjs && xvfb-run -a node tests/saved-text-order.mjs",
     "test:wrapped-text": "node scripts/build.mjs && xvfb-run -a node tests/wrapped-line-saves-text.mjs",
