@@ -122,6 +122,9 @@ jobs:
       - name: A far jump on a long file
         run: npm run test:far-jump
 
+      - name: A zoom burst settles before the sharp render
+        run: npm run test:zoom-settle
+
       - name: Compress shows the size first
         run: npm run test:compress-estimate
 
