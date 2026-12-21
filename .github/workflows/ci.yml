@@ -168,6 +168,9 @@ jobs:
 
       - name: The upstream sync fails loudly instead of passing quietly
         run: npm run test:upstream-sync
+      - name: The watermark window, with a signature as the mark
+        timeout-minutes: 12
+        run: npm run test:watermark
       - name: The first press of an AI tool, with nothing set up
         timeout-minutes: 12
         run: npm run test:ai-first
