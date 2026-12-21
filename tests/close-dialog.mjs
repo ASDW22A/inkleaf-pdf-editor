@@ -135,6 +135,12 @@ check('no page errors in Arabic', arErrors.length === 0, arErrors.join(' | ').sl
 await arWin.locator('.modal button', { hasText: 'إلغاء' }).first().click();
 await new Promise((r) => setTimeout(r, 800));
 await arWin.screenshot({ path: process.env.INKLEAF_SHOTS ? path.join(process.env.INKLEAF_SHOTS, 'close-dialog-ar.png') : path.join(os.tmpdir(), 'close-dialog-ar.png') });
+// the document is still dirty, and closing it would rightly ask again - mark it
+// saved first, or the app never exits and the step hangs on the runner
+await arWin.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); }).catch(() => {});
+await new Promise((r) => setTimeout(r, 400));
 await Promise.race([arApp.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');
+// exit here: a window left open would keep the runner's step alive
+process.exit(0);
