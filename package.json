@@ -64,6 +64,7 @@
     "test:ai-first": "node scripts/build.mjs && xvfb-run -a node tests/ai-first-run.mjs",
     "test:translate-wrap": "node scripts/build.mjs && xvfb-run -a node tests/translate-wrap.mjs",
     "test:ai-arabic": "node scripts/build.mjs && xvfb-run -a node tests/ai-arabic.mjs",
+    "test:translate-reading": "node scripts/build.mjs && xvfb-run -a node tests/translate-reading.mjs",
     "test:saved-text": "node scripts/build.mjs && xvfb-run -a node tests/saved-text-order.mjs",
     "test:wrapped-text": "node scripts/build.mjs && xvfb-run -a node tests/wrapped-line-saves-text.mjs",
     "test:doc-lang": "node scripts/build.mjs && xvfb-run -a node tests/document-language.mjs",
