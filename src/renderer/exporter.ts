@@ -403,9 +403,15 @@ class Writer {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
       let cursor = offsets[i];
-      for (const run of lineRuns(a, lines[i])) {
-        const w = runWidth(a, run, a.size);
-        const [x, y] = frameToUser(a, cursor, baseline);
+      const runs = lineRuns(a, lines[i]);
+      const placed = runs.map((run) => { const w = runWidth(a, run, a.size); const [x, y] = frameToUser(a, cursor, baseline); cursor += w; return { run, x, y }; });
+      cursor = offsets[i];
+      // A line is drawn in visual order but the text layer is read in reading
+      // order: each run keeps the place it was drawn in and is written in the
+      // order it was typed, so `إيجار شقة` saves as those two words, not
+      // `شقة إيجار`.
+      if (placed.some((p) => p.run.rtl)) placed.sort((l, r) => (l.run.logicalIndex ?? 0) - (r.run.logicalIndex ?? 0));
+      for (const { run, x, y } of placed) {
         // what the file's text layer will say for this run: the letters its
         // codes carry (the ToUnicode line shapedFont() writes), or the letters
         // a plain drawText hands the font
@@ -427,7 +433,6 @@ class Writer {
         }
         const want = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
         if (want && !sameLetters(want, got)) unreadable = true;
-        cursor += w;
       }
       if (a.underline) {
         const under = i * a.size * LINE_HEIGHT + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
