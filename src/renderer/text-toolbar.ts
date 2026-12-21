@@ -97,7 +97,10 @@ export class TextToolbar {
     this.el.classList.toggle('docked', this.docked);
     this.el.style.transform = '';
     this.el.style.visibility = '';
-    (slot ?? document.body).append(this.el);
+    // A slot that is not in the page (a ribbon tab without a font group)
+    // would leave the bar attached to nothing and invisible: fall back to the
+    // floating bar, which is where classic layout keeps it anyway.
+    (slot && slot.isConnected ? slot : document.body).append(this.el);
     this.update();
   }
 

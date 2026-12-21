@@ -104,12 +104,6 @@ const TABS: Tab[] = [
         ],
       },
       {
-        // the text controls the toolbar builds, docked in the ribbon the way
-        // Foxit keeps them beside the editing tools
-        label: msg('Font'),
-        slot: 'font',
-      },
-      {
         label: msg('Edit'),
         row: [
           { label: msg('Edit text'), icon: 'text-cursor-input', tool: 'edit-text', key: 'E' },
