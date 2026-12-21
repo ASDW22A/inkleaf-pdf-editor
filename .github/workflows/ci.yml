@@ -154,6 +154,14 @@ jobs:
         timeout-minutes: 12
         run: npm run test:text-grows
 
+      - name: A saved Arabic line reads back in reading order
+        timeout-minutes: 12
+        run: npm run test:saved-text
+
+      - name: A wrapped Arabic line saves its text
+        timeout-minutes: 12
+        run: npm run test:wrapped-text
+
       - name: Compress shows the size first
         run: npm run test:compress-estimate
 
