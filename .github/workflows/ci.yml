@@ -159,6 +159,9 @@ jobs:
       - name: A long translation wraps inside the line it replaces
         timeout-minutes: 12
         run: npm run test:translate-wrap
+      - name: An Arabic page reaches the AI tools as words, not letters
+        timeout-minutes: 12
+        run: npm run test:ai-arabic
 
       - name: Add text grows with the words
         timeout-minutes: 12

@@ -4344,6 +4344,12 @@ async function start() {
       const annot = (await import('./ai-tools')).overlay(run as never, text);
       return { annot, block: measureText(annot) };
     },
+    /** What the AI tools hand a model: a PDF's page text, read the way they read it. */
+    aiPageTexts: async (bytes: Uint8Array) => (await import('./ai-tools')).pageTexts(await (await import('./pdf')).loadPdf(bytes)),
+    /** The parts of a document Ask this PDF would send with a question. */
+    askExcerpts: async (pages: string[], question: string, budget: number) => (await import('./ask')).excerpts(pages, question, budget),
+    /** A summary's body, built the way the Summarizer builds it. */
+    summaryBody: async (text: string) => (await import('./ai-tools')).summaryBody(text),
     /** What a document says its language is, read the way opening reads it. */
     docLanguage: async (bytes: Uint8Array) => {
       const { EditorDoc } = await import('./document');
