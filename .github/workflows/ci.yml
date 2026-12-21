@@ -152,6 +152,9 @@ jobs:
 
       - name: The comments panel lists every annotation
         run: npm run test:comments
+      - name: The first press of an AI tool, with nothing set up
+        timeout-minutes: 12
+        run: npm run test:ai-first
 
       - name: Add text grows with the words
         timeout-minutes: 12
