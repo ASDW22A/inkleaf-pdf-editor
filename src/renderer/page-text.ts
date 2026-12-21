@@ -20,6 +20,12 @@ const FORMAT = /[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g;
 /** Hebrew, Arabic, Syriac, Thaana, NKo and their presentation forms. */
 const RTL = /[\u0591-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
+/** Marks and controls that carry no words. */
+export const stripFormat = (s: string) => s.replace(FORMAT, '');
+
+/** Whether a line is written right to left, which decides which end is its start. */
+export const isRtl = (s: string) => RTL.test(s);
+
 export type PageRun = Pick<TextRun, 'str' | 'x' | 'y' | 'width' | 'size'>;
 
 /** The page's words as a person reads them. */
@@ -33,10 +39,11 @@ export function pageText(runs: PageRun[]): string {
   return lines.map(lineText).filter((line) => line.trim()).join('\n');
 }
 
-function lineText(line: PageRun[]): string {
+/** One line's words, in reading order, from its pieces. */
+export function lineText(line: PageRun[]): string {
   const visual = [...line].sort((a, b) => a.x - b.x);
-  const str = (r: PageRun) => r.str.replace(FORMAT, '');
-  const ordered = RTL.test(visual.map(str).join('')) ? visual.reverse() : visual;
+  const str = (r: PageRun) => stripFormat(r.str);
+  const ordered = isRtl(visual.map(str).join('')) ? visual.reverse() : visual;
   let out = '';
   let prev: PageRun | null = null;
   for (const run of ordered) {

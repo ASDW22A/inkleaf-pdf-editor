@@ -4350,6 +4350,12 @@ async function start() {
     askExcerpts: async (pages: string[], question: string, budget: number) => (await import('./ask')).excerpts(pages, question, budget),
     /** A summary's body, built the way the Summarizer builds it. */
     summaryBody: async (text: string) => (await import('./ai-tools')).summaryBody(text),
+    /** The lines Translate hands its model, read the way Translate reads them. */
+    translateLines: async (bytes: Uint8Array) => {
+      const pdf = await (await import('./pdf')).loadPdf(bytes);
+      try { return (await (await import('./ai-tools')).pageLines(pdf)).flat().map((r) => r.str); }
+      finally { void pdf.loadingTask.destroy(); }
+    },
     /** What a document says its language is, read the way opening reads it. */
     docLanguage: async (bytes: Uint8Array) => {
       const { EditorDoc } = await import('./document');

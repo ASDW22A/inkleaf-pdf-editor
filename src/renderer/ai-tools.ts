@@ -16,7 +16,7 @@ import { newId, rotateVec } from './geometry';
 import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
 import type { PageStructure } from './pdf-structure';
 import { colorsAround, pageRuns, runBox, type RGB, TextRun } from './text-finder';
-import { pageText } from './page-text';
+import { lineText, pageText } from './page-text';
 import type { ReplaceAnnot } from './types';
 import { h, icon, modal, toast } from './ui';
 import { AI_PROVIDERS, LOCAL_SERVERS, providerById } from '../shared/ai-providers';
@@ -520,7 +520,11 @@ async function translateLines(lines: string[], language: string, host: AiHost, l
  * enough together, become one line.
  */
 export function joinLines(runs: TextRun[]): TextRun[] {
+  // which pieces belong to one line is decided here, by angle, size and gap;
+  // the words of that line are put together by page-text.ts, so Translate and
+  // the AI tools read a line by one rule and not two
   const lines: TextRun[] = [];
+  const groups: TextRun[][] = [];
   for (const run of runs) {
     const line = lines[lines.length - 1];
     if (line && Math.abs(line.angle - run.angle) < 1 && Math.abs(line.size - run.size) <= line.size * 0.15) {
@@ -528,8 +532,7 @@ export function joinLines(runs: TextRun[]): TextRun[] {
       const [along, across] = rotateVec(run.x - line.x, run.y - line.y, -line.angle);
       const gap = along - line.width;
       if (Math.abs(across) < line.size * 0.35 && gap > -line.size * 0.3 && gap < line.size * 2.5) {
-        const space = gap > line.size * 0.12 && !/\s$/.test(line.str) && !/^\s/.test(run.str) ? ' ' : '';
-        line.str += space + run.str;
+        groups[groups.length - 1].push(run);
         line.width = Math.max(line.width, along + run.width);
         line.bold &&= run.bold;
         line.italic &&= run.italic;
@@ -537,8 +540,17 @@ export function joinLines(runs: TextRun[]): TextRun[] {
       }
     }
     lines.push({ ...run });
+    groups.push([run]);
   }
+  lines.forEach((line, i) => { line.str = lineText(groups[i]); });
   return lines;
+}
+
+/** Each page's lines, joined and read from the end they start at, as Translate sends them. */
+export async function pageLines(pdf: PDFDocumentProxy): Promise<TextRun[][]> {
+  const out: TextRun[][] = [];
+  for (let n = 1; n <= pdf.numPages; n++) out.push(joinLines(await pageRuns(await pdf.getPage(n))));
+  return out;
 }
 
 /** A replacement that puts translated words where the original line was. */
@@ -669,14 +681,13 @@ export async function translate(doc: EditorDoc, host: AiHost) {
     const { EditorDoc } = await import('./document');
     const copy = await EditorDoc.open(bytes, `${doc.name.replace(/\.pdf$/i, '')} (${target}).pdf`, null);
     const source = copy.sources.get(copy.mainSource)!;
-    const perPage: TextRun[][] = [];
     const colorsOn: (((run: TextRun) => { background: string; ink: string }) | null)[] = [];
     for (let i = 0; i < copy.pages.length; i++) {
-      const page = await source.pdf.getPage(i + 1);
       // drawn first: that also loads its fonts, whose names say which lines are bold or italic
-      colorsOn.push(await pageColors(page).catch(() => null));
-      perPage.push(joinLines(await pageRuns(page)));
+      colorsOn.push(await pageColors(await source.pdf.getPage(i + 1)).catch(() => null));
     }
+    // the same call the test reads, so what is sent and what is tested can't drift
+    const perPage = await pageLines(source.pdf);
     const all = perPage.flat();
     if (!all.some((r) => r.str.trim())) throw new Error(t(NO_TEXT));
     const result = await translateLines(all.map((r) => r.str), target, host, t('Translating into {language}', { language: languageName(target) }));

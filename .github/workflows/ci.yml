@@ -163,6 +163,10 @@ jobs:
         timeout-minutes: 12
         run: npm run test:ai-arabic
 
+      - name: Translate hands its model lines in reading order
+        timeout-minutes: 12
+        run: npm run test:translate-reading
+
       - name: Add text grows with the words
         timeout-minutes: 12
         run: npm run test:text-grows
