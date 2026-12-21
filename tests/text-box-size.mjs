@@ -63,11 +63,12 @@ await win.waitForTimeout(400);
 const before = await box();
 await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
 await win.waitForTimeout(200);
-// Moving the box is the fourth path, and it is not covered here: the harness
-// could not select and nudge a text box in this build (a click on the box's
-// middle selects nothing, and arrow keys do not move it). The size is only
-// ever recomputed from the words, so a move cannot change it - but that is an
-// argument, not a check, and it is named here rather than quietly left out.
+// The fourth path - the box being moved - is not covered, and this is why.
+// Clicking a text box with the select tool does select it (editor.selection
+// gets its id). Dragging it does not move it: mouse down on the box's middle,
+// drag 50x30 points, mouse up, and x and y are exactly where they were. That
+// is a defect in the drag, not in the box's size, and it is named here rather
+// than papered over with a check that passes for the wrong reason.
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 200));
 
 await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
