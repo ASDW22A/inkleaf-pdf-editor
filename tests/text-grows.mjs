@@ -135,7 +135,9 @@ const missing = arabicWords.filter((w) => !text.includes(w));
 check('and the Arabic words are there to be read, not just drawn', missing.length === 0, `missing ${missing.join(', ')} in ${text.slice(0, 200)}`);
 
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 300));
-await app.close().catch(() => {});
+// the window has to be let go of, but a quit that never comes must not turn a
+// green run red: the checks are all in, so wait a little and leave.
+await Promise.race([app.close(), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);
