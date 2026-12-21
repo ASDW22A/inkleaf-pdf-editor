@@ -13,6 +13,7 @@ import { providerById } from '../shared/ai-providers';
 import { localModelById } from '../shared/local-models';
 import type { EditorDoc } from './document';
 import { pageRuns } from './text-finder';
+import { pageText } from './page-text';
 import { h, icon, toast } from './ui';
 
 const api = () => window.inkleaf;
@@ -48,7 +49,7 @@ async function documentText(doc: EditorDoc): Promise<string[]> {
   try {
     for (let n = 1; n <= pdf.numPages; n++) {
       const runs = await pageRuns(await pdf.getPage(n));
-      pages.push(runs.map((r) => r.str).join('\n'));
+      pages.push(pageText(runs));
     }
   } finally {
     void pdf.loadingTask.destroy();
@@ -301,7 +302,7 @@ class AskPanel {
   }
 
   private bubble(turn: Turn): HTMLElement {
-    const answer = h('div', { class: `ask-answer${turn.error ? ' error' : ''}` });
+    const answer = h('div', { class: `ask-answer${turn.error ? ' error' : ''}`, dir: 'auto' });
     void this.render(answer, turn);
     return h('div', { class: 'ask-turn' }, h('p', { class: 'ask-question' }, turn.question), answer);
   }

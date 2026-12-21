@@ -16,6 +16,7 @@ import { newId, rotateVec } from './geometry';
 import type { PDFDocumentProxy, PDFPageProxy } from './pdf';
 import type { PageStructure } from './pdf-structure';
 import { colorsAround, pageRuns, runBox, type RGB, TextRun } from './text-finder';
+import { pageText } from './page-text';
 import type { ReplaceAnnot } from './types';
 import { h, icon, modal, toast } from './ui';
 import { AI_PROVIDERS, LOCAL_SERVERS, providerById } from '../shared/ai-providers';
@@ -294,11 +295,11 @@ async function exported(doc: EditorDoc): Promise<PDFDocumentProxy> {
   return loadPdf((await exportPdf(doc, undefined, { allowUnsearchableText: true })).bytes);
 }
 
-async function pageTexts(pdf: PDFDocumentProxy): Promise<string[]> {
+export async function pageTexts(pdf: PDFDocumentProxy): Promise<string[]> {
   const out: string[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const runs = await pageRuns(await pdf.getPage(n));
-    out.push(runs.map((r) => r.str).join('\n'));
+    out.push(pageText(runs));
   }
   return out;
 }
@@ -306,6 +307,19 @@ async function pageTexts(pdf: PDFDocumentProxy): Promise<string[]> {
 const NO_TEXT = msg('This document has no text to work with. If it’s a scan, run Tools › Recognise text (OCR) first.');
 
 // --- summarizer --------------------------------------------------------------------------
+
+/**
+ * A summary's body: the Markdown in an element that takes its direction from
+ * its own text, so an Arabic summary reads right to left with nothing set by
+ * hand. The test reads this element's computed direction.
+ */
+export async function summaryBody(summary: string): Promise<HTMLElement> {
+  const { marked } = await import('marked');
+  const html = await marked.parse(escapeHtml(summary), { gfm: true });
+  const body = h('div', { class: 'ai-summary', dir: 'auto' });
+  body.innerHTML = html; // escaped above: only Markdown's own tags are left
+  return body;
+}
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -359,10 +373,7 @@ export async function summarize(doc: EditorDoc, host: AiHost) {
     return api().aiAsk({ system, prompt: `${style} ${lang}\n\nThese are notes on each part of one long document:\n\n${notes.join('\n\n---\n\n')}`, maxTokens: 2500 });
   });
 
-  const { marked } = await import('marked');
-  const html = await marked.parse(escapeHtml(summary), { gfm: true });
-  const body = h('div', { class: 'ai-summary' });
-  body.innerHTML = html; // escaped above: only Markdown's own tags are left
+  const body = await summaryBody(summary);
   const choice = await modal({
     title: t('Summary'),
     size: 'md',
