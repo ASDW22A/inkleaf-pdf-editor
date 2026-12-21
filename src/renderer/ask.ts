@@ -29,6 +29,27 @@ interface Turn {
   question: string;
   answer: string;
   error?: boolean;
+  /** The document did not answer it: the model said so, and said nothing else. */
+  notFound?: boolean;
+}
+
+/**
+ * Takes the not-found token out of an answer. A model sometimes wraps it in a
+ * sentence, or says it in the middle of one; the token must never reach the
+ * reader, and what is left has to read as a sentence - so the gap it leaves is
+ * closed up and stray punctuation with nothing before it is dropped.
+ */
+export function withoutToken(answer: string): { text: string; notFound: boolean } {
+  const seen = new RegExp(`\\b${NOT_FOUND}\\b`, 'gi');
+  const notFound = seen.test(answer);
+  if (!notFound) return { text: answer.trim(), notFound: false };
+  const text = answer
+    .replace(new RegExp(`\\b${NOT_FOUND}\\b`, 'gi'), '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/^[\s.,;:!?—–-]+/, '')
+    .trim();
+  return { text, notFound: true };
 }
 
 // --- the document's text, cached until it's edited --------------------------------------------
@@ -142,10 +163,18 @@ export function excerpts(pages: string[], question: string, budget: number): { t
 
 // --- asking ------------------------------------------------------------------------------------
 
+/**
+ * What a model says when the document does not answer the question. A token
+ * rather than a phrase, because a phrase is said a hundred ways and in the
+ * answer's own language; the panel turns this into a real state and never
+ * shows the token itself.
+ */
+export const NOT_FOUND = 'NOT_FOUND';
+
 const SYSTEM = 'You answer questions about one document, using only the document text provided. '
   + 'After each fact, say which page it is on in exactly this form: (p. 3). Always write it that way, with the Latin letter p, whatever language you answer in, including in summaries and lists. '
   + 'For example: "The total due is 18,450 rupees (p. 2)." '
-  + 'If the text doesn’t contain the answer, say plainly that you couldn’t find it in the document; never guess or use outside knowledge. '
+  + `If the text doesn’t contain the answer, reply with exactly ${NOT_FOUND} and nothing else; never guess or use outside knowledge. `
   + 'Answer in the same language as the question. Be concise: a few sentences or a short list. Use simple Markdown only.';
 
 function promptFor(name: string, pages: string[], question: string, history: Turn[], budget: number): string {
@@ -192,8 +221,10 @@ class AskPanel {
     const close = h('button', { class: 'ask-close', type: 'button', 'aria-label': t('Close'), title: t('Close (Esc)') }, icon('x'));
     close.addEventListener('click', () => this.close());
     this.using = h('span', { class: 'ask-using' });
+    const fresh = h('button', { class: 'ask-new', type: 'button', title: t('Start a new chat') }, t('New chat'));
+    fresh.addEventListener('click', () => this.newChat());
     const head = h('header', { class: 'ask-head' },
-      h('div', { class: 'ask-title' }, icon('sparkles'), h('h2', {}, t('Ask this PDF'))), close);
+      h('div', { class: 'ask-title' }, icon('sparkles'), h('h2', {}, t('Ask this PDF'))), fresh, close);
     this.list = h('div', { class: 'ask-list', role: 'log', 'aria-live': 'polite' });
     this.input = h('textarea', { class: 'ask-input', rows: 2, placeholder: t('Ask a question about this document') });
     this.send = h('button', { class: 'btn btn-primary ask-send', type: 'button' });
@@ -297,14 +328,41 @@ class AskPanel {
         }))));
       return;
     }
-    this.list.replaceChildren(...turns.map((turn) => this.bubble(turn)));
+    this.list.replaceChildren(...turns.map((turn, i) => this.bubble(turn, i === turns.length - 1)));
     this.list.scrollTop = this.list.scrollHeight;
   }
 
-  private bubble(turn: Turn): HTMLElement {
+  private bubble(turn: Turn, last: boolean): HTMLElement {
     const answer = h('div', { class: `ask-answer${turn.error ? ' error' : ''}`, dir: 'auto' });
     void this.render(answer, turn);
-    return h('div', { class: 'ask-turn' }, h('p', { class: 'ask-question' }, turn.question), answer);
+    const turnEl = h('div', { class: 'ask-turn' }, h('p', { class: 'ask-question' }, turn.question), answer);
+    if (turn.error) return turnEl;
+    const copy = h('button', { class: 'ask-action', type: 'button', title: t('Copy this answer') }, t('Copy'));
+    copy.addEventListener('click', () => {
+      void navigator.clipboard?.writeText(turn.answer).then(() => {
+        copy.textContent = t('Copied');
+        setTimeout(() => { copy.textContent = t('Copy'); }, 1400);
+      }).catch(() => toast(t('Couldn’t copy the answer.')));
+    });
+    const again = h('button', { class: 'ask-action', type: 'button', title: t('Ask the same question again') }, t('Ask again'));
+    again.addEventListener('click', () => {
+      this.input.value = turn.question;
+      this.fit();
+      void this.ask();
+    });
+    const actions = h('div', { class: 'ask-actions' }, copy, ...(last ? [again] : []));
+    turnEl.append(actions);
+    return turnEl;
+  }
+
+  /** Empties the transcript for the document in front of you. */
+  private newChat() {
+    const doc = this.host.doc();
+    if (doc) this.conversations.set(doc, []);
+    this.input.value = '';
+    this.fit();
+    this.draw();
+    this.input.focus();
   }
 
   /** Markdown, with page references turned into links to the page. */
@@ -315,6 +373,12 @@ class AskPanel {
     }
     if (!turn.answer) {
       target.replaceChildren(h('span', { class: 'ask-thinking' }, t('Reading the document…')));
+      return;
+    }
+    if (turn.notFound) {
+      target.replaceChildren(h('div', { class: 'ask-not-found' },
+        h('p', { class: 'ask-not-found-title' }, t('Not found in this document.')),
+        h('p', { class: 'ask-not-found-hint' }, t('If this is a scan, run Tools › Recognise text (OCR) first, then ask again.'))));
       return;
     }
     const { marked } = await import('marked');
@@ -381,7 +445,10 @@ class AskPanel {
           frame ||= requestAnimationFrame(repaint);
         },
       );
-      turn.answer = answer.trim() || turn.answer.trim() || t('Stopped.');
+      const final = answer.trim() || turn.answer.trim() || t('Stopped.');
+      const stripped = withoutToken(final);
+      turn.notFound = stripped.notFound && !stripped.text;
+      turn.answer = stripped.notFound ? (stripped.text || t('Not found in this document.')) : final;
     } catch (err) {
       turn.error = true;
       turn.answer = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');

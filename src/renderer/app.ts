@@ -4411,6 +4411,8 @@ async function start() {
     askExcerpts: async (pages: string[], question: string, budget: number) => (await import('./ask')).excerpts(pages, question, budget),
     /** A summary's body, built the way the Summarizer builds it. */
     summaryBody: async (text: string) => (await import('./ai-tools')).summaryBody(text),
+    /** How an answer's not-found token is taken out, so a test can read it. */
+    askWithoutToken: async (answer: string) => (await import('./ask')).withoutToken(answer),
     /** The lines Translate hands its model, read the way Translate reads them. */
     translateLines: async (bytes: Uint8Array) => {
       const pdf = await (await import('./pdf')).loadPdf(bytes);
