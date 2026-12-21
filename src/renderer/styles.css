@@ -4482,3 +4482,16 @@ html.mobile .wm-preview { position: static; }
 .outline-editor-button:hover:not(:disabled) { background: var(--panel-3); }
 .outline-editor-button:disabled { color: var(--ink-3); cursor: default; }
 .outline-editor-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* --- accessibility check (a11y-check.ts, not wired into the sidebar yet) --- */
+.a11y-check { display: flex; flex-direction: column; min-height: 0; color: var(--ink); }
+.a11y-check-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 6px; }
+.a11y-check-title { margin: 0; font-size: 13px; font-weight: 650; }
+.a11y-check-tagged { color: var(--ink-3); font-size: 12px; }
+.a11y-check-summary { margin: 0; padding: 0 12px 6px; color: var(--ink-2); font-size: 12px; }
+.a11y-check-list { overflow-y: auto; padding: 4px 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.a11y-check-row { display: flex; gap: 8px; align-items: baseline; padding: 7px 9px; border-radius: var(--radius-sm, 6px); }
+.a11y-check-row:hover { background: var(--panel-2); }
+.a11y-check-page { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+.a11y-check-message { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.a11y-check-empty { color: var(--ink-3); font-size: 12px; padding: 8px 9px; }
