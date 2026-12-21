@@ -84,17 +84,17 @@ const jump = (index) => win.evaluate(async (index) => {
 
 const mid = await jump(259);
 note('page 260 of 520', `${mid.sharp}ms to that page sharp, ${mid.around}ms to the pages beside it`);
-// the bound is the one that says the jump lands at all; the number that
-// matters is printed above and is what row 7 is judged on
-check('a jump to the middle of a long file lands sharp', mid.sharp > 0 && mid.sharp < 3000, `${mid.sharp}ms`);
+// 600ms is a bound the runner can hold: measured 55-153ms here after the far
+// jump was made to arrive instead of glide, and 1446-1570ms before it
+check('a jump to the middle of a long file lands sharp', mid.sharp > 0 && mid.sharp < 600, `${mid.sharp}ms`);
 
 const far = await jump(PAGES - 1);
 note('page 520 of 520', `${far.sharp}ms to that page sharp, ${far.around}ms to the pages beside it`);
-check('a jump to the last page lands sharp', far.sharp > 0 && far.sharp < 3000, `${far.sharp}ms`);
+check('a jump to the last page lands sharp', far.sharp > 0 && far.sharp < 600, `${far.sharp}ms`);
 
 const back = await jump(0);
 note('and back to page 1', `${back.sharp}ms to that page sharp, ${back.around}ms to the pages beside it`);
-check('and a jump back to the first page lands sharp', back.sharp > 0 && back.sharp < 3000, `${back.sharp}ms`);
+check('and a jump back to the first page lands sharp', back.sharp > 0 && back.sharp < 600, `${back.sharp}ms`);
 
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 300));
 await app.close().catch(() => {});

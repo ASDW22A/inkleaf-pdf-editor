@@ -869,7 +869,12 @@ export class Viewer extends EventTarget {
     const c = this.container;
     const goal = Math.max(0, Math.min(top, c.scrollHeight - c.clientHeight));
     this.arriving = Math.abs(c.scrollTop - goal) > 2 ? { id, top: goal } : null;
-    this.container.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+    // A page a few screens away glides into place; a far jump arrives. Gliding
+    // across a hundred pages is a second and a half of watching pages go by,
+    // which is not what "go to page 260" asked for - and the page itself is
+    // drawn in about 36ms, so the glide was the whole of the wait.
+    const far = Math.abs(c.scrollTop - goal) > c.clientHeight * 3;
+    this.container.scrollTo({ top, behavior: smooth && !far ? 'smooth' : 'auto' });
     this.setCurrentPage(id);
   }
 
@@ -1277,7 +1282,13 @@ export class Viewer extends EventTarget {
   private askedFor(pages: PageView[]): PageView | null {
     const id = this.asked ?? (this.mode === 'single' ? this.currentPageId : null);
     if (!id) return null;
-    return pages.find((v) => v.ref.id === id && !v.renderedKey) ?? null;
+    // The page that was asked for, whether or not the list of pages on screen
+    // has caught up with the scroll yet. It used to be looked for among them
+    // only, so a jump to a far page waited for the previews and sharp renders
+    // of the pages it was leaving - about 1.4s on a 520-page file, the same
+    // whether the page asked for was 260 or 520 or 1.
+    const view = pages.find((v) => v.ref.id === id) ?? this.views.get(id) ?? null;
+    return view && !view.renderedKey ? view : null;
   }
 
   /** What the kept renders are holding, for the timing script and the tests. */
