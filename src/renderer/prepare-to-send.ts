@@ -93,7 +93,7 @@ export async function prepare(bytes: Uint8Array, options: PrepareOptions = {}): 
     pdf = await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (err) {
     if (/encrypt/i.test((err as Error).message)) {
-      throw new Error(t('This PDF is locked. Remove its password first, then prepare the copy.'));
+      throw new Error(t('This PDF is locked. Remove its password first, then prepare the copy.'), { cause: err });
     }
     throw err;
   }

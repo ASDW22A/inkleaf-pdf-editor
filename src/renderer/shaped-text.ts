@@ -22,6 +22,7 @@ const FORMS = /[\uFB1D-\uFB4F\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const RTL = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 /** Latin letters, the scripts written alongside Arabic, and every kind of digit. */
+/* eslint-disable-next-line no-misleading-character-class -- script ranges, combining marks included on purpose */
 const LTR = /[A-Za-z\u00C0-\u024F\u0370-\u058F\u0900-\u0DFF\u0E00-\u0E7F\u3000-\u9FFF\uAC00-\uD7AF0-9\u0660-\u0669\u06F0-\u06F9\u066B\u066C]/;
 
 /** True when the text holds the joined forms a shaped font maps its glyphs to. */

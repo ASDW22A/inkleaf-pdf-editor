@@ -27,6 +27,7 @@ import {
   PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFPage, PDFRawStream, PDFRef, PDFStream, PDFString,
   decodePDFRawStream,
 } from 'pdf-lib';
+import { logCaught } from './debug-log';
 import { normalizeDecor } from './watermark';
 import type { Annot, Decor } from './types';
 
@@ -193,7 +194,8 @@ export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> 
   let pdf: PDFDocument;
   try {
     pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: false });
-  } catch {
+  } catch (err) {
+    logCaught('own-marks.ts readOwnMarks', err);
     return null;
   }
   const found: OwnMarks = { pages: new Map(), pictures: new Map(), decor: null };

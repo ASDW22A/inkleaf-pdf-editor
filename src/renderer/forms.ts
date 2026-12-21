@@ -4,6 +4,7 @@ import type { EditorDoc } from './document';
 import type { FormValue } from './types';
 import type { PageView, Viewer } from './viewer';
 import { xfaOf } from './xfa';
+import { logCaught } from './debug-log';
 
 // The subset of pdf.js's widget annotation data we use.
 interface Widget {
@@ -83,7 +84,8 @@ export class FormLayer extends EventTarget {
     try {
       const fields = await pdf.getFieldObjects();
       return !!fields && Object.keys(fields).length > 0;
-    } catch {
+    } catch (err) {
+      logCaught('forms.ts hasFields', err);
       return false;
     }
   }

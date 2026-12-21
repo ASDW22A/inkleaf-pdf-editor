@@ -141,7 +141,7 @@ export async function unlock(bytes: Uint8Array, name: string, force = false): Pr
   try {
     info = await core.inspect(bytes);
   } catch (err) {
-    throw new Error(t('“{name}” doesn’t look like a PDF InkLeaf PDF can read. {message}', { name, message: (err as Error).message }));
+    throw new Error(t('“{name}” doesn’t look like a PDF InkLeaf PDF can read. {message}', { name, message: (err as Error).message }), { cause: err });
   }
   if (!info.encrypted) return { bytes, wasProtected: deviceLocked, protection: null };
 

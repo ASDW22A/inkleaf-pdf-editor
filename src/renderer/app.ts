@@ -42,6 +42,7 @@ import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
+import { logCaught } from './debug-log';
 import type { PDFPageProxy } from './pdf';
 import { chooseSignature } from './signature';
 import { Thumbnails } from './thumbnails';
@@ -140,7 +141,7 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
   },
   objectSelection: () => editor.objectSelection,
   afterRender: (view) => {
-    forms.layout(view);
+    void forms.layout(view);
     findBar.layout(view);
     // an XFA page's words arrive a moment later; mark Find's hits once they're there
     if (xfaOf(doc)) void xfaPages.layout(view).then(() => findBar.layout(view));
@@ -342,7 +343,7 @@ const autosave = new AutoSave({
     } catch (err) {
       // auto-save has no one to ask: leave the file alone and let the window
       // say the save did not go through
-      if (isChangedOnDisk(err)) throw new Error(t('Another program changed this file. Save it to choose what happens.'));
+      if (isChangedOnDisk(err)) throw new Error(t('Another program changed this file. Save it to choose what happens.'), { cause: err });
       throw err;
     }
     target.markSaved(target.name, target.path, at);
@@ -425,7 +426,7 @@ function updateSaveState() {
 
 /** Offers back unsaved work from a session that didn't close normally. */
 async function offerRecovery() {
-  const found = await api.recoveries().catch(() => []);
+  const found = await api.recoveries().catch((err) => { logCaught('app.ts offerRecovery', err); return []; });
   if (!found.length) return;
   const when = (ms: number) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const choice = await modal({
@@ -502,7 +503,7 @@ async function runMacroPanel(macro: Macro, folder: string): Promise<void> {
   const line = h('p', { class: 'modal-text' }, t('Starting…'));
   let closePanel = () => undefined as void;
   const panelDone = new Promise<void>((resolve) => {
-    modal({
+    void modal({
       title: macro.name,
       body: h('div', {}, line, rows),
       buttons: [{ label: t('Stop'), value: 'stop', primary: true }],
@@ -601,7 +602,7 @@ function showError(title: string, err: unknown) {
   console.error(err);
   // the main process's errors arrive wrapped in Electron's own wording
   const message = isReadOnlyFolder(err) ? READ_ONLY_MESSAGE() : String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-  modal({ title, body: message });
+  void modal({ title, body: message });
 }
 
 // --- reacting to edits -------------------------------------------------------------
@@ -666,7 +667,7 @@ function onDocChange(event: Event) {
     thumbs.schedule();
   }
   if (kind === 'outline' || kind === 'pages' || kind === 'all') {
-    if (sidePane === 'bookmarks') bookmarks.render();
+    if (sidePane === 'bookmarks') void bookmarks.render();
   }
   if (kind === 'annots' || kind === 'pages' || kind === 'all') sideBadges();
 
@@ -736,7 +737,7 @@ function renderTabs() {
     const close = h('button', { class: 'tab-close', title: t('Close tab'), 'aria-label': t('Close {name}', { name: tab.doc.name }) }, icon('x'));
     close.addEventListener('click', (e) => {
       e.stopPropagation();
-      closeTab(tab);
+      void closeTab(tab);
     });
     const el = h('div', {
       class: `tab${tab === activeTab ? ' active' : ''}${tab.doc.dirty ? ' dirty' : ''}`,
@@ -754,7 +755,7 @@ function renderTabs() {
     el.addEventListener('mousedown', (e) => {
       if (e.button === 1) {
         e.preventDefault();
-        closeTab(tab);
+        void closeTab(tab);
       }
     });
     el.addEventListener('pointerdown', (e) => dragTab(e, tab, el));
@@ -906,7 +907,7 @@ function activate(tab: Tab | null) {
       viewer.updateCurrentPage();
     }
   } else {
-    renderWelcome();
+    void renderWelcome();
   }
   inspector.render();
   textToolbar.update();
@@ -1066,7 +1067,8 @@ async function rememberThumbnail(opened: EditorDoc) {
     canvas.height = Math.floor(viewport.height);
     await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
     api.setRecentThumb(opened.path, canvas.toDataURL('image/jpeg', 0.72));
-  } catch {
+  } catch (err) {
+    logCaught('app.ts rememberThumbnail', err);
     // a missing thumbnail just shows a plain card
   }
 }
@@ -1126,15 +1128,15 @@ async function openFileNow(file: OpenedFile) {
     // back where it was: last session's place, or wherever it was left last time
     const page = file.page || lastPage(file.path, fingerprintOf(opened));
     if (page) tab.pendingPage = page;
-    rememberThumbnail(opened);
+    void rememberThumbnail(opened);
     // marks already in the file (InkLeaf's own from an earlier save, and
     // other apps') can be edited or deleted, and its comments become notes
-    opened.adoptExistingMarks().catch(() => {})
+    opened.adoptExistingMarks().catch((err) => { logCaught('app.ts adoptExistingMarks', err); })
       .then(() => opened.adoptExistingNotes())
       .then(() => opened.adoptExistingLinks())
       .then(() => {
         if (opened === doc) renderSide();
-      }).catch(() => {});
+      }).catch((err) => { logCaught('app.ts adoptExistingNotesLinks', err); });
     if (opened.wasProtected) {
       toast(t('This PDF is protected: it doesn’t allow changes. Saving it will ask whether to keep the protection.'), 'info', 8000);
     }
@@ -1411,7 +1413,7 @@ async function save(saveAs = false): Promise<boolean> {
     }
     current.markSaved(fileName(path), path, at);
     autosave.forget(current);
-    rememberThumbnail(current);
+    void rememberThumbnail(current);
     toast(t('Saved “{name}”', { name: current.name }), 'success', 2600);
     void api.info().then((info) => countSave(!!info.store, (url) => api.openExternal(url)));
     suggestCompressing(current, bytes.length);
@@ -1489,7 +1491,7 @@ async function saveKeepingProtection(
   }
   target.markSaved(fileName(copy), copy, at);
   autosave.forget(target);
-  rememberThumbnail(target);
+  void rememberThumbnail(target);
   toast(overwrite
     ? t('Saved “{name}”, still protected.', { name: fileName(copy) })
     : t('Saved a copy as “{name}”. The original is untouched and still locked.', { name: fileName(copy) }), 'success', 6000);
@@ -1712,7 +1714,8 @@ async function clipboardPicture(): Promise<Blob | null> {
       const type = item.types.find((ty) => ty.startsWith('image/'));
       if (type) return await item.getType(type);
     }
-  } catch {
+  } catch (err) {
+    logCaught('app.ts clipboardPicture', err);
     // no permission, or nothing readable
   }
   return null;
@@ -1895,7 +1898,8 @@ function chosenDirections(): Record<string, boolean> {
   try {
     const saved = JSON.parse(localStorage.getItem(DIRECTIONS_KEY) ?? '{}');
     return saved && typeof saved === 'object' ? saved : {};
-  } catch {
+  } catch (err) {
+    logCaught('app.ts chosenDirections', err);
     return {};
   }
 }
@@ -1909,7 +1913,8 @@ function rememberDirection(d: EditorDoc, rtl: boolean) {
   // only the most recent few hundred are worth keeping
   const keys = Object.keys(all);
   for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete all[k];
-  try { localStorage.setItem(DIRECTIONS_KEY, JSON.stringify(all)); } catch { /* fine: it's just not remembered */ }
+  try { localStorage.setItem(DIRECTIONS_KEY, JSON.stringify(all)); } catch (err) {
+    logCaught('app.ts rememberDirection', err); /* fine: it's just not remembered */ }
 }
 
 /** Whether a document reads right to left: as chosen before, or as the PDF says (its /Direction /R2L). */
@@ -1920,7 +1925,8 @@ async function readingDirection(d: EditorDoc): Promise<boolean> {
     const prefs: unknown = await d.sources.get(d.mainSource)?.pdf.getViewerPreferences();
     const direction = prefs instanceof Map ? prefs.get('Direction') : (prefs as { Direction?: string } | null)?.Direction;
     return direction === 'R2L';
-  } catch {
+  } catch (err) {
+    logCaught('app.ts readingDirection', err);
     return false;
   }
 }
@@ -2013,7 +2019,7 @@ async function run(command: Command) {
       return;
     case 'delete':
       if (isTyping()) return;
-      if (!editor.deleteSelected() && thumbs.selected.size) deletePages(thumbs.chosenPages());
+      if (!editor.deleteSelected() && thumbs.selected.size) void deletePages(thumbs.chosenPages());
       return;
     case 'duplicate': return void editor.duplicateSelected();
     case 'select-all-pages': return thumbs.selectAll();
@@ -2053,7 +2059,8 @@ async function run(command: Command) {
         // on a phone the panels are drawers over the page: one at a time
         if (!hidden) $('#app').classList.add(cls === 'sidebar-hidden' ? 'inspector-hidden' : 'sidebar-hidden');
       } else {
-        try { localStorage.setItem(`inkleaf.${cls}`, hidden ? '1' : ''); } catch { /* fine */ }
+        try { localStorage.setItem(`inkleaf.${cls}`, hidden ? '1' : ''); } catch (err) {
+          logCaught('app.ts rememberPanelHidden', err); /* fine */ }
       }
       updatePanelButtons();
       viewer.layout();
@@ -2242,7 +2249,8 @@ async function run(command: Command) {
     case 'mode-single': {
       const mode = command.slice(5) as ReadingMode;
       viewer.setMode(mode);
-      try { localStorage.setItem('inkleaf.mode', mode); } catch { /* fine */ }
+      try { localStorage.setItem('inkleaf.mode', mode); } catch (err) {
+        logCaught('app.ts rememberMode', err); /* fine */ }
       return;
     }
     case 'reading-rtl': {
@@ -2251,7 +2259,7 @@ async function run(command: Command) {
       rememberDirection(doc!, rtl);
       viewer.setRtl(rtl);
       // it only shows in the two-page view, so turning it on goes there
-      if (rtl && viewer.mode !== 'spread') run('mode-spread');
+      if (rtl && viewer.mode !== 'spread') void run('mode-spread');
       updateChrome();
       return;
     }
@@ -2407,7 +2415,7 @@ async function convertFromPdf(target: EditorDoc, initial: ExportFormat = 'docx')
         default: return text(await formats.pdfToHtml(pdf, base, step));
       }
     } finally {
-      pdf.loadingTask.destroy();
+      void pdf.loadingTask.destroy();
     }
   });
   const path = await api.saveCopy(bytes, `${base}.${chosen}`, chosen as Exclude<ExportFormat, 'images' | 'pdfa'>);
@@ -2656,7 +2664,7 @@ async function exportWord(target: EditorDoc) {
     try {
       return await pdfToWord(pdf, (n, total) => progress(t('Converting page {n} of {total}…', { n, total })));
     } finally {
-      pdf.loadingTask.destroy();
+      void pdf.loadingTask.destroy();
     }
   });
   const path = await api.saveCopy(bytes, `${target.name.replace(/\.pdf$/i, '')}.docx`, 'docx');
@@ -2791,7 +2799,7 @@ function renderSide() {
     const host = $('#search-pane');
     if (host && searchPanel.el.parentElement !== host) host.replaceChildren(searchPanel.el);
   }
-  if (sidePane === 'bookmarks') bookmarks.render();
+  if (sidePane === 'bookmarks') void bookmarks.render();
   if (sidePane === 'comments') comments.render();
   sideBadges();
 }
@@ -3063,11 +3071,11 @@ function onUpdate(state: UpdateState) {
       if (!updateVersion) toast(t('The update didn’t finish'), 'error', 8000);
       break;
     case 'unavailable':
-      modal({ title: t('Updates'), body: state.reason });
+      void modal({ title: t('Updates'), body: state.reason });
       break;
     case 'available':
       // phones: download the new APK, and Android installs it over this one
-      modal({
+      void modal({
         title: t('InkLeaf PDF {version} is out', { version: state.version }),
         body: t('Download it and open the file to install it. Your documents and settings stay as they are.'),
         buttons: [{ label: t('What’s new'), value: 'notes' }, { label: t('Later'), value: 'later' }, { label: t('Download'), value: 'get', primary: true }],
@@ -3210,7 +3218,8 @@ function savedLayout(): { ribbon: boolean; chosen: boolean } {
     // anything else of Inkleaf's in storage means it's been used before this version
     const returning = Object.keys(localStorage).some((k) => k.startsWith('inkleaf.'));
     return { ribbon: !returning, chosen: false };
-  } catch {
+  } catch (err) {
+    logCaught('app.ts savedLayout', err);
     return { ribbon: true, chosen: false };
   }
 }
@@ -3260,7 +3269,8 @@ function setLayout(useRibbon: boolean, remember: boolean) {
   renderUpdateStrip();
   textToolbar.dock(useRibbon && ribbon ? ribbon.fontSlot : null);
   if (remember) {
-    try { localStorage.setItem(LAYOUT_KEY, useRibbon ? 'ribbon' : 'classic'); } catch { /* fine: chosen again next time */ }
+    try { localStorage.setItem(LAYOUT_KEY, useRibbon ? 'ribbon' : 'classic'); } catch (err) {
+      logCaught('app.ts setLayout', err); /* fine: chosen again next time */ }
   }
   updatePanelButtons();
   updateChrome();
@@ -3483,7 +3493,7 @@ function foldedMenu(): MenuItems {
     } else if (list) {
       items.push({ ...common, submenu: () => list as MenuItems });
     } else {
-      items.push({ ...common, command, action: () => { if (command) run(command as Command); } });
+      items.push({ ...common, command, action: () => { if (command) void run(command as Command); } });
     }
   }
   return items;
@@ -3545,7 +3555,7 @@ type MenuItems = (MenuItem | 'separator')[];
 
 /** The open button's menu: opening, recent files, and the ways of making a new PDF. */
 async function openMenu(): Promise<MenuItems> {
-  const recent: RecentFile[] = await api.recentFiles().catch(() => []);
+  const recent: RecentFile[] = await api.recentFiles().catch((err) => { logCaught('app.ts openMenu', err); return []; });
   const recentItems = (): MenuItems => recent.slice(0, 12).map((r) => ({
     label: r.name.replace(/\.pdf$/i, ''),
     icon: 'file-text',
@@ -3640,8 +3650,8 @@ function updateToolButtons() {
 
 /** A tool button, from the rail or the ribbon. */
 function chooseTool(tool: Tool) {
-  if (tool === 'sign') startSign();
-  else if (tool === 'image') startImage();
+  if (tool === 'sign') void startSign();
+  else if (tool === 'image') void startImage();
   else editor.setTool(tool);
 }
 
@@ -3747,7 +3757,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   const button = target.closest<HTMLElement>('[data-command]');
-  if (button && !(button as HTMLButtonElement).disabled) run(button.dataset.command as Command);
+  if (button && !(button as HTMLButtonElement).disabled) void run(button.dataset.command as Command);
 });
 
 // One context menu for every toolbar button: pin it to the Quick Access
@@ -3813,7 +3823,7 @@ window.addEventListener('keydown', (e) => {
     const forDocument = (action.command === 'undo' || action.command === 'redo') && !isTypingWords();
     if ((TEXT_COMMANDS.has(action.command) || plain) && isTyping() && !forDocument) return;
     e.preventDefault();
-    run(action.command);
+    void run(action.command);
     return;
   }
   // tools and style shortcuts are for the page, not for a box being typed into
@@ -3844,7 +3854,7 @@ window.addEventListener('keydown', (e) => {
   if (isModalOpen() || isTyping() || !doc) return;
   if (e.key === 'PageDown' || e.key === 'PageUp') {
     e.preventDefault();
-    run(e.key === 'PageDown' ? 'next-page' : 'prev-page');
+    void run(e.key === 'PageDown' ? 'next-page' : 'prev-page');
   }
 });
 
@@ -3935,7 +3945,7 @@ window.addEventListener('focus', async () => {
 
 async function renderWelcome() {
   if (doc) return;
-  const recent: RecentFile[] = await api.recentFiles().catch(() => []);
+  const recent: RecentFile[] = await api.recentFiles().catch((err) => { logCaught('app.ts renderWelcome', err); return []; });
   const root = $('#welcome');
 
   const card = (r: RecentFile) => {
@@ -3943,7 +3953,7 @@ async function renderWelcome() {
     remove.addEventListener('click', async (e) => {
       e.stopPropagation();
       await api.forgetRecent(r.path);
-      renderWelcome();
+      void renderWelcome();
     });
     const el = h('button', { class: 'recent-card', title: r.path },
       h('div', { class: 'recent-thumb' }, r.thumb ? h('img', { src: r.thumb, alt: '' }) : icon('file-text')),
@@ -3959,7 +3969,7 @@ async function renderWelcome() {
         await openFile(await api.openRecent(r.path));
       } catch (err) {
         showError(t('Couldn’t open this file'), err);
-        renderWelcome();
+        void renderWelcome();
       }
     });
     return el;
@@ -4068,7 +4078,8 @@ window.addEventListener('drop', async (e) => {
     if (path) {
       try {
         return await api.openPath(path);
-      } catch {
+      } catch (err) {
+        logCaught('app.ts openPathFallback', err);
         // fall through and read it ourselves
       }
     }
@@ -4110,7 +4121,7 @@ window.addEventListener('drop', async (e) => {
 
 async function showAbout() {
   const info = await api.info();
-  modal({
+  void modal({
     title: 'InkLeaf PDF',
     body: h('div', { class: 'about' },
       h('p', {}, t('Version {version}', { version: info.version })),
@@ -4208,7 +4219,8 @@ async function start() {
     setLayout(layout.ribbon, false);
     // someone who knows the classic layout hears about the ribbon once
     if (!layout.chosen && !layout.ribbon) {
-      try { localStorage.setItem(LAYOUT_KEY, 'classic'); } catch { /* fine */ }
+      try { localStorage.setItem(LAYOUT_KEY, 'classic'); } catch (err) {
+        logCaught('app.ts rememberLayout', err); /* fine */ }
       setTimeout(() => toast(t('New: a ribbon toolbar, like Word’s. Try it from the menu: {path}.', { path: `${t('View')} › ${t('Ribbon Toolbar')}` }), 'info', 9000), 2500);
     }
   }
@@ -4224,7 +4236,8 @@ async function start() {
   try {
     if (!isMobile() && localStorage.getItem('inkleaf.sidebar-hidden')) $('#app').classList.add('sidebar-hidden');
     if (!isMobile() && localStorage.getItem('inkleaf.inspector-hidden')) $('#app').classList.add('inspector-hidden');
-  } catch {
+  } catch (err) {
+    logCaught('app.ts restorePanelHidden', err);
     // ignore
   }
   bootPhase('start');
@@ -4239,7 +4252,8 @@ async function start() {
     if (localStorage.getItem('inkleaf.author') === null && userName) localStorage.setItem('inkleaf.author', userName);
     const mode = localStorage.getItem('inkleaf.mode') as ReadingMode | null;
     if (mode === 'spread' || mode === 'single') viewer.setMode(mode);
-  } catch {
+  } catch (err) {
+    logCaught('app.ts restoreStartSettings', err);
     // storage unavailable: defaults are fine
   }
   api.onUpdate(onUpdate);
@@ -4270,19 +4284,19 @@ async function start() {
   updateToolButtons();
   updatePanelButtons();
   updateChrome();
-  renderWelcome();
+  void renderWelcome();
   // in engine mode the phone app asks itself, on its own welcome screen
   if (info.needsAgreement && !api.engine) await askForAgreement();
   // the first time, offer the built-in AI (installed builds only: the
   // Windows installer may already have asked, and then this stays away)
   if (info.packaged && !isMobile() && !api.engine) {
-    setTimeout(() => void import('./get-started').then((m) => m.maybeGetStarted(api, !!info.store)).catch(() => {}), 1500);
+    setTimeout(() => void import('./get-started').then((m) => m.maybeGetStarted(api, !!info.store)).catch((err) => { logCaught('app.ts (anon)', err); }), 1500);
   }
 
   // exact font widths and the PDF writer aren't needed until you edit, so
   // fetch them once the window is showing
   const warmUp = () => {
-    loadFontMetrics().then(() => viewer.redraw());
+    void loadFontMetrics().then(() => viewer.redraw());
     import('./exporter').catch(() => {}); // so the first save doesn't wait for it
   };
   if ('requestIdleCallback' in window) requestIdleCallback(warmUp, { timeout: 1500 });
@@ -4302,7 +4316,7 @@ async function start() {
   if (api.reportSession) setInterval(reportSession, 3000);
   // closing the window (or the app) keeps each file's page too
   addEventListener('pagehide', () => tabs.forEach(rememberReadingPlace));
-  offerRecovery();
+  void offerRecovery();
 
   if (api.engine) await startEngineMode();
 
@@ -4451,5 +4465,5 @@ async function startEngineMode() {
   });
 }
 
-start();
+void start();
 

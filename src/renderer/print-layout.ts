@@ -8,6 +8,7 @@
 // shows is exactly what's printed, toner saving included.
 
 import { parseRanges } from './page-tools';
+import { logCaught } from './debug-log';
 
 export type Paper = 'auto' | 'A4' | 'Letter' | 'Legal' | 'A3' | 'A5' | 'Tabloid';
 export type Orientation = 'auto' | 'portrait' | 'landscape';
@@ -270,7 +271,8 @@ type Stored = Record<string, { s: Partial<PrintSettings>; at: number }>;
 function load(): Stored {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Stored;
-  } catch {
+  } catch (err) {
+    logCaught('print-layout.ts load', err);
     return {};
   }
 }
@@ -299,7 +301,8 @@ export function rememberSettings(path: string | null, fingerprint: string | null
   const kept = Object.entries(stored).sort((a, b) => b[1].at - a[1].at).slice(0, KEEP * 2);
   try {
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
-  } catch {
+  } catch (err) {
+    logCaught('print-layout.ts rememberSettings', err);
     // storage full or switched off: it just won't be remembered
   }
 }

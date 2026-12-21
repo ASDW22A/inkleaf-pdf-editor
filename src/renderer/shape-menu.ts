@@ -10,6 +10,7 @@ import { msg, t } from '../shared/i18n';
 import { icon } from './ui';
 import { toolKey } from './shortcuts';
 import type { Tool } from './types';
+import { logCaught } from './debug-log';
 
 export interface Shape {
   tool: Tool;
@@ -39,13 +40,15 @@ export function shapeFor(tool: Tool): Shape | null {
 /** The shape the Shapes button stands for right now: the last one you drew with. */
 export function lastShape(): Shape {
   let saved: string | null = null;
-  try { saved = localStorage.getItem(STORE); } catch { /* private mode */ }
+  try { saved = localStorage.getItem(STORE); } catch (err) {
+    logCaught('shape-menu.ts lastShape', err); /* private mode */ }
   return SHAPES.find((s) => s.tool === saved) ?? SHAPES[0];
 }
 
 export function rememberShape(tool: Tool) {
   if (!shapeFor(tool)) return;
-  try { localStorage.setItem(STORE, tool); } catch { /* private mode */ }
+  try { localStorage.setItem(STORE, tool); } catch (err) {
+    logCaught('shape-menu.ts rememberShape', err); /* private mode */ }
 }
 
 /**

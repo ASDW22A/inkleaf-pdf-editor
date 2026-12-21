@@ -21,7 +21,7 @@ export function activeFace(style: StyleLike): { family: Family; face: Face } | n
   if (!family) return null;
   const face = pickFace(family, style.bold, style.italic);
   if (!face.fk) {
-    if (!face.unusable) loadFace(family, face);
+    if (!face.unusable) void loadFace(family, face);
     return null;
   }
   return covers(face, style.text ?? '') ? { family, face } : null;
@@ -159,7 +159,7 @@ function chosenFace(style: StyleLike): Face | null {
   if (!family) return null;
   const face = pickFace(family, style.bold, style.italic);
   if (!face.fk) {
-    if (!face.unusable) loadFace(family, face);
+    if (!face.unusable) void loadFace(family, face);
     return null;
   }
   return face;

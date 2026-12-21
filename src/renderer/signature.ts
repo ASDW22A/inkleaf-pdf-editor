@@ -3,6 +3,7 @@ import { t, msg } from '../shared/i18n';
 import { isMobile } from '../shared/platform';
 import { tracePath } from './render';
 import { h, icon, imageFileToDataUrl, modal } from './ui';
+import { logCaught } from './debug-log';
 
 export type SignKind = 'signature' | 'initials';
 
@@ -20,7 +21,8 @@ const INKS = ['#14213d', '#1d3f91', '#1a1a1a'];
 export function savedSignatures(kind: SignKind = 'signature'): string[] {
   try {
     return JSON.parse(localStorage.getItem(SAVED_KEYS[kind]) ?? '[]');
-  } catch {
+  } catch (err) {
+    logCaught('signature.ts savedSignatures', err);
     return [];
   }
 }
@@ -29,7 +31,8 @@ function remember(dataUrl: string, kind: SignKind) {
   const list = [dataUrl, ...savedSignatures(kind).filter((s) => s !== dataUrl)].slice(0, MAX_SAVED);
   try {
     localStorage.setItem(SAVED_KEYS[kind], JSON.stringify(list));
-  } catch {
+  } catch (err) {
+    logCaught('signature.ts remember', err);
     // too big for storage; still usable this time
   }
 }
@@ -37,7 +40,8 @@ function remember(dataUrl: string, kind: SignKind) {
 export function forgetSignature(dataUrl: string, kind: SignKind) {
   try {
     localStorage.setItem(SAVED_KEYS[kind], JSON.stringify(savedSignatures(kind).filter((s) => s !== dataUrl)));
-  } catch {
+  } catch (err) {
+    logCaught('signature.ts forgetSignature', err);
     // nothing to do
   }
 }
@@ -162,7 +166,7 @@ function drawPad(): { el: HTMLElement; result: () => string | null } {
 function typePad(): { el: HTMLElement; result: () => string | null } {
   const input = h('input', { class: 'field-input sig-name', placeholder: t('Type your name'), autocomplete: 'name', spellcheck: 'false' });
   let font = SCRIPT_FONTS[0].css;
-  let ink = INKS[0];
+  const ink = INKS[0];
   const preview = h('div', { class: 'sig-type-preview' });
 
   const render = () => {

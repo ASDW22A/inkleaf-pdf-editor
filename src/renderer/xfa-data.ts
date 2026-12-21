@@ -41,7 +41,6 @@ export async function readPackets(bytes: Uint8Array): Promise<Map<string, string
 export function lenientXml(text: string): string {
   return text
     .replace(/&(?!(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z_][\w.-]*);)/g, '&amp;')
-    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 }
 

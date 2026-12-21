@@ -2,6 +2,7 @@
 import { currentLocale, isRtl, t } from '../shared/i18n';
 import { isMobile } from '../shared/platform';
 import { icons } from './generated/icons';
+import { logCaught } from './debug-log';
 
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, string | number | boolean | EventListener | undefined> & {
@@ -196,7 +197,8 @@ function readGeometry(key: string): Geometry | null {
     if (!raw) return null;
     const g = JSON.parse(raw) as Geometry;
     return [g.w, g.h, g.dx, g.dy].every((n) => Number.isFinite(n)) ? g : null;
-  } catch {
+  } catch (err) {
+    logCaught('ui.ts readGeometry', err);
     return null;
   }
 }
@@ -204,7 +206,8 @@ function readGeometry(key: string): Geometry | null {
 function writeGeometry(key: string, g: Geometry) {
   try {
     localStorage.setItem(GEOMETRY_PREFIX + key, JSON.stringify(g));
-  } catch {
+  } catch (err) {
+    logCaught('ui.ts writeGeometry', err);
     // a full or locked store only means the dialog opens at its usual size
   }
 }
@@ -284,7 +287,7 @@ export function modal(options: ModalOptions): Promise<string> {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        close(dismiss);
+        void close(dismiss);
       } else if (e.key === 'Tab') {
         // Tab stays in the dialog: the page behind it is not there to be typed in
         const list = focusables();
@@ -307,7 +310,7 @@ export function modal(options: ModalOptions): Promise<string> {
         if (primary) {
           e.preventDefault();
           e.stopPropagation();
-          close(primary.value);
+          void close(primary.value);
         }
       }
     };
@@ -338,7 +341,7 @@ export function modal(options: ModalOptions): Promise<string> {
     }, head, body, footer);
     const backdrop = h('div', { class: 'modal-backdrop' }, dialog);
     backdrop.addEventListener('mousedown', (e) => {
-      if (e.target === backdrop) close(dismiss);
+      if (e.target === backdrop) void close(dismiss);
     });
 
     // A large dialog keeps the size and place it was left in, and can be moved

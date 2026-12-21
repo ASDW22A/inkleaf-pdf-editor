@@ -11,6 +11,7 @@
 import type { EditorDoc } from './document';
 import type { Macro, MacroStep, FileResult, Outcome } from './macros';
 import { buildReport, freeName, orderedSteps, outputFolderName, reportText, isDocumentStep, isOutputStep } from './macros';
+import { logCaught } from './debug-log';
 
 /** What the run needs from the app, so the pipeline can be read and tested on its own. */
 export interface RunDeps {
@@ -145,7 +146,8 @@ export async function runMacro(
   let reportFile: string | undefined;
   try {
     reportFile = await deps.write(folder, 'report.txt', new TextEncoder().encode(text), inputs);
-  } catch {
+  } catch (err) {
+    logCaught('macros-run.ts runMacro', err);
     // a report that cannot be written is still a report on screen
   }
   return { report, reportText: text, folder, reportFile };

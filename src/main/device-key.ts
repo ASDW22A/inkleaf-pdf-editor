@@ -10,6 +10,7 @@ import { app, safeStorage } from 'electron';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { openLocked, receiveCodeFor, type OpenResult } from '../shared/lock';
+import { logCaught } from './debug-log';
 
 interface Stored {
   publicKey: string;
@@ -30,7 +31,8 @@ function read(): Stored | null {
   if (!existsSync(file())) return null;
   try {
     return JSON.parse(readFileSync(file(), 'utf8')) as Stored;
-  } catch {
+  } catch (err) {
+    logCaught('device-key.ts read', err);
     return null;
   }
 }

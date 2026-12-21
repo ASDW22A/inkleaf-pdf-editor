@@ -15,6 +15,7 @@ import { PDF_LIB_STEP, pageViewport } from './pdf';
 import type { PageRef } from './types';
 import { h, icon, modal } from './ui';
 import { BUILT_IN_OCR, LANGUAGES as ALL_LANGUAGES, languageLabel, languageName } from '../shared/languages';
+import { logCaught } from './debug-log';
 
 /** Every language text recognition can read, by its Tesseract code. */
 const LANGUAGES = ALL_LANGUAGES.filter((l) => l.ocr).map((l) => ({ code: l.ocr!, name: languageName(l.name), native: l.native, label: languageLabel(l) }));
@@ -43,7 +44,8 @@ async function ask(doc: EditorDoc, currentPageId: string | null): Promise<Choice
   let remembered: string[] = ['eng'];
   try {
     remembered = JSON.parse(localStorage.getItem('inkleaf.ocr-langs') ?? '["eng"]');
-  } catch {
+  } catch (err) {
+    logCaught('ocr.ts ask', err);
     // keep English
   }
   const status = await window.inkleaf.packStatus().catch(() => ({} as Record<string, { size: number; installed: boolean }>));
@@ -104,7 +106,8 @@ async function ask(doc: EditorDoc, currentPageId: string | null): Promise<Choice
   const langs = [...chosen];
   try {
     localStorage.setItem('inkleaf.ocr-langs', JSON.stringify(langs));
-  } catch {
+  } catch (err) {
+    logCaught('ocr.ts ask', err);
     // fine
   }
 

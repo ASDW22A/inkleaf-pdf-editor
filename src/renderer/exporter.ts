@@ -1457,7 +1457,7 @@ async function finish(out: PDFDocument, writer: Writer, warnings: string[], need
       console.warn('finalize failed', err);
       // The un-cleaned file still holds the deleted pages' content, so a file
       // that's kept or sent on must not be made from it.
-      if (options.requireCleanUp) throw new Error(t('Couldn’t remove the deleted pages’ content, so nothing was saved or sent. Try again.'));
+      if (options.requireCleanUp) throw new Error(t('Couldn’t remove the deleted pages’ content, so nothing was saved or sent. Try again.'), { cause: err });
     }
   }
   return { bytes, warnings: [...new Set([...warnings, ...writer.warnings])] };

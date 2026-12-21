@@ -395,7 +395,7 @@ export class TextToolbar {
         list.querySelector<HTMLButtonElement>('.tt-font-item')?.click();
       }
     });
-    systemFamilies().then((fams) => {
+    void systemFamilies().then((fams) => {
       installed = fams;
       failed = !fams.length;
       if (failed) installed = null;

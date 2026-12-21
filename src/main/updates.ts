@@ -131,6 +131,7 @@ function loadUpdater(): UpdateFlow | null {
   if (flow) return flow;
   // loaded lazily so a missing or broken updater can never stop the app starting
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily, on purpose, so a broken updater cannot stop the app starting
     updater = (require('electron-updater') as typeof import('electron-updater')).autoUpdater;
   } catch (err) {
     console.warn('updater unavailable', err);

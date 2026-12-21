@@ -401,7 +401,7 @@ export async function pdfToImages(doc: EditorDoc, host: ToolHost) {
         out.push({ name: `${baseName(doc.name)} - page ${firstNumber + i - 1}.${ext}`, data: new Uint8Array(await blob.arrayBuffer()) });
       }
     } finally {
-      pdf.loadingTask.destroy();
+      void pdf.loadingTask.destroy();
     }
     return out;
   });

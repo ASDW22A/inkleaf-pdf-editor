@@ -5,6 +5,7 @@
 
 import { t } from '../shared/i18n';
 import { h } from './ui';
+import { logCaught } from './debug-log';
 
 const KEY = 'inkleaf.sidebar-width';
 const NORMAL = 212;
@@ -19,7 +20,8 @@ export function sidebarResizer(app: HTMLElement, sidebar: HTMLElement, workspace
   try {
     const saved = Number(localStorage.getItem(KEY));
     if (saved) width = clamp(saved);
-  } catch { /* the usual width, then */ }
+  } catch (err) {
+    logCaught('side-resize.ts sidebarResizer', err); /* the usual width, then */ }
 
   const edge = h('div', {
     class: 'side-resize', role: 'separator', tabindex: '0',
@@ -34,7 +36,8 @@ export function sidebarResizer(app: HTMLElement, sidebar: HTMLElement, workspace
     edge.setAttribute('aria-valuenow', String(width));
     edge.setAttribute('aria-valuemax', String(widest()));
     if (keep) {
-      try { localStorage.setItem(KEY, String(width)); } catch { /* fine: it's just not remembered */ }
+      try { localStorage.setItem(KEY, String(width)); } catch (err) {
+        logCaught('side-resize.ts rememberSidebarWidth', err); /* fine: it's just not remembered */ }
     }
   };
   apply(width, false);

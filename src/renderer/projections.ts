@@ -92,11 +92,11 @@ export class Projections {
         }
         const pdf = await loadPdf(bytes);
         if (this.host.doc() !== doc) {
-          pdf.loadingTask.destroy();
+          void pdf.loadingTask.destroy();
           return;
         }
         if (doc.setProjection(srcId, key, pdf)) this.host.changed(srcId);
-        else pdf.loadingTask.destroy();
+        else void pdf.loadingTask.destroy();
       }
     } finally {
       this.running = false;

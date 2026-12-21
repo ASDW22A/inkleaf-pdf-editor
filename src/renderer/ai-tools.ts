@@ -20,6 +20,7 @@ import type { ReplaceAnnot } from './types';
 import { h, icon, modal, toast } from './ui';
 import { AI_PROVIDERS, LOCAL_SERVERS, providerById } from '../shared/ai-providers';
 import { DEFAULT_LOCAL_MODEL, LOCAL_MODELS, LocalAiStatus } from '../shared/local-models';
+import { logCaught } from './debug-log';
 
 const api = () => window.inkleaf;
 
@@ -311,7 +312,7 @@ export async function summarize(doc: EditorDoc, host: AiHost) {
     try {
       texts = await pageTexts(pdf);
     } finally {
-      pdf.loadingTask.destroy();
+      void pdf.loadingTask.destroy();
     }
     const full = texts.map((t, i) => `[Page ${i + 1}]\n${t}`).join('\n\n');
     if (!texts.join('').trim()) throw new Error(t(NO_TEXT));
@@ -354,7 +355,7 @@ export async function summarize(doc: EditorDoc, host: AiHost) {
     ],
   });
   if (choice === 'copy') {
-    await navigator.clipboard.writeText(summary).catch(() => {});
+    await navigator.clipboard.writeText(summary).catch((err) => { logCaught('ai-tools.ts summarize', err); });
     toast(t('Summary copied.'), 'success');
   }
   if (choice === 'note') {
@@ -362,7 +363,8 @@ export async function summarize(doc: EditorDoc, host: AiHost) {
     const author = (() => {
       try {
         return localStorage.getItem('inkleaf.author') ?? '';
-      } catch {
+      } catch (err) {
+        logCaught('ai-tools.ts (anon)', err);
         return '';
       }
     })();
@@ -399,7 +401,8 @@ async function translateBatch(chunk: string[], system: string, maxTokens: number
     try {
       const json = JSON.parse(reply.slice(reply.indexOf('['), reply.lastIndexOf(']') + 1));
       if (Array.isArray(json) && json.length === chunk.length) json.forEach((v, i) => (got[i] = String(v)));
-    } catch {
+    } catch (err) {
+      logCaught('ai-tools.ts translateBatch', err);
       // nothing usable
     }
   }
@@ -468,7 +471,7 @@ async function translateLines(lines: string[], language: string, host: AiHost, l
       n++;
       host.progress(t('{label} ({n} of {total})…', { label: t('Filling in missed lines'), n, total: retries.length }));
       const size = group.reduce((c, i) => c + lines[i].length, 0);
-      const got = await translateBatch(group.map((i) => lines[i]), system, Math.min(4000, size * 3 + 200)).catch(() => [] as (string | undefined)[]);
+      const got = await translateBatch(group.map((i) => lines[i]), system, Math.min(4000, size * 3 + 200)).catch((err) => { logCaught('ai-tools.ts translateLines', err); return [] as (string | undefined)[]; });
       group.forEach((i, k) => (out[i] = got[k]));
     }
   }
@@ -608,7 +611,7 @@ export async function translate(doc: EditorDoc, host: AiHost) {
         const { structureToWord } = await import('./word');
         return structureToWord(pages);
       } finally {
-        pdf.loadingTask.destroy();
+        void pdf.loadingTask.destroy();
       }
     });
     const path = await api().saveCopy(bytes, `${doc.name.replace(/\.pdf$/i, '')} (${target}).docx`, 'docx');

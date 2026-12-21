@@ -8,6 +8,7 @@
 
 import type { PDFDocumentProxy } from './pdf';
 import type { Box, LinkAnnot, LinkBorder, LinkTarget, PageRef } from './types';
+import { logCaught } from './debug-log';
 
 /** The most a border can be: Foxit's own limit, and past it a link is a frame. */
 export const MAX_LINK_BORDER = 12;
@@ -237,7 +238,8 @@ async function targetOf(pdf: PDFDocumentProxy, a: PdfjsAnnotation, options: Link
         const spot = await spotOfPage(pdf, explicit, options);
         if (spot) return { kind: 'named', name, ...spot };
       }
-    } catch {
+    } catch (err) {
+      logCaught('link-targets.ts targetOf', err);
       // a name that does not resolve is still a name: it can be shown and deleted
     }
     return { kind: 'named', name };
@@ -271,7 +273,8 @@ export async function namedDestinationsIn(pdf: PDFDocumentProxy): Promise<string
   try {
     const all = await pdf.getDestinations();
     return Object.keys(all ?? {}).sort((a, b) => a.localeCompare(b));
-  } catch {
+  } catch (err) {
+    logCaught('link-targets.ts namedDestinationsIn', err);
     return [];
   }
 }

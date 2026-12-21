@@ -297,7 +297,7 @@ export function parseNumber(text: string, picture: string): number {
   }
   picture = picture.replace(/'((?:[^']|'')*)'/g, '');
   const negative = /^-|-$|^\(.*\)$|CR$|DB$/i.test(s);
-  const literals = picture.replace(/[9zZ8.,vVsS\-]|CR|DB|E/g, '');
+  const literals = picture.replace(/[9zZ8.,vVsS-]|CR|DB|E/g, '');
   for (const ch of new Set(literals)) s = s.split(ch).join('');
   s = s.replace(/[(),\s]|CR$|DB$/gi, '').replace(/^[-+]|[-+]$/g, '');
   if (!/^\d*\.?\d*$/.test(s) || !/\d/.test(s)) return NaN;

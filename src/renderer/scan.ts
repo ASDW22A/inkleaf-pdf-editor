@@ -7,6 +7,7 @@
 import { t } from '../shared/i18n';
 import { embeddable } from './tools';
 import { h, icon, modal, toast } from './ui';
+import { logCaught } from './debug-log';
 
 type Mode = 'original' | 'document' | 'bw';
 type Pt = { x: number; y: number };
@@ -312,7 +313,8 @@ function loadStored(): Stored {
     // before scanners had their own settings: one scanner, colour and resolution
     if (typeof raw.id === 'string') return { last: raw.id, scanners: { [raw.id]: { color: raw.color, dpi: raw.dpi } } };
     return { last: typeof raw.last === 'string' ? raw.last : undefined, scanners: raw.scanners && typeof raw.scanners === 'object' ? raw.scanners : {} };
-  } catch {
+  } catch (err) {
+    logCaught('scan.ts loadStored', err);
     return { scanners: {} };
   }
 }
@@ -433,7 +435,8 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     stored.scanners[scannerPick.value] = read();
     try {
       localStorage.setItem(SCANNER_KEY, JSON.stringify(stored));
-    } catch {
+    } catch (err) {
+      logCaught('scan.ts rememberScanner', err);
       // only a convenience
     }
   };
@@ -697,7 +700,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   const endDrag = () => {
     if (dragging < 0 || !current) return;
     dragging = -1;
-    updateThumb(current);
+    void updateThumb(current);
   };
   editCanvas.addEventListener('pointerup', endDrag);
   editCanvas.addEventListener('pointercancel', endDrag);
@@ -768,19 +771,19 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   mode.addEventListener('change', () => {
     if (!current) return;
     current.mode = mode.value as Mode;
-    updateThumb(current);
+    void updateThumb(current);
   });
   turnBtn.addEventListener('click', () => {
     if (!current) return;
     current.turns = (current.turns + 1) % 4;
-    updateThumb(current);
+    void updateThumb(current);
   });
   resetBtn.addEventListener('click', () => {
     if (!current) return;
     const { width: w, height: hgt } = current.source;
     current.corners = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: hgt }, { x: 0, y: hgt }];
     draw();
-    updateThumb(current);
+    void updateThumb(current);
   });
   removeBtn.addEventListener('click', () => {
     if (!current) return;

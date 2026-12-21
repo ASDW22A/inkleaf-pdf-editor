@@ -40,7 +40,7 @@ export interface CoreResponse {
   id: number;
   ok: boolean;
   pdf?: Uint8Array;
-  info?: any;
+  info?: unknown;
   error?: string;
 }
 

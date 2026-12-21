@@ -13,6 +13,7 @@
 import { t } from '../shared/i18n';
 import { core } from './core';
 import { loadPdf } from './pdf';
+import { logCaught } from './debug-log';
 
 export interface Repaired {
   bytes: Uint8Array;
@@ -28,7 +29,7 @@ async function usable(bytes: Uint8Array): Promise<number> {
     await (await pdf.getPage(1)).getOperatorList();
     return pdf.numPages;
   } finally {
-    pdf.loadingTask.destroy();
+    void pdf.loadingTask.destroy();
   }
 }
 
@@ -78,7 +79,8 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
     const { pdf } = await core.repair(bytes);
     const pages = await usable(pdf);
     if (pages) return { bytes: pdf, pages, method: 'rebuilt' };
-  } catch {
+  } catch (err) {
+    logCaught('repair.ts repairPdf', err);
     // on to the next approach
   }
 
@@ -89,7 +91,8 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
       const { pdf } = await core.repair(retrailed).catch(() => ({ pdf: retrailed }));
       const pages = await usable(pdf);
       if (pages) return { bytes: pdf, pages, method: 'rebuilt' };
-    } catch {
+    } catch (err) {
+      logCaught('repair.ts repairPdf', err);
       // on to the next approach
     }
     bytes = retrailed;
@@ -104,7 +107,8 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
       const pages = await usable(out);
       if (pages) return { bytes: out, pages, method: 'reread' };
     }
-  } catch {
+  } catch (err) {
+    logCaught('repair.ts repairPdf', err);
     // on to the last resort
   }
 
@@ -141,6 +145,6 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
     if (!drawn) throw new Error(t('This file is too badly damaged: no pages could be recovered from it.'));
     return { bytes: await out.save(), pages: drawn, method: 'redrawn' };
   } finally {
-    source.loadingTask.destroy();
+    void source.loadingTask.destroy();
   }
 }

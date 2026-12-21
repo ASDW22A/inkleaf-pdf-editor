@@ -17,6 +17,7 @@ import { packUrl } from '../shared/platform';
 import 'regenerator-runtime/runtime';
 import { DOWNLOADED_SCRIPTS, type Script } from '../shared/languages';
 import { Face, Family, loadFace, registerFamily } from './custom-fonts';
+import { logCaught } from './debug-log';
 
 /** Scripts plus the fallback for symbols, arrows and the like. */
 export type FontScript = Script | 'symbols';
@@ -69,7 +70,8 @@ export function hanScript(): 'sc' | 'tc' | 'jp' | 'kr' {
   try {
     const saved = localStorage.getItem('inkleaf.han');
     if (saved === 'sc' || saved === 'tc' || saved === 'jp' || saved === 'kr') return saved;
-  } catch {
+  } catch (err) {
+    logCaught('script-fonts.ts hanScript', err);
     // fall through
   }
   const lang = navigator.language.toLowerCase();
@@ -82,7 +84,8 @@ export function hanScript(): 'sc' | 'tc' | 'jp' | 'kr' {
 export function setHanScript(script: 'sc' | 'tc' | 'jp' | 'kr') {
   try {
     localStorage.setItem('inkleaf.han', script);
-  } catch {
+  } catch (err) {
+    logCaught('script-fonts.ts setHanScript', err);
     // only remembered for this session
   }
 }

@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { logDebug } from './debug-log';
+import { logDebug, logCaught } from './debug-log';
 import {
   b64, encodePairing, LINK_PATH, LINK_PORT, newSecret, open, PAIRING_MINUTES, randomId, seal, unb64,
   type Envelope, type LinkDevice, type LinkEvent, type LinkMessage, type LinkReply, type LinkStatus,
@@ -91,7 +91,7 @@ export function startLink(handlers: { onEvent: (e: LinkEvent) => void; onFile: (
   notify = handlers.onEvent;
   deliver = handlers.onFile;
   // only listen on the network when there's a phone to talk to
-  if (load().devices.length) void listen().catch(() => {});
+  if (load().devices.length) void listen().catch((err) => { logCaught('link.ts startLink', err); });
 }
 
 function listen(): Promise<void> {

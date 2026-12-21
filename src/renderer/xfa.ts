@@ -23,6 +23,7 @@ import { h, icon } from './ui';
 import type { PageView } from './viewer';
 import { FormScripts, scriptsOf, type FormPackets } from './xfa/scripting';
 import { showablePictures } from './xfa/tiff';
+import { logCaught } from './debug-log';
 
 /** The document's XFA form, or null if it's an ordinary PDF. */
 export function xfaOf(doc: EditorDoc | null | undefined): PDFDocumentProxy | null {
@@ -365,7 +366,8 @@ function fontRules(pdf: PDFDocumentProxy): string {
       const rule = (font as { createFontFaceRule?: () => string | null })?.createFontFaceRule?.();
       if (rule) rules.push(rule);
     }
-  } catch {
+  } catch (err) {
+    logCaught('xfa.ts fontRules', err);
     // a pdf.js that keeps these differently: the system's fonts stand in
   }
   return rules.join('\n');

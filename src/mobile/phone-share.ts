@@ -18,6 +18,7 @@ import { CapacitorHttp } from '@capacitor/core';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
 import type { PickupEvent } from '../shared/api';
 import { openLocked, receiveCodeFor, type OpenResult } from '../shared/lock';
+import { logCaught } from './debug-log';
 
 const RELAY = 'https://inkleaf-relay.vercel.app';
 const KEY_NAME = 'device-key';
@@ -130,7 +131,8 @@ async function getBytes(url: string, seconds: number): Promise<Uint8Array | null
     const response = await CapacitorHttp.get({ url, responseType: 'arraybuffer', connectTimeout: seconds * 1000, readTimeout: seconds * 1000 });
     if (response.status < 200 || response.status >= 300) return null;
     return typeof response.data === 'string' ? fromB64(response.data) : new Uint8Array(response.data as ArrayBuffer);
-  } catch {
+  } catch (err) {
+    logCaught('phone-share.ts getBytes', err);
     return null;
   }
 }
@@ -156,7 +158,8 @@ export async function phoneFetchPickup(id: string, check: string, nearby: string
 export async function phoneForgetPickup(id: string, token: string): Promise<void> {
   try {
     await CapacitorHttp.post({ url: `${RELAY}/api/drop?action=delete`, headers: { 'content-type': 'application/json' }, data: { id, token }, connectTimeout: 15_000, readTimeout: 15_000 });
-  } catch {
+  } catch (err) {
+    logCaught('phone-share.ts phoneForgetPickup', err);
     // it expires on its own anyway
   }
 }

@@ -173,7 +173,6 @@ export function topLevelNames(code: string): string[] {
 
 // The script runner: `with` puts the form's names in scope; direct eval keeps a
 // script's last value (what validate and calculate scripts give back).
-// eslint-disable-next-line no-new-func
 const runWith = new Function('__inkleafScope', '__inkleafCode', 'with (__inkleafScope) { return eval(__inkleafCode); }') as (this: unknown, scope: object, code: string) => unknown;
 
 const JS_GLOBALS = new Set(['undefined', 'NaN', 'Infinity', 'Math', 'Date', 'String', 'Number', 'Boolean', 'Array', 'Object', 'RegExp', 'JSON', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'eval', 'arguments', 'this', 'Function', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'escape', 'unescape', 'Symbol', 'Map', 'Set', 'Promise']);
@@ -739,7 +738,6 @@ export class Engine {
       });
       p.scriptObjects.set(name, obj); // while it's being made, a script that names it gets this one
       try {
-        // eslint-disable-next-line no-new-func
         const make = new Function('__inkleafScope', `with (__inkleafScope) { ${code}\n;${exports} }`);
         Object.defineProperties(members, Object.getOwnPropertyDescriptors(make.call(formObject(this.rt, p), this.scopeOf(p))));
       } catch (err) {

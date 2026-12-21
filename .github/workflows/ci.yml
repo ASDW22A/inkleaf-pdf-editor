@@ -23,32 +23,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  # The Rust core on its own, so a core failure is red in minutes instead
+  # of buried halfway down the long test job. These are the same checks
+  # that used to run inside that job, moved rather than duplicated: the
+  # wasm rebuild-and-compare, the crate's tests, and clippy.
+  rust-core:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # scripts/build.mjs imports esbuild even when it only rebuilds the
+      # core, so the wasm step needs the Node dependencies installed
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
 
-      - name: Install tools the tests use
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb poppler-utils qpdf fonts-dejavu unzip python3-openpyxl
-          python3 -m pip install pypdf python-pptx python-docx Pillow "pikepdf[pdfa]" "jsonschema<4.20"
-
       - run: npm ci
-      - run: npm run build
-      - run: npm run typecheck
-      # the two failures that used to be silent: a settings write that cannot
-      # happen, and a switch the profile will not keep
-      # the update path with fake events: offer, click, progress, ready, install
-      - run: npm run test:updateflow
-      # the small tests that need no display: form calculations, the debug log,
-      # and what printing a web page refuses to reach
-      - run: npm run test:unit
+
+      # the toolchain core/rust-toolchain.toml pins, with the wasm target
+      # and clippy that file names
+      - name: Install the pinned Rust toolchain
+        working-directory: core
+        run: rustup toolchain install
 
       - name: Cache the Rust build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -100,6 +97,34 @@ jobs:
       - name: Rust lints
         working-directory: core
         run: cargo clippy --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install tools the tests use
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb poppler-utils qpdf fonts-dejavu unzip python3-openpyxl
+          python3 -m pip install pypdf python-pptx python-docx Pillow "pikepdf[pdfa]" "jsonschema<4.20"
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run lint
+      # the two failures that used to be silent: a settings write that cannot
+      # happen, and a switch the profile will not keep
+      # the update path with fake events: offer, click, progress, ready, install
+      - run: npm run test:updateflow
+      # the small tests that need no display: form calculations, the debug log,
+      # and what printing a web page refuses to reach
+      - run: npm run test:unit
 
       - name: End-to-end tests
         run: xvfb-run -a npm test

@@ -77,11 +77,11 @@ async function call(http: Http, provider: AiProvider, url: string, request: Http
   try {
     return await http(url, request);
   } catch (err) {
-    if (err instanceof NetworkError && err.timedOut) throw new Error(t('{name} took too long to answer. Try again, or pick a faster model.', { name: provider.name }));
+    if (err instanceof NetworkError && err.timedOut) throw new Error(t('{name} took too long to answer. Try again, or pick a faster model.', { name: provider.name }), { cause: err });
     const where = url.replace(/\/(models|messages|agent|chat\/completions)$/, '');
-    if (provider.onDevice && isMobile()) throw new Error(t('Couldn’t reach the AI on your computer at {url}. Check that Ollama or LM Studio is running, accepts connections from your network, and that both are on the same Wi-Fi.', { url: where }));
-    if (provider.onDevice) throw new Error(t('Couldn’t reach the AI on this computer at {url}. Check that Ollama or LM Studio is running.', { url: where }));
-    throw new Error(t('Couldn’t reach {name}. Check your internet connection.', { name: provider.company }));
+    if (provider.onDevice && isMobile()) throw new Error(t('Couldn’t reach the AI on your computer at {url}. Check that Ollama or LM Studio is running, accepts connections from your network, and that both are on the same Wi-Fi.', { url: where }), { cause: err });
+    if (provider.onDevice) throw new Error(t('Couldn’t reach the AI on this computer at {url}. Check that Ollama or LM Studio is running.', { url: where }), { cause: err });
+    throw new Error(t('Couldn’t reach {name}. Check your internet connection.', { name: provider.company }), { cause: err });
   }
 }
 

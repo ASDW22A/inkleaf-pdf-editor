@@ -9,6 +9,7 @@ import { readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
 import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import { logCaught } from './debug-log';
 
 export interface Source {
   id: string;
@@ -376,7 +377,7 @@ export class EditorDoc extends EventTarget {
     const pdf = await loadPdf(bytes);
     const pages = await readPageInfo(pdf);
     this.sources.set(srcId, { ...old, bytes, pdf, pages });
-    old.pdf.loadingTask.destroy();
+    void old.pdf.loadingTask.destroy();
     this.clearProjection(srcId);
     await this.repointPictures(srcId);
     this.sourceEdits++;
@@ -474,10 +475,10 @@ export class EditorDoc extends EventTarget {
     for (const s of this.sources.values()) {
       // an XFA form's scripts stop with it
       scriptsOf(s.pdf)?.destroy();
-      s.pdf.loadingTask.destroy();
+      void s.pdf.loadingTask.destroy();
     }
     this.sources.clear();
-    for (const p of this.projections.values()) p.pdf.loadingTask.destroy();
+    for (const p of this.projections.values()) void p.pdf.loadingTask.destroy();
     this.projections.clear();
   }
 
@@ -497,7 +498,7 @@ export class EditorDoc extends EventTarget {
   setProjection(srcId: string, key: string, pdf: PDFDocumentProxy): boolean {
     const old = this.projections.get(srcId);
     if (old?.key === key) return false;
-    old?.pdf.loadingTask.destroy();
+    void old?.pdf.loadingTask.destroy();
     this.projections.set(srcId, { key, pdf });
     return true;
   }
@@ -507,7 +508,7 @@ export class EditorDoc extends EventTarget {
     const old = this.projections.get(srcId);
     if (!old) return false;
     this.projections.delete(srcId);
-    old.pdf.loadingTask.destroy();
+    void old.pdf.loadingTask.destroy();
     return true;
   }
 
@@ -1033,7 +1034,8 @@ async function languageOf(bytes: Uint8Array): Promise<string | null> {
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
     const value = pdf.catalog.get(PDFName.of('Lang'));
     return value instanceof PDFString ? value.decodeText().trim() || null : null;
-  } catch {
+  } catch (err) {
+    logCaught('document.ts languageOf', err);
     return null;
   }
 }

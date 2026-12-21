@@ -14,6 +14,7 @@ import { downThePage, newId } from './geometry';
 import type { OutlineItem } from './types';
 import { h, icon, promptDialog, toast } from './ui';
 import type { Viewer } from './viewer';
+import { logCaught } from './debug-log';
 
 /** How the panel shows that long work is running, when the app hands it over. */
 export interface PanelWork {
@@ -160,10 +161,12 @@ export function nudgeBookmark(items: readonly OutlineItem[], id: string, key: 'u
 const FOLLOW_KEY = 'inkleaf.bookmarks-follow';
 const WRAP_KEY = 'inkleaf.bookmarks-wrap';
 function remembered(key: string): boolean {
-  try { return localStorage.getItem(key) === '1'; } catch { return false; }
+  try { return localStorage.getItem(key) === '1'; } catch (err) {
+    logCaught('outline.ts remembered', err); return false; }
 }
 function remember(key: string, on: boolean) {
-  try { localStorage.setItem(key, on ? '1' : ''); } catch { /* fine: it's just not remembered */ }
+  try { localStorage.setItem(key, on ? '1' : ''); } catch (err) {
+    logCaught('outline.ts remember', err); /* fine: it's just not remembered */ }
 }
 
 /**
@@ -312,7 +315,7 @@ export class OutlinePanel {
     fold.addEventListener('click', () => {
       if (allOpen) parents.forEach((id) => this.collapsed.add(id));
       else this.collapsed.clear();
-      this.render();
+      void this.render();
     });
 
     const pageNumber = (id: string | null) => {
@@ -361,7 +364,7 @@ export class OutlinePanel {
   private setOpen(id: string, open: boolean) {
     if (open) this.collapsed.delete(id);
     else this.collapsed.add(id);
-    this.render();
+    void this.render();
   }
 
   private edit(next: OutlineItem[], focus?: string) {
@@ -411,7 +414,7 @@ export class OutlinePanel {
       }
     } else if (e.key === 'F2') {
       e.preventDefault();
-      this.rename(it);
+      void this.rename(it);
     } else if (e.key === 'Delete') {
       e.preventDefault();
       this.remove(it);

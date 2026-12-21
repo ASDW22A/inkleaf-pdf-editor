@@ -8,6 +8,7 @@ import { isMobile } from '../shared/platform';
 import { h, icon } from './ui';
 import { showKey, toolKey } from './shortcuts';
 import type { Tool } from './types';
+import { logCaught } from './debug-log';
 
 /** What each tool does, and its key, for the cards. */
 export const TIPS: Record<string, { key?: string; text: string }> = {
@@ -55,7 +56,8 @@ export function setupRail() {
     label.textContent = wide ? t('Hide names') : t('Show names');
     toggle.setAttribute('aria-label', wide ? t('Hide tool names') : t('Show tool names'));
     if (remember) {
-      try { localStorage.setItem(STORE, wide ? '1' : ''); } catch { /* fine */ }
+      try { localStorage.setItem(STORE, wide ? '1' : ''); } catch (err) {
+        logCaught('rail.ts rememberRailWidth', err); /* fine */ }
     }
   };
   toggle.addEventListener('click', () => {
@@ -80,7 +82,8 @@ export function setupRail() {
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(scrollHints).observe(scroller);
   requestAnimationFrame(scrollHints);
   let saved = false;
-  try { saved = localStorage.getItem(STORE) === '1'; } catch { /* fine */ }
+  try { saved = localStorage.getItem(STORE) === '1'; } catch (err) {
+    logCaught('rail.ts setupRail', err); /* fine */ }
   setWide(saved, false);
 
   // --- the hover card ---------------------------------------------------------

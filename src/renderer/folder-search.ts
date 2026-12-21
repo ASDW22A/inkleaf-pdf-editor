@@ -9,6 +9,7 @@
 import { loadPdf, PDFDocumentProxy, PDFPageProxy } from './pdf';
 import { pageText } from './text-finder';
 import { fold, findRanges } from './text-search';
+import { logCaught } from './debug-log';
 
 export interface FolderFile {
   path: string;
@@ -191,7 +192,8 @@ export class FolderSearch extends EventTarget {
       for (const [path, entry] of Object.entries(parsed.files ?? {})) {
         if (Array.isArray(entry?.pages)) this.index.set(path, { size: entry.size, mtime: entry.mtime, pages: entry.pages });
       }
-    } catch {
+    } catch (err) {
+      logCaught('folder-search.ts loadIndex', err);
       // a damaged index is the same as no index
     }
   }
@@ -205,7 +207,7 @@ export class FolderSearch extends EventTarget {
       if (entry) kept[file.path] = entry;
     }
     const json = JSON.stringify({ version: INDEX_VERSION, folder: this.folder, files: kept } satisfies StoredIndex);
-    await this.store.write(this.folder, json).catch(() => undefined);
+    await this.store.write(this.folder, json).catch((err) => { logCaught('folder-search.ts saveIndex', err); return undefined; });
   }
 
   private announce() {

@@ -16,6 +16,7 @@ import type { EditorDoc, Source } from './document';
 import { pageViewport, type PDFPageProxy } from './pdf';
 import type { Box, PageRef } from './types';
 import { h, modal, toast } from './ui';
+import { logCaught } from './debug-log';
 
 // --- units --------------------------------------------------------------------
 
@@ -107,7 +108,8 @@ async function boxesFor(doc: EditorDoc, ref: PageRef): Promise<PageBoxes> {
     const list = await boxesOf(source);
     const found = list[ref.index];
     if (found) return found;
-  } catch {
+  } catch (err) {
+    logCaught('crop-window.ts boxesFor', err);
     // a damaged page dictionary: the crop box pdf.js read is still good enough
   }
   const info = doc.info(ref);
@@ -297,7 +299,8 @@ function rememberedUnit(): Unit {
   try {
     const saved = localStorage.getItem(UNIT_KEY);
     if (saved === 'mm' || saved === 'cm' || saved === 'in' || saved === 'pt') return saved;
-  } catch {
+  } catch (err) {
+    logCaught('crop-window.ts rememberedUnit', err);
     // no storage (a locked-down profile): millimetres will do
   }
   return 'mm';
@@ -306,7 +309,8 @@ function rememberedUnit(): Unit {
 function rememberUnit(unit: Unit) {
   try {
     localStorage.setItem(UNIT_KEY, unit);
-  } catch {
+  } catch (err) {
+    logCaught('crop-window.ts rememberUnit', err);
     // not worth telling anyone about
   }
 }

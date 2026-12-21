@@ -12,6 +12,7 @@
 import { t } from '../shared/i18n';
 import type { MarkupKind } from './types';
 import { h, icon, toast } from './ui';
+import { logCaught } from './debug-log';
 
 interface Spot { node: Node; offset: number }
 
@@ -154,7 +155,8 @@ export async function copySelectedText(): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(words);
     return true;
-  } catch {
+  } catch (err) {
+    logCaught('text-select.ts copySelectedText', err);
     return false;
   }
 }

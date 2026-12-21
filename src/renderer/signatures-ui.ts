@@ -15,6 +15,7 @@ import type { SigningIdentity, SignatureCheck } from './digital-signatures';
 import { savedSignatures } from './signature';
 import { h, icon, modal, toast } from './ui';
 import type { Viewer } from './viewer';
+import { logCaught } from './debug-log';
 
 type Sig = typeof import('./digital-signatures');
 let sigModule: Promise<Sig> | null = null;
@@ -457,7 +458,8 @@ export async function signaturePicture(w: number, hgt: number, lines: string[], 
       const iw = img.width * fit, ih = img.height * fit;
       ctx.drawImage(img, width * 0.02 + (room - iw) / 2, (height - ih) / 2, iw, ih);
       textX = width * 0.5;
-    } catch {
+    } catch (err) {
+      logCaught('signatures-ui.ts signaturePicture', err);
       // the saved picture won't load: just the words
     }
   }

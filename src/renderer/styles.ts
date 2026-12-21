@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { FieldKind, FontFamily, LinkBorder, TextAlign } from './types';
+import { logCaught } from './debug-log';
 
 // The "current pen" for each kind of tool. Changing a colour while something
 // is selected restyles that thing *and* becomes the default for the next one.
@@ -84,7 +85,8 @@ export function loadStyles(): ToolStyles {
     const merged = structuredClone(DEFAULT_STYLES) as unknown as Record<string, Record<string, unknown>>;
     for (const group of Object.keys(merged)) Object.assign(merged[group], saved[group] ?? {});
     return merged as unknown as ToolStyles;
-  } catch {
+  } catch (err) {
+    logCaught('styles.ts loadStyles', err);
     return structuredClone(DEFAULT_STYLES);
   }
 }
@@ -92,7 +94,8 @@ export function loadStyles(): ToolStyles {
 export function saveStyles(styles: ToolStyles) {
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...styles, v: STYLES_VERSION }));
-  } catch {
+  } catch (err) {
+    logCaught('styles.ts saveStyles', err);
     // storage can be unavailable; defaults are fine then
   }
 }

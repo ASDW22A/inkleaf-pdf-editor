@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { logCaught } from './debug-log';
 
 /** Formats LibreOffice can turn into a PDF. */
 export const OFFICE_FORMATS = ['doc', 'docx', 'odt', 'rtf', 'xls', 'xlsx', 'ods', 'ppt', 'pptx', 'odp'];
@@ -225,7 +226,7 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     void resolvesLocal(target.hostname).then((local) => {
       if (local || win.isDestroyed()) return;
       verified.add(target.hostname);
-      void win.loadURL(next).catch(() => undefined);
+      void win.loadURL(next).catch((err) => { logCaught('convert.ts loadUrl', err); return undefined; });
     });
   };
   win.webContents.on('will-navigate', onHop);
@@ -247,7 +248,7 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     return { pdf: new Uint8Array(pdf), title: win.webContents.getTitle() || url.hostname };
   } catch (err) {
     const message = (err as Error).message ?? String(err);
-    if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/i.test(message)) throw new Error(t('Couldn’t reach that page. Check the address and your internet connection.'));
+    if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/i.test(message)) throw new Error(t('Couldn’t reach that page. Check the address and your internet connection.'), { cause: err });
     throw err;
   } finally {
     win.destroy();

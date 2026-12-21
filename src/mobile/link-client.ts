@@ -13,6 +13,7 @@ import {
   decodePairing, LINK_PATH, open, randomId, seal,
   type Envelope, type LinkEvent, type LinkMessage, type LinkReply, type LinkStatus,
 } from '../shared/link-protocol';
+import { logCaught } from './debug-log';
 
 interface Paired {
   /** this phone's id, as the computer knows it */
@@ -34,7 +35,8 @@ const SECRET = 'link-secret';
 function readPaired(): Paired | null {
   try {
     return JSON.parse(localStorage.getItem('inkleaf.link') ?? 'null') as Paired | null;
-  } catch {
+  } catch (err) {
+    logCaught('link-client.ts readPaired', err);
     return null;
   }
 }
@@ -42,14 +44,15 @@ const writePaired = (p: Paired | null) => {
   try {
     if (p) localStorage.setItem('inkleaf.link', JSON.stringify(p));
     else localStorage.removeItem('inkleaf.link');
-  } catch {
+  } catch (err) {
+    logCaught('link-client.ts rememberPairing', err);
     // nothing more we can do
   }
 };
 
 async function readSecret(): Promise<string> {
   if (!native) return localStorage.getItem('inkleaf.link-secret') ?? '';
-  return String((await SecureStorage.get(SECRET).catch(() => '')) ?? '');
+  return String((await SecureStorage.get(SECRET).catch((err) => { logCaught('link-client.ts readSecret', err); return ''; })) ?? '');
 }
 async function writeSecret(secret: string | null) {
   if (!native) {
@@ -122,7 +125,7 @@ export function createLink(helpers: Helpers) {
           writePaired(null);
           await writeSecret(null);
           emit({ type: 'changed' });
-          throw new Error(window.inkleafT('Your computer has forgotten this phone. Connect them again.'));
+          throw new Error(window.inkleafT('Your computer has forgotten this phone. Connect them again.'), { cause: err });
         }
         lastError = err;
       }
@@ -209,7 +212,7 @@ export function createLink(helpers: Helpers) {
     },
     async linkForget(): Promise<void> {
       const paired = readPaired();
-      if (paired) await talk({ type: 'unpair', id: paired.id }, 8).catch(() => {});
+      if (paired) await talk({ type: 'unpair', id: paired.id }, 8).catch((err) => { logCaught('link-client.ts linkForget', err); });
       writePaired(null);
       await writeSecret(null);
       emit({ type: 'changed' });

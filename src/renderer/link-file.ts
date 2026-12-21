@@ -21,6 +21,7 @@ import { normalizeUrl } from './link-targets';
 import {
   PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFObject, PDFPage, PDFRef, PDFString,
 } from 'pdf-lib';
+import { logCaught } from './debug-log';
 import type { Box, LinkAnnot, LinkTarget } from './types';
 
 /** Marks a link as ours, so a save replaces it instead of adding a second one. */
@@ -273,7 +274,8 @@ export function namedDestinations(out: PDFDocument): Set<string> {
     // the older, PDF 1.1 shape: a plain dictionary of names
     const old = catalog.lookupMaybe(PDFName.of('Dests'), PDFDict);
     if (old) for (const key of old.keys()) names.add(key.decodeText());
-  } catch {
+  } catch (err) {
+    logCaught('link-file.ts namedDestinations', err);
     // unreadable: treat as no names, which only means a page destination instead
   }
   return names;

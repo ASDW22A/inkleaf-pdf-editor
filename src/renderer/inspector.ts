@@ -139,11 +139,11 @@ function pageSizeText(widthPt: number, heightPt: number): string {
 /** A path or a producer name breaks after "/", "-" and at spaces, never inside a segment. */
 function machineValue(value: string): Node[] {
   const out: Node[] = [];
-  const parts = value.split(/([\/\-\s]+)/);
+  const parts = value.split(/([-/\s]+)/);
   parts.forEach((part, i) => {
     if (!part) return;
     out.push(document.createTextNode(part));
-    if (i < parts.length - 1 && /^[\/\-\s]+$/.test(part)) out.push(document.createElement('wbr'));
+    if (i < parts.length - 1 && /^[-/\s]+$/.test(part)) out.push(document.createElement('wbr'));
   });
   return out;
 }

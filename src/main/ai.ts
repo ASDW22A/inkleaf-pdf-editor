@@ -17,6 +17,7 @@ import { generate, isInstalled, localStatus } from './local-ai';
 import { localModelById } from '../shared/local-models';
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { logCaught } from './debug-log';
 
 const file = () => path.join(app.getPath('userData'), 'ai.json');
 
@@ -37,7 +38,8 @@ function read(): Stored {
   let raw: Record<string, unknown>;
   try {
     raw = JSON.parse(readFileSync(file(), 'utf8'));
-  } catch {
+  } catch (err) {
+    logCaught('ai.ts read', err);
     return empty();
   }
   // version 2.3 and earlier kept one Anthropic key and a fast/best choice
