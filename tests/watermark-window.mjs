@@ -6,7 +6,7 @@
 //
 //   node scripts/build.mjs && xvfb-run -a node tests/watermark-window.mjs
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,8 +23,14 @@ const check = (label, ok, extra = '') => {
 const FIXTURE = '/tmp/wm-fixture.pdf';
 const LOGO = '/tmp/wm-logo.png';
 if (!fs.existsSync(FIXTURE) || !fs.existsSync(LOGO)) {
-  console.error('Run tests/fixtures/make-watermark-fixture.py first (it writes /tmp/wm-fixture.pdf and /tmp/wm-logo.png).');
-  process.exit(1);
+  // the fixture is made, not stored: it is two files in /tmp, and a fresh CI
+  // runner starts with neither of them
+  const made = spawnSync('python3', [path.join(root, 'tests/fixtures/make-watermark-fixture.py')], { encoding: 'utf8' });
+  if (made.status !== 0 || !fs.existsSync(FIXTURE) || !fs.existsSync(LOGO)) {
+    console.error('Could not make the watermark fixture (tests/fixtures/make-watermark-fixture.py needs reportlab and Pillow):');
+    console.error(made.stderr || made.stdout || '');
+    process.exit(1);
+  }
 }
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-wm-'));
