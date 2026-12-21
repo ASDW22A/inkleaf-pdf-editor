@@ -4464,3 +4464,13 @@ html.mobile .wm-preview { position: static; }
 .a11y-check-message { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 .a11y-check-empty { color: var(--ink-3); font-size: 12px; padding: 8px 9px; }
 
+
+/* Ask this PDF: the actions under an answer, and the not-found block */
+.ask-new { margin-inline-start: auto; margin-inline-end: 8px; padding: 3px 9px; font: inherit; font-size: 12px; color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm, 6px); cursor: pointer; }
+.ask-new:hover { color: var(--ink); border-color: var(--ink-3); }
+.ask-actions { display: flex; gap: 6px; margin-top: 4px; }
+.ask-action { padding: 2px 8px; font: inherit; font-size: 11px; color: var(--ink-3); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm, 6px); cursor: pointer; }
+.ask-action:hover { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
+.ask-not-found { padding: 8px 10px; border-inline-start: 3px solid var(--warn, #d9a441); background: var(--panel-2); border-radius: var(--radius-sm, 6px); }
+.ask-not-found-title { margin: 0 0 2px; font-weight: 600; }
+.ask-not-found-hint { margin: 0; font-size: 12px; color: var(--ink-3); }
