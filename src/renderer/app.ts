@@ -1616,6 +1616,29 @@ function suggestCompressing(target: EditorDoc, size: number) {
 }
 
 /** Closing the window: save every tab with changes, one by one. */
+/**
+ * The window is closing with unsaved work. The question is the app's own
+ * dialog, in the app's own words, not the system's message box: it has to look
+ * like it comes from here, and read in the language the rest of the app is in.
+ */
+async function askBeforeClose(info: { count: number; name: string }) {
+  const choice = await modal({
+    title: t('Save changes?'),
+    size: 'sm',
+    body: h('div', {},
+      h('p', {}, info.count > 1
+        ? t('You have unsaved changes in {count} documents. Save them?', { count: info.count })
+        : t('Do you want to save the changes you made to “{name}”?', { name: info.name })),
+      h('p', { class: 'field-hint' }, t('Your changes will be lost if you don’t save them.'))),
+    buttons: [
+      { label: t('Cancel'), value: 'cancel' },
+      { label: t('Don’t save'), value: 'dont-save' },
+      { label: t('Save'), value: 'save', primary: true },
+    ],
+  });
+  api.closeAnswer?.(choice === 'save' || choice === 'dont-save' ? choice : 'cancel');
+}
+
 async function saveAllBeforeClose(): Promise<boolean> {
   await autosave.flush();
   for (const tab of tabs.filter((t) => t.doc.dirty)) {
@@ -4341,6 +4364,7 @@ async function start() {
 
   api.onMenu((command: MenuCommand) => run(command));
   api.onSaveBeforeClose(() => saveAllBeforeClose());
+  api.onCloseConfirm?.((info) => { void askBeforeClose(info); });
   api.onCombine?.((request) => void combineFiles(request));
   // one after another, so several files (last session's, say) keep their order
   let opened = Promise.resolve();

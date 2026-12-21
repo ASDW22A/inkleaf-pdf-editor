@@ -168,6 +168,10 @@ const api: InkleafApi = {
     // is listening, so tell it we're ready for them now.
     ipcRenderer.send('window:ready');
   },
+  onCloseConfirm: (handler) => {
+    ipcRenderer.on('close-confirm', (_event, info) => handler(info));
+  },
+  closeAnswer: (answer) => ipcRenderer.send('window:close-answer', answer),
   onSaveBeforeClose: (handler) => {
     ipcRenderer.on('save-before-close', async () => {
       let saved = false;
