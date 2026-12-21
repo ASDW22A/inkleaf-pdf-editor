@@ -4435,3 +4435,16 @@ html.mobile .wm-preview { position: static; }
 .comments-panel-author { font-size: 12px; font-weight: 600; }
 .comments-panel-text { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 .comments-panel-empty { color: var(--ink-3); font-size: 12px; padding: 8px 9px; }
+
+/* --- form field inspector (field-inspector.ts, not wired into the sidebar yet) --- */
+.field-inspector { display: flex; flex-direction: column; min-height: 0; color: var(--ink); }
+.field-inspector-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 6px; }
+.field-inspector-title { margin: 0; font-size: 13px; font-weight: 650; }
+.field-inspector-count { color: var(--ink-3); font-size: 12px; }
+.field-inspector-list { overflow-y: auto; padding: 4px 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.field-inspector-row { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border-radius: var(--radius-sm, 6px); }
+.field-inspector-row:hover { background: var(--panel-2); }
+.field-inspector-name { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.field-inspector-meta { color: var(--ink-3); font-size: 11px; }
+.field-inspector-value { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.field-inspector-empty { color: var(--ink-3); font-size: 12px; padding: 8px 9px; }
