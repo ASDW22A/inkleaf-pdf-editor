@@ -272,6 +272,8 @@ const TABS: Tab[] = [
           { label: msg('Callout'), icon: 'message-square', tool: 'callout', key: 'U' },
           { label: msg('Stamp'), icon: 'stamp', tool: 'stamp', key: 'K' },
           { label: msg('Comments'), icon: 'message-square', command: 'show-comments' },
+          { label: msg('Form fields'), icon: 'list-checks', command: 'show-fields' },
+          { label: msg('Accessibility'), icon: 'accessibility', command: 'show-a11y' },
           // Foxit's Typewriter, Textbox, File, Area Highlight and Search & Highlight
           { label: msg('Typewriter'), icon: 'type', gap: true },
           { label: msg('Textbox'), icon: 'square', gap: true },
