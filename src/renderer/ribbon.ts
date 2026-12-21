@@ -424,7 +424,7 @@ const TABS: Tab[] = [
       },
       {
         label: msg('Word count'),
-        row: [{ label: msg('Word Count'), icon: 'hash', gap: true }],
+        row: [{ label: msg('Word Count'), icon: 'hash', command: 'word-count' }],
       },
       {
         label: msg('Show'),
