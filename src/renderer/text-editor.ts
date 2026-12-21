@@ -2,7 +2,7 @@
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { boxLines, cssFont, LINE_HEIGHT, measureText } from './fonts';
-import { roomAlong, userToFrame } from './geometry';
+import { MIN_TEXT_WIDTH, roomAlong, userToFrame } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
 import { firstStrongAlign, restingAlign } from './text-align';
 import type { PageView, Viewer } from './viewer';
@@ -332,6 +332,27 @@ export class TextEditor {
     this.onLayout?.();
   }
 
+  /**
+   * How far a box's words can grow before they would leave the page, measured
+   * the way they grow: to the right of a left-aligned box, to the left of a
+   * right-aligned one (the way an Arabic line runs), and on the narrower side
+   * for a centred one, which grows both ways at once.
+   */
+  private roomToGrow(a: TextAnnot, width: number): number {
+    const view = this.view;
+    if (!view) return Infinity;
+    const page = this.getDoc()!.viewBox(view.ref);
+    const slack = a.size * 0.6;
+    const align = a.align ?? 'left';
+    if (align === 'right') return Math.max(0, roomAlong(page, a.x + width, a.y, a.angle + 180) - slack);
+    if (align === 'center') {
+      const left = roomAlong(page, a.x + width, a.y, a.angle + 180);
+      const right = roomAlong(page, a.x, a.y, a.angle);
+      return Math.max(0, Math.min(left, right) * 2 - slack);
+    }
+    return Math.max(0, roomAlong(page, a.x, a.y, a.angle) - slack);
+  }
+
   private onInput() {
     const doc = this.getDoc();
     const annot = this.current();
@@ -355,11 +376,6 @@ export class TextEditor {
         next = { ...next, text: kept };
       }
     }
-    // typing past the edge of the page: from here on the box wraps there
-    if (next.type === 'text' && !next.wrap && this.view) {
-      const room = roomAlong(doc.viewBox(this.view.ref), next.x, next.y, next.angle) - next.size * 0.6;
-      if (room >= next.size * 4 && measureText(next).width > room) next = { ...next, wrap: room };
-    }
     // the first strong letter typed decides where the box sits, until he says
     // otherwise: an Arabic box ends on the right, an English one on the left
     let chosen = false;
@@ -372,6 +388,19 @@ export class TextEditor {
           chosen = true;
         }
       }
+    }
+    // A box with no width of its own grows with the words as they are typed,
+    // away from the edge the click put it on: an English box widens to the
+    // right, an Arabic one to the left. Without this an Arabic box walked into
+    // the page's right edge after a dozen letters and then wrapped into a
+    // narrow column, which reads as the box not growing at all.
+    if (next.type === 'text' && !next.wrap) next = grownFrom(annot, next);
+    // typing past the edge of the page: from here on the box wraps there, on
+    // the side its words grow towards
+    if (next.type === 'text' && !next.wrap && this.view) {
+      const width = measureText(next).width;
+      const room = this.roomToGrow(next, width);
+      if (width > room) next = { ...next, wrap: Math.max(MIN_TEXT_WIDTH, room) };
     }
     doc.updateAnnot(this.pageId, next, { quiet: annot.type === 'text' });
     // after the box itself has the new edge, so the bar reads it from the box
@@ -433,6 +462,23 @@ export class TextEditor {
     done?.();
     this.onFinished?.({ pageId, id, kept, byKey });
   }
+}
+
+/**
+ * A box with no width of its own keeps the edge its words start from still and
+ * grows away from it, so the words stay where they were put on the page: a
+ * left-aligned box keeps its left edge, a right-aligned (Arabic) one keeps its
+ * right edge, and a centred one keeps its middle.
+ */
+function grownFrom(before: Editable, next: Editable): Editable {
+  const was = measureText({ ...before, text: before.text || ' ' }).width;
+  const now = measureText({ ...next, text: next.text || ' ' }).width;
+  const wider = now - was;
+  if (!wider) return next;
+  const align = next.align ?? 'left';
+  if (align === 'right') return { ...next, x: next.x - wider };
+  if (align === 'center') return { ...next, x: next.x - wider / 2 };
+  return next;
 }
 
 /**
