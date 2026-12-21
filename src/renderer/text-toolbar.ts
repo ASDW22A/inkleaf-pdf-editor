@@ -92,7 +92,8 @@ export class TextToolbar {
    * over the box being edited.
    */
   dock(slot: HTMLElement | null) {
-    this.docked = !!slot;
+    // a slot that is not in the page is no dock at all: the bar floats instead
+    this.docked = !!(slot && slot.isConnected);
     this.hide();
     this.el.classList.toggle('docked', this.docked);
     this.el.style.transform = '';
@@ -186,7 +187,8 @@ export class TextToolbar {
     let y = top - hgt - GAP;
     if (y < area.top + 4) y = bottom + GAP;
     y = Math.min(Math.max(y, area.top + 4), area.bottom - hgt - 4);
-    let x = left;
+    // centred on the box, and never off the window
+    let x = (left + right) / 2 - w / 2;
     x = Math.min(Math.max(x, area.left + 8), area.right - w - 8);
     this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }

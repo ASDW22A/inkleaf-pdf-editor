@@ -185,6 +185,14 @@ export interface TextAnnot extends Base, TextStyle {
   x: number;
   y: number;
   angle: number;
+  /**
+   * The box the words fill, measured when the box is created or changed. Kept
+   * on the mark so the bar above it and the checks on a save read one box
+   * instead of measuring the text their own way. A mark saved before this has
+   * none, and is measured when it is read.
+   */
+  w?: number;
+  h?: number;
 }
 
 /**
