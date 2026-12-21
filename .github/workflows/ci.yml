@@ -156,6 +156,10 @@ jobs:
         timeout-minutes: 12
         run: npm run test:ai-first
 
+      - name: A long translation wraps inside the line it replaces
+        timeout-minutes: 12
+        run: npm run test:translate-wrap
+
       - name: Add text grows with the words
         timeout-minutes: 12
         run: npm run test:text-grows

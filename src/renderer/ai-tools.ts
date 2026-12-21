@@ -9,7 +9,7 @@
 import { msg, t } from '../shared/i18n';
 import { isMobile } from '../shared/platform';
 import type { EditorDoc } from './document';
-import { BASELINE, lineWidth, prepareFonts } from './fonts';
+import { BASELINE, lineWidth, measureText, prepareFonts } from './fonts';
 import { setHanScript } from './script-fonts';
 import { LANGUAGES as ALL_LANGUAGES, languageLabel, languageName } from '../shared/languages';
 import { newId, rotateVec } from './geometry';
@@ -558,18 +558,32 @@ async function pageColors(page: PDFPageProxy) {
   return (run: TextRun) => colorsAround(sample, toPixels, runBox(run));
 }
 
-function overlay(run: TextRun, text: string, colors?: { background: string; ink: string }): ReplaceAnnot {
+export function overlay(run: TextRun, text: string, colors?: { background: string; ink: string }): ReplaceAnnot {
   const style = { font: run.font, bold: run.bold, italic: run.italic };
   let size = Math.round(run.size * 10) / 10;
   const natural = lineWidth(style, text, size);
   // squeeze longer translations into the original width, within reason
   if (natural > run.width * 1.08) size = Math.max(size * 0.6, (size * run.width * 1.05) / natural);
   const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
-  return {
+  // A translation still longer than the line it replaces - a short original
+  // that becomes a long one, an Arabic line into English - wraps inside that
+  // line's width instead of running across the page beside it.
+  const wrap = lineWidth(style, text, size) > run.width * 1.08 ? Math.max(run.width, size * 2) : undefined;
+  const annot: ReplaceAnnot = {
     id: newId('r'), type: 'replace', x: run.x + dx, y: run.y + dy, angle: run.angle,
     text, original: run.str, size, ...style, color: colors?.ink ?? '#1a1a1a',
     cover: { ...runBox(run), color: colors?.background ?? '#ffffff' },
   };
+  if (wrap) {
+    annot.wrap = wrap;
+    // the cover has to reach the last wrapped line, or the words sit on the
+    // page's own text below it
+    const box = runBox(run);
+    const { height } = measureText(annot);
+    const bottom = Math.min(box.y - box.h, annot.y - height);
+    annot.cover = { ...annot.cover, y: box.y, h: box.y - bottom + size * 0.15 };
+  }
+  return annot;
 }
 
 export async function translate(doc: EditorDoc, host: AiHost) {
