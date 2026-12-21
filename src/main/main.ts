@@ -354,22 +354,13 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     if (!ctx.dirty || ctx.closeConfirmed) return;
     event.preventDefault();
 
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: [t('Save'), t('Don’t save'), t('Cancel')],
-      defaultId: 0,
-      cancelId: 2,
-      message: ctx.dirtyCount > 1
-        ? t('You have unsaved changes in {count} documents. Save them?', { count: ctx.dirtyCount })
-        : t('Do you want to save the changes you made to “{name}”?', { name: ctx.dirtyName || ctx.title }),
-      detail: t('Your changes will be lost if you don’t save them.'),
+    // The question is asked by the window itself, in the app's own dialog: a
+    // native message box is drawn by the system and looks like it comes from
+    // somewhere else. Main waits for the window's answer (window:close-answer).
+    win.webContents.send('close-confirm', {
+      count: ctx.dirtyCount,
+      name: ctx.dirtyName || ctx.title,
     });
-    if (choice === 1) {
-      ctx.closeConfirmed = true;
-      win.close();
-    } else if (choice === 0) {
-      win.webContents.send('save-before-close');
-    }
   });
 
   win.on('closed', () => {
@@ -1615,6 +1606,16 @@ function registerIpc() {
 
   ipcMain.handle('desktop:get', () => desktopState());
   ipcMain.handle('desktop:set', (_event, change: Partial<DesktopSettings>) => applyDesktopSettings(change ?? {}));
+
+  ipcMain.on('window:close-answer', (event, answer: 'save' | 'dont-save' | 'cancel') => {
+    const ctx = contextFor(event.sender);
+    if (answer === 'dont-save') {
+      ctx.closeConfirmed = true;
+      ctx.win.close();
+    } else if (answer === 'save') {
+      ctx.win.webContents.send('save-before-close');
+    }
+  });
 
   ipcMain.on('window:save-before-close-done', (event, saved: boolean) => {
     const ctx = contextFor(event.sender);

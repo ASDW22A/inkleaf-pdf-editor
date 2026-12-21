@@ -448,6 +448,9 @@ export interface InkleafApi {
   setDesktopSettings?(change: Partial<DesktopSettings>): Promise<DesktopSettingsState>;
   /** Main asks us to save before the window closes. Resolve true once saved. */
   onSaveBeforeClose(handler: () => Promise<boolean>): void;
+  /** The window is asked whether to save before it closes; answer with closeAnswer. */
+  onCloseConfirm?(handler: (info: { count: number; name: string }) => void): void;
+  closeAnswer?(answer: 'save' | 'dont-save' | 'cancel'): void;
 }
 
 declare global {
