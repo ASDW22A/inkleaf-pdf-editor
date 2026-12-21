@@ -2094,6 +2094,10 @@ async function run(command: Command) {
       return extractPages(doc!, thumbs.chosenPages()).catch((err) => showError(t('Couldn’t extract pages'), err));
     case 'split':
       return splitDocument(doc!).catch((err) => showError(t('Couldn’t split the document'), err));
+    case 'rotate-pages': return tool(t('Couldn’t turn those pages'), async () => {
+      const { rotatePagesDialog } = await import('./rotate-pages');
+      await rotatePagesDialog(doc!, toolHost, thumbs.chosenPages());
+    });
     case 'rotate-left': return doc!.rotatePages(thumbs.chosenPages(), -90);
     case 'rotate-right': return doc!.rotatePages(thumbs.chosenPages(), 90);
     case 'delete-pages': return deletePages(thumbs.chosenPages());
