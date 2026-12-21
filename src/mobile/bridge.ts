@@ -798,7 +798,7 @@ async function prepare() {
     await installBundledOcr().catch((err) => { logCaught('bridge.ts prepare', err); });
 
     // with native screens, the app handles the back button itself
-    if (!engine) App.addListener('backButton', ({ canGoBack }) => {
+    if (!engine) void App.addListener('backButton', ({ canGoBack }) => {
       // close whatever is on top (a menu, a dialog), the way Esc does on a computer
       const top = document.querySelector('.modal-backdrop.show, .menu');
       if (top) {
@@ -811,10 +811,10 @@ async function prepare() {
       else void App.minimizeApp();
     });
     // leaving the app is the phone's version of closing the window: save first
-    App.addListener('pause', () => {
+    void App.addListener('pause', () => {
       void saveBeforeClose?.();
     });
-    Native.addListener('incoming', () => void takeIncoming());
+    void Native.addListener('incoming', () => void takeIncoming());
   }
 }
 
@@ -825,7 +825,7 @@ void CONVERTIBLE;
 void AI_PROVIDERS;
 void Encoding;
 
-ready.then(() => {
+void ready.then(() => {
   // now the editor can start
   const script = document.createElement('script');
   script.type = 'module';

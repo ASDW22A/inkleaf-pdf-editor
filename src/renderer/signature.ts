@@ -166,7 +166,7 @@ function drawPad(): { el: HTMLElement; result: () => string | null } {
 function typePad(): { el: HTMLElement; result: () => string | null } {
   const input = h('input', { class: 'field-input sig-name', placeholder: t('Type your name'), autocomplete: 'name', spellcheck: 'false' });
   let font = SCRIPT_FONTS[0].css;
-  let ink = INKS[0];
+  const ink = INKS[0];
   const preview = h('div', { class: 'sig-type-preview' });
 
   const render = () => {

@@ -287,7 +287,7 @@ export function modal(options: ModalOptions): Promise<string> {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        close(dismiss);
+        void close(dismiss);
       } else if (e.key === 'Tab') {
         // Tab stays in the dialog: the page behind it is not there to be typed in
         const list = focusables();
@@ -310,7 +310,7 @@ export function modal(options: ModalOptions): Promise<string> {
         if (primary) {
           e.preventDefault();
           e.stopPropagation();
-          close(primary.value);
+          void close(primary.value);
         }
       }
     };
@@ -341,7 +341,7 @@ export function modal(options: ModalOptions): Promise<string> {
     }, head, body, footer);
     const backdrop = h('div', { class: 'modal-backdrop' }, dialog);
     backdrop.addEventListener('mousedown', (e) => {
-      if (e.target === backdrop) close(dismiss);
+      if (e.target === backdrop) void close(dismiss);
     });
 
     // A large dialog keeps the size and place it was left in, and can be moved

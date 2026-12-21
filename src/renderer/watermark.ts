@@ -689,7 +689,7 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
         pageField.max = String(pdf.numPages);
         pageField.value = '1';
       } finally {
-        pdf.loadingTask.destroy();
+        void pdf.loadingTask.destroy();
       }
       await takePage();
     } else {
@@ -736,7 +736,7 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
       pageField.value = String(wanted);
       fileName.textContent = t('{name}, page {page}', { name: pickedFile.name, page: wanted });
     } finally {
-      pdf.loadingTask.destroy();
+      void pdf.loadingTask.destroy();
     }
     sync();
   }

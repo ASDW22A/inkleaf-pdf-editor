@@ -214,7 +214,7 @@ class PagePictures {
     this.stopped = true;
     for (const url of this.urls) if (url) URL.revokeObjectURL(url);
     this.urls.length = 0;
-    this.pdf?.loadingTask.destroy();
+    void this.pdf?.loadingTask.destroy();
     this.pdf = null;
   }
 }
@@ -357,7 +357,7 @@ async function choosePages(
 ): Promise<Picked | null> {
   // how many pages there are: the document's own count until the copy says otherwise
   const total = () => pages.total || doc.pages.length;
-  let settings: PrintSettings = rememberedSettings(doc.path, null);
+  const settings: PrintSettings = rememberedSettings(doc.path, null);
   let touched = false;
   const picked = selected.filter((i) => i >= 0 && i < total()).sort((a, b) => a - b);
   const hasPicked = picked.length > 1;

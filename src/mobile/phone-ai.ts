@@ -123,10 +123,10 @@ export async function phoneAiAsk(
     return text.trim();
   } catch (err) {
     const code = String((err as { code?: string; message?: string })?.code ?? (err as Error)?.message ?? '');
-    if (code === 'missing') throw new Error(relayT('Download the model first.'));
-    if (code === 'too-long') throw new Error(relayT('That’s too much text for the built-in AI on a phone. Try a shorter part of the document.'));
-    if (code === 'load') throw new Error(relayT('The model couldn’t start. The phone may be short of memory; close some apps, or pick Quick in AI settings.'));
-    throw new Error(relayT('The built-in AI couldn’t answer this time. Try again.'));
+    if (code === 'missing') throw new Error(relayT('Download the model first.'), { cause: err });
+    if (code === 'too-long') throw new Error(relayT('That’s too much text for the built-in AI on a phone. Try a shorter part of the document.'), { cause: err });
+    if (code === 'load') throw new Error(relayT('The model couldn’t start. The phone may be short of memory; close some apps, or pick Quick in AI settings.'), { cause: err });
+    throw new Error(relayT('The built-in AI couldn’t answer this time. Try again.'), { cause: err });
   } finally {
     await chunks?.remove();
   }

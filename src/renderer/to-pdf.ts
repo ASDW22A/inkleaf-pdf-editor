@@ -19,7 +19,7 @@ export interface Converted {
 
 const ext = (name: string) => name.split('.').pop()!.toLowerCase();
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const decode = (data: Uint8Array) => new TextDecoder('utf-8').decode(data).replace(/^﻿/, '');
+const decode = (data: Uint8Array) => new TextDecoder('utf-8').decode(data).replace(/^\uFEFF/, '');
 
 const OFFICE = new Set(['doc', 'docx', 'odt', 'rtf', 'xls', 'xlsx', 'ods', 'ppt', 'pptx', 'odp']);
 const PICTURES = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);

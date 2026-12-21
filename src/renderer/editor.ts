@@ -786,7 +786,7 @@ export class Editor extends EventTarget {
 
   /** Picks the smallest object under the pointer, of the kinds the filter shows. */
   private pickObject(view: PageView, ux: number, uy: number) {
-    this.scanObjects(view).then((objects) => {
+    void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'object') return;
       const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
       this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable, image: hit.image } : null);
@@ -795,7 +795,7 @@ export class Editor extends EventTarget {
 
   /** Tab / Shift+Tab: the next object of the shown kinds on the picked page. */
   private cycleObject(view: PageView, delta: 1 | -1) {
-    this.scanObjects(view).then((objects) => {
+    void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'object') return;
       const from = this.objectSelection?.pageId === view.ref.id ? this.objectSelection : null;
       const next = stepObject(objects, this.objectFilter, from, delta);
@@ -2110,7 +2110,7 @@ export class Editor extends EventTarget {
     const doc = this.doc;
     if (!doc) return;
     const pageId = view.ref.id;
-    textRuns(view).then(async (runs) => {
+    void textRuns(view).then(async (runs) => {
       const run = runAt(runs, ux, uy, this.tolerance());
       if (!run) {
         // Nothing to type over at that spot. A page with no text at all (a scan)
@@ -2148,7 +2148,7 @@ export class Editor extends EventTarget {
       this.text.start(view, annot, { isNew: true, caretAt: { x: ux, y: uy } });
       if (!family) {
         // arrived late: switch over if the user is still in that box
-        lookup.then((late) => {
+        void lookup.then((late) => {
           if (late && this.text.isEditing(annot.id)) this.text.restyle({ family: late.key });
         });
       }
@@ -2915,7 +2915,7 @@ export class Editor extends EventTarget {
         this.clearHover();
         return;
       }
-      textRuns(view).then((runs) => {
+      void textRuns(view).then((runs) => {
         const run = runAt(runs, ux, uy, this.tolerance());
         if (!run || this.tool !== 'edit-text') {
           this.clearHover();

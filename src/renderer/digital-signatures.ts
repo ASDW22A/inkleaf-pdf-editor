@@ -165,8 +165,8 @@ export async function readIdentity(file: Uint8Array, password: string): Promise<
       p12 = forge.pkcs12.pkcs12FromAsn1(asn1, false, password);
     } catch (err) {
       const message = String((err as Error)?.message ?? err);
-      if (/password|mac|decrypt/i.test(message)) throw new Error(t('That password isn’t right for this certificate file.'));
-      throw new Error(t('That file isn’t a certificate file. Choose a .pfx or .p12 file with your certificate and its private key.'));
+      if (/password|mac|decrypt/i.test(message)) throw new Error(t('That password isn’t right for this certificate file.'), { cause: err });
+      throw new Error(t('That file isn’t a certificate file. Choose a .pfx or .p12 file with your certificate and its private key.'), { cause: err });
     }
     const oids = forge.pki.oids;
     const bags = (type: string) => (p12.getBags({ bagType: type })[type] ?? []) as ForgeBag[];

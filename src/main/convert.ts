@@ -248,7 +248,7 @@ export async function urlToPdf(address: string, page: HtmlPage = {}): Promise<{ 
     return { pdf: new Uint8Array(pdf), title: win.webContents.getTitle() || url.hostname };
   } catch (err) {
     const message = (err as Error).message ?? String(err);
-    if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/i.test(message)) throw new Error(t('Couldn’t reach that page. Check the address and your internet connection.'));
+    if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/i.test(message)) throw new Error(t('Couldn’t reach that page. Check the address and your internet connection.'), { cause: err });
     throw err;
   } finally {
     win.destroy();

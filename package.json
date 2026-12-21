@@ -21,6 +21,7 @@
     "start": "node scripts/build.mjs && electron .",
     "dev": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint src",
     "i18n": "node scripts/i18n.mjs",
     "test": "node scripts/build.mjs && node tests/smoke.mjs",
     "test:core": "cd core && cargo test",
@@ -103,6 +104,7 @@
     "@capacitor/keyboard": "8.0.6",
     "@capacitor/share": "8.0.3",
     "@capacitor/status-bar": "8.0.4",
+    "@eslint/js": "^10.0.1",
     "@capawesome/capacitor-file-picker": "8.1.1",
     "@expo-google-fonts/noto-sans": "0.4.2",
     "@expo-google-fonts/noto-sans-arabic": "0.4.3",
@@ -137,7 +139,9 @@
     "electron": "^44.9.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
     "exceljs": "4.4.0",
+    "globals": "^17.15.0",
     "harfbuzzjs": "1.6.4",
     "jsqr": "1.4.0",
     "jszip": "3.10.2",
@@ -151,7 +155,8 @@
     "qrcode-generator": "2.0.4",
     "regenerator-runtime": "0.14.1",
     "tesseract.js": "7.0.0",
-    "typescript": "^7.0.2"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
   },
   "build": {
     "appId": "io.github.priyanshdas.inkleaf",

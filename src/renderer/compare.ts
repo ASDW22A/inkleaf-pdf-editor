@@ -178,7 +178,7 @@ class Column {
   constructor(private pdf: PDFDocumentProxy, private title: string, private side: 'old' | 'new') {
     this.el = h('div', { class: 'cmp-col' });
     this.observer = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) this.render(Number((e.target as HTMLElement).dataset.index));
+      for (const e of entries) if (e.isIntersecting) void this.render(Number((e.target as HTMLElement).dataset.index));
     }, { root: this.el, rootMargin: '600px 0px' });
   }
 
@@ -225,7 +225,7 @@ class Column {
 
   destroy() {
     this.observer.disconnect();
-    this.pdf.loadingTask.destroy();
+    void this.pdf.loadingTask.destroy();
   }
 }
 

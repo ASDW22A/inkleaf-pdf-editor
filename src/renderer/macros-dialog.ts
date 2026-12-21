@@ -209,7 +209,7 @@ export async function macroBuilderDialog(
 
     const answer = await new Promise<string>((resolve) => {
       const close = (value: string) => resolve(value);
-      modal({
+      void modal({
         title: t('Run a macro'),
         body,
         buttons: [

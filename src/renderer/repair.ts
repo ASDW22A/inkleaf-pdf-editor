@@ -29,7 +29,7 @@ async function usable(bytes: Uint8Array): Promise<number> {
     await (await pdf.getPage(1)).getOperatorList();
     return pdf.numPages;
   } finally {
-    pdf.loadingTask.destroy();
+    void pdf.loadingTask.destroy();
   }
 }
 
@@ -145,6 +145,6 @@ export async function repairPdf(bytes: Uint8Array, progress: (message: string) =
     if (!drawn) throw new Error(t('This file is too badly damaged: no pages could be recovered from it.'));
     return { bytes: await out.save(), pages: drawn, method: 'redrawn' };
   } finally {
-    source.loadingTask.destroy();
+    void source.loadingTask.destroy();
   }
 }

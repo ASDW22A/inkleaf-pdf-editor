@@ -144,7 +144,7 @@ export const core = {
   /** Rebuilds a damaged file from whatever objects can be found. */
   async repair(pdf: Uint8Array): Promise<{ pdf: Uint8Array; pages: number }> {
     const r = await call('repair', pdf);
-    return { pdf: await expectPdf(r), pages: r.info.pages };
+    return { pdf: await expectPdf(r), pages: (r.info as { pages: number }).pages };
   },
 
   /** AES-256 encryption. The randomness comes from the browser's CSPRNG. */
@@ -185,7 +185,7 @@ export const core = {
     wire.set(json, 4);
     if (picture) wire.set(picture.rgba, 4 + json.length);
     const r = await call('sign-prepare', pdf, wire);
-    return { pdf: await expectPdf(r), byteRange: r.info.byteRange };
+    return { pdf: await expectPdf(r), byteRange: (r.info as { byteRange: [number, number, number, number] }).byteRange };
   },
 
   /** The signatures in a file, as written: what they cover, and the CMS signature itself (hex). */
@@ -198,6 +198,6 @@ export const core = {
   /** The font file embedded for `name` on a page (zero-based), if it's one we can reuse. */
   async fontFile(pdf: Uint8Array, page: number, name: string): Promise<{ data: Uint8Array; kind: string; baseFont: string }> {
     const r = await call('font', pdf, JSON.stringify({ page, name }));
-    return { data: await expectPdf(r), kind: r.info.kind, baseFont: r.info.baseFont };
+    return { data: await expectPdf(r), kind: (r.info as { kind: string; baseFont: string }).kind, baseFont: (r.info as { kind: string; baseFont: string }).baseFont };
   },
 };

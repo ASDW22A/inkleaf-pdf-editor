@@ -312,7 +312,7 @@ export async function summarize(doc: EditorDoc, host: AiHost) {
     try {
       texts = await pageTexts(pdf);
     } finally {
-      pdf.loadingTask.destroy();
+      void pdf.loadingTask.destroy();
     }
     const full = texts.map((t, i) => `[Page ${i + 1}]\n${t}`).join('\n\n');
     if (!texts.join('').trim()) throw new Error(t(NO_TEXT));
@@ -611,7 +611,7 @@ export async function translate(doc: EditorDoc, host: AiHost) {
         const { structureToWord } = await import('./word');
         return structureToWord(pages);
       } finally {
-        pdf.loadingTask.destroy();
+        void pdf.loadingTask.destroy();
       }
     });
     const path = await api().saveCopy(bytes, `${doc.name.replace(/\.pdf$/i, '')} (${target}).docx`, 'docx');

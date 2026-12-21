@@ -377,7 +377,7 @@ export class EditorDoc extends EventTarget {
     const pdf = await loadPdf(bytes);
     const pages = await readPageInfo(pdf);
     this.sources.set(srcId, { ...old, bytes, pdf, pages });
-    old.pdf.loadingTask.destroy();
+    void old.pdf.loadingTask.destroy();
     this.clearProjection(srcId);
     await this.repointPictures(srcId);
     this.sourceEdits++;
@@ -475,10 +475,10 @@ export class EditorDoc extends EventTarget {
     for (const s of this.sources.values()) {
       // an XFA form's scripts stop with it
       scriptsOf(s.pdf)?.destroy();
-      s.pdf.loadingTask.destroy();
+      void s.pdf.loadingTask.destroy();
     }
     this.sources.clear();
-    for (const p of this.projections.values()) p.pdf.loadingTask.destroy();
+    for (const p of this.projections.values()) void p.pdf.loadingTask.destroy();
     this.projections.clear();
   }
 
@@ -498,7 +498,7 @@ export class EditorDoc extends EventTarget {
   setProjection(srcId: string, key: string, pdf: PDFDocumentProxy): boolean {
     const old = this.projections.get(srcId);
     if (old?.key === key) return false;
-    old?.pdf.loadingTask.destroy();
+    void old?.pdf.loadingTask.destroy();
     this.projections.set(srcId, { key, pdf });
     return true;
   }
@@ -508,7 +508,7 @@ export class EditorDoc extends EventTarget {
     const old = this.projections.get(srcId);
     if (!old) return false;
     this.projections.delete(srcId);
-    old.pdf.loadingTask.destroy();
+    void old.pdf.loadingTask.destroy();
     return true;
   }
 

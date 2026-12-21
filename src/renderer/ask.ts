@@ -51,7 +51,7 @@ async function documentText(doc: EditorDoc): Promise<string[]> {
       pages.push(runs.map((r) => r.str).join('\n'));
     }
   } finally {
-    pdf.loadingTask.destroy();
+    void pdf.loadingTask.destroy();
   }
   texts.set(doc, { key: version.snapshot, pages });
   return pages;
@@ -174,7 +174,7 @@ export function openAsk(host: AskHost) {
 
 /** Called when the active tab changes. */
 export function refreshAsk() {
-  panel?.refresh();
+  void panel?.refresh();
 }
 
 class AskPanel {

@@ -96,7 +96,7 @@ function lex(src: string): Tok[] {
       i += id[0].length;
       continue;
     }
-    const op = /^(?:<=|>=|==|<>|\.\.|\.\*|[-+*/=<>&|().,\[\]!])/.exec(src.slice(i));
+    const op = /^(?:<=|>=|==|<>|\.\.|\.\*|[-+*/=<>&|().,[\]!])/.exec(src.slice(i));
     if (op) {
       out.push({ k: 'op', v: op[0] });
       i += op[0].length;

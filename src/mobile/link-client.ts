@@ -125,7 +125,7 @@ export function createLink(helpers: Helpers) {
           writePaired(null);
           await writeSecret(null);
           emit({ type: 'changed' });
-          throw new Error(window.inkleafT('Your computer has forgotten this phone. Connect them again.'));
+          throw new Error(window.inkleafT('Your computer has forgotten this phone. Connect them again.'), { cause: err });
         }
         lastError = err;
       }

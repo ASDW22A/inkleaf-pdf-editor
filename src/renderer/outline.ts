@@ -315,7 +315,7 @@ export class OutlinePanel {
     fold.addEventListener('click', () => {
       if (allOpen) parents.forEach((id) => this.collapsed.add(id));
       else this.collapsed.clear();
-      this.render();
+      void this.render();
     });
 
     const pageNumber = (id: string | null) => {
@@ -364,7 +364,7 @@ export class OutlinePanel {
   private setOpen(id: string, open: boolean) {
     if (open) this.collapsed.delete(id);
     else this.collapsed.add(id);
-    this.render();
+    void this.render();
   }
 
   private edit(next: OutlineItem[], focus?: string) {
@@ -414,7 +414,7 @@ export class OutlinePanel {
       }
     } else if (e.key === 'F2') {
       e.preventDefault();
-      this.rename(it);
+      void this.rename(it);
     } else if (e.key === 'Delete') {
       e.preventDefault();
       this.remove(it);

@@ -102,7 +102,7 @@ export class FindBar {
     this.caseButton.addEventListener('click', () => {
       this.matchCase = !this.matchCase;
       this.caseButton.setAttribute('aria-pressed', String(this.matchCase));
-      this.search();
+      void this.search();
     });
     prev.addEventListener('click', () => this.step(-1));
     next.addEventListener('click', () => this.step(1));
@@ -135,13 +135,13 @@ export class FindBar {
     this.el.hidden = false;
     if (initial && initial !== this.input.value) {
       this.input.value = initial;
-      this.search();
+      void this.search();
     }
     this.input.focus();
     this.input.select();
     this.updateReplaceRow();
     // opening it again doesn't search again (that would jump back to the first match)
-    if (this.input.value && !this.matches.length) this.search();
+    if (this.input.value && !this.matches.length) void this.search();
   }
 
   close() {
@@ -161,7 +161,7 @@ export class FindBar {
     // and tells a person a line has already been replaced here when it has not.
     this.replaced.clear();
     this.texts = new WeakMap();
-    if (this.isOpen && this.input.value) this.search();
+    if (this.isOpen && this.input.value) void this.search();
     else {
       this.matches = [];
       this.clearMarks();
@@ -170,7 +170,7 @@ export class FindBar {
 
   /** Pages were added, removed or reordered: the hits we hold point at the old layout. */
   refresh() {
-    if (this.isOpen && this.input.value) this.search();
+    if (this.isOpen && this.input.value) void this.search();
   }
 
   private text(doc: EditorDoc, pageId: string): Promise<PageText> | null {
@@ -259,7 +259,7 @@ export class FindBar {
 
   private step(delta: number) {
     if (!this.matches.length) {
-      if (this.input.value) this.search();
+      if (this.input.value) void this.search();
       return;
     }
     this.current = (this.current + delta + this.matches.length) % this.matches.length;

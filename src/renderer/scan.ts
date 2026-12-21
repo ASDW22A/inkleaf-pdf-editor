@@ -700,7 +700,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   const endDrag = () => {
     if (dragging < 0 || !current) return;
     dragging = -1;
-    updateThumb(current);
+    void updateThumb(current);
   };
   editCanvas.addEventListener('pointerup', endDrag);
   editCanvas.addEventListener('pointercancel', endDrag);
@@ -771,19 +771,19 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   mode.addEventListener('change', () => {
     if (!current) return;
     current.mode = mode.value as Mode;
-    updateThumb(current);
+    void updateThumb(current);
   });
   turnBtn.addEventListener('click', () => {
     if (!current) return;
     current.turns = (current.turns + 1) % 4;
-    updateThumb(current);
+    void updateThumb(current);
   });
   resetBtn.addEventListener('click', () => {
     if (!current) return;
     const { width: w, height: hgt } = current.source;
     current.corners = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: hgt }, { x: 0, y: hgt }];
     draw();
-    updateThumb(current);
+    void updateThumb(current);
   });
   removeBtn.addEventListener('click', () => {
     if (!current) return;

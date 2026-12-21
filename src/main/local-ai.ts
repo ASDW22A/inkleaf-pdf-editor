@@ -166,7 +166,7 @@ async function fetchChecked(url: string, sha256: string, size: number, dest: str
     response = await fetch(url, { headers: have ? { range: `bytes=${have}-` } : {}, signal });
   } catch (err) {
     if (signal.aborted) throw err;
-    throw new Error(t('Couldn’t reach the download server. Check your internet connection and try again.'));
+    throw new Error(t('Couldn’t reach the download server. Check your internet connection and try again.'), { cause: err });
   }
   // a server that ignores the range sends the whole file again
   if (have && response.status !== 206) {
@@ -441,7 +441,7 @@ export function generate(id: string, request: AiRequest, onChunk?: (text: string
         });
       } catch (err) {
         if (signal?.aborted) return '';
-        throw new Error(t('The built-in AI stopped unexpectedly. Try again.'));
+        throw new Error(t('The built-in AI stopped unexpectedly. Try again.'), { cause: err });
       }
       if (!response.ok || !response.body) {
         const body = await response.text().catch(() => '');

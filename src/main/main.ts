@@ -338,11 +338,11 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
   if (fileToOpen?.path) ctx.allowedPaths.add(fileToOpen.path);
 
   win.once('ready-to-show', () => win.show());
-  win.loadURL('app://inkleaf/index.html');
+  void win.loadURL('app://inkleaf/index.html');
 
   // Links inside PDFs open in the real browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
@@ -1346,7 +1346,7 @@ function registerIpc() {
   });
   ipcMain.on('backup:open', async () => {
     await fs.mkdir(backupsDir(), { recursive: true });
-    shell.openPath(backupsDir());
+    void shell.openPath(backupsDir());
   });
 
   // Diagnostic: the renderer's input events, for a machine where a drag does
@@ -1518,13 +1518,13 @@ function registerIpc() {
     const review = storeVersion() && /^ms-windows-store:\/\/review\/\?ProductId=[A-Z0-9]{12}$/.test(link);
     const email = link.length < 2000 && /^mailto:[A-Za-z0-9._%+@,-]*\?subject=[^&\s"<>]*&body=[^&\s"<>]*$/i.test(link);
     if (review || email) {
-      shell.openExternal(link);
+      void shell.openExternal(link);
       return;
     }
     // anything else is a link in a PDF: a web page or a new email, nothing
     // else, however the document phrases it (safe-link.ts)
     const safe = safeLink(link);
-    if (safe) shell.openExternal(safe);
+    if (safe) void shell.openExternal(safe);
   });
 
   // A picture on the system clipboard, for pasting onto a page: a copied
@@ -1632,7 +1632,7 @@ const openQueue: string[] = [];
 // macOS delivers double-clicked files through this event, possibly before ready
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  if (app.isReady()) openFromSystem(filePath);
+  if (app.isReady()) void openFromSystem(filePath);
   else openQueue.push(filePath);
 });
 
@@ -1643,7 +1643,7 @@ if (!app.requestSingleInstanceLock()) {
     void handleLaunch(parseLaunch(argv, argStart()), false);
   });
 
-  app.whenReady().then(async () => {
+  void app.whenReady().then(async () => {
     useLogDirectory(app.getPath('userData'));
     mainMark('ready');
     setNoticeSink(setNotice);
