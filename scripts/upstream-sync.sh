@@ -45,9 +45,27 @@ while IFS= read -r path; do
   [ -n "$path" ] && git rm -r -q -f --ignore-unmatch -- "$path" || true
 done < "$exclude_list"
 
+# Every other conflict is named before anything is rebuilt. A conflicted
+# scripts/build.mjs cannot run, so rebuilding first would fail on it and report
+# the wasm, sending a person to the wrong file: on 21 December the hand-run sync
+# said "the core wasm conflicted and could not be rebuilt" while 69 paths
+# conflicted, and named none of them.
+others=$(git ls-files -u | awk '{print $4}' | sort -u | { grep -vx -- "$WASM" || true; })
+if [ -n "$others" ]; then
+  {
+    echo "::error::Upstream conflicts this fork must resolve by hand. Nothing was pushed."
+    echo "$others" | sed 's/^/  /'
+  } >&2
+  git merge --abort || true
+  git switch -q - 2>/dev/null || true
+  git branch -qD "$branch" 2>/dev/null || true
+  exit 1
+fi
+
 if git ls-files -u -- "$WASM" | grep -q .; then
   # Our Rust sources and upstream's are both in the tree now; the wasm has to be
-  # the one those sources compile to, not theirs and not ours.
+  # the one those sources compile to, not theirs and not ours. It is the only
+  # path still unmerged here, so a failure to rebuild is really about the wasm.
   echo "Rebuilding ${WASM} from the merged sources."
   if ! eval "$REBUILD"; then
     echo "::error::The core wasm conflicted and could not be rebuilt. Nothing was pushed; rebuild it by hand (node scripts/build.mjs --core)." >&2
@@ -58,6 +76,8 @@ if git ls-files -u -- "$WASM" | grep -q .; then
   git add -- "$WASM"
 fi
 
+# Nothing should be unmerged by now; this stays as the backstop so a path that
+# slips past the check above is still named rather than merged half-done.
 if [ -n "$(git ls-files -u)" ]; then
   {
     echo "::error::Upstream conflicts this fork must resolve by hand. Nothing was pushed."
