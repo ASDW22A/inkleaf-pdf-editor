@@ -33,6 +33,11 @@ if (!fs.existsSync(FIXTURE) || !fs.existsSync(LOGO)) {
   }
 }
 
+// the stills this test keeps: /downloads on this machine, a temp folder on a
+// runner, which has no /downloads and failed on its first CI run because of it
+const SHOTS = process.env.INKLEAF_SHOTS ?? path.join(os.tmpdir(), 'inkleaf-watermark-shots');
+fs.mkdirSync(SHOTS, { recursive: true });
+
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-wm-'));
 fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language: 'ar' }));
 
@@ -97,7 +102,7 @@ await win.evaluate(() => {
   opacity.dispatchEvent(new Event('input', { bubbles: true }));
 });
 await win.waitForTimeout(700);
-await win.screenshot({ path: '/downloads/watermark-text-arabic.png' });
+await win.screenshot({ path: path.join(SHOTS, 'watermark-text-arabic.png') });
 
 // --- 2. the preview on a later page -----------------------------------------
 for (let i = 0; i < 3; i++) {
@@ -107,13 +112,13 @@ for (let i = 0; i < 3; i++) {
 const counter = await win.textContent('.wm-page-count');
 check('the preview pages through the document', /٤|4/.test(counter ?? ''), String(counter));
 await win.waitForTimeout(500);
-await win.screenshot({ path: '/downloads/watermark-preview-page-4.png' });
+await win.screenshot({ path: path.join(SHOTS, 'watermark-preview-page-4.png') });
 
 // --- 3. a picture watermark --------------------------------------------------
 await win.click('.wm-controls .check.strong:nth-of-type(2) input, .wm-file ~ *, .wm-file button');
 await win.setInputFiles('.file-picker', LOGO);
 await win.waitForTimeout(1400);
-await win.screenshot({ path: '/downloads/watermark-picture.png' });
+await win.screenshot({ path: path.join(SHOTS, 'watermark-picture.png') });
 const chosen = await win.textContent('.wm-file .file-name');
 check('the picture is named in the window', /wm-logo\.png/.test(chosen ?? ''), String(chosen));
 
@@ -140,7 +145,7 @@ check(
   (/2\s*-\s*5/.test(rangeRead.summary) || /٢\s*-\s*٥/.test(rangeRead.summary)) && !rangeRead.error.trim(),
   JSON.stringify(rangeRead),
 );
-await win.screenshot({ path: '/downloads/watermark-range-arabic.png' });
+await win.screenshot({ path: path.join(SHOTS, 'watermark-range-arabic.png') });
 
 // --- 5. apply, and look at the saved file ------------------------------------
 await win.click('.modal-actions .btn-primary');
@@ -158,7 +163,7 @@ const saved = await win.evaluate(async () => {
 });
 check('the document saves', saved[0] === 0x25 && saved[1] === 0x50, JSON.stringify(saved));
 
-await win.screenshot({ path: '/downloads/watermark-applied.png' });
+await win.screenshot({ path: path.join(SHOTS, 'watermark-applied.png') });
 
 // --- 6. a signature as the watermark ----------------------------------------
 // A signature he already has, in the window's own storage: one stroke, clear
@@ -220,7 +225,7 @@ const sigRange = await win.evaluate(() => document.querySelector('.page-range-su
 check('the signature is asked for on pages 1 to 2', /1\s*-\s*2/.test(sigRange), JSON.stringify(sigRange));
 await win.waitForTimeout(900);
 // the picture is the proof: the source chosen, the size, and the mark on the page
-await win.screenshot({ path: '/downloads/watermark-signature-ar.png' });
+await win.screenshot({ path: path.join(SHOTS, 'watermark-signature-ar.png') });
 await win.click('.modal-actions .btn-primary');
 await win.waitForTimeout(1500);
 
