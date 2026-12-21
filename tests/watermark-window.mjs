@@ -253,6 +253,10 @@ check('and on page 2', images['2'] === 1, JSON.stringify(images));
 check('and not on page 3', !images['3'], JSON.stringify(images));
 check('and page 6 keeps the picture it already had', images['6'] === 1, JSON.stringify(images));
 
-await app.close();
+// the document carries marks this test never saved, so the window would ask
+// before closing, and CI waits out the whole step for a close that never comes.
+// Marked saved, and the close is not waited on past a few seconds.
+await win.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); }).catch(() => {});
+await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
 console.log(failures ? `\n${failures} failed` : '\nAll good.');
 process.exit(failures ? 1 : 0);
