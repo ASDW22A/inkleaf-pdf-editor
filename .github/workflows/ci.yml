@@ -160,9 +160,6 @@ jobs:
         timeout-minutes: 12
         run: npm run test:text-grows
 
-      - name: Word Count counts a real Arabic page
-        timeout-minutes: 12
-        run: npm run test:word-count
 
       - name: A saved Arabic line reads back in reading order
         timeout-minutes: 12

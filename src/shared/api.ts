@@ -123,7 +123,7 @@ export type MenuCommand =
   | 'toggle-ribbon' | 'mode-continuous' | 'mode-spread' | 'mode-single' | 'reading-rtl' | 'check-updates' | 'default-app' | 'secure-share' | 'receive-code' | 'receive-file' | 'show-comments' | 'show-bookmarks'
   | 'toggle-autosave' | 'open-backups' | 'open-github' | 'open-discord' | 'open-reddit' | 'report-problem' | 'donate' | 'get-started'
   | 'convert-to-pdf' | 'convert-from-pdf' | 'web-to-pdf' | 'scan-to-pdf' | 'repair' | 'pdf-to-pdfa'
-  | 'ai-summarize' | 'ai-translate' | 'ai-ask' | 'ai-settings' | 'word-count' | 'all-tools' | 'unlock' | 'language' | 'terms' | 'privacy'
+  | 'ai-summarize' | 'ai-translate' | 'ai-ask' | 'ai-settings' | 'all-tools' | 'unlock' | 'language' | 'terms' | 'privacy'
   | 'link-pair' | 'link-send' | 'share' | 'app-settings' | 'sign-certificate' | 'signatures'
   | 'gesture-log';
 
