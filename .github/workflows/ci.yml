@@ -165,6 +165,9 @@ jobs:
       - name: The close question is the app's own dialog
         timeout-minutes: 12
         run: npm run test:close-dialog
+
+      - name: The upstream sync fails loudly instead of passing quietly
+        run: npm run test:upstream-sync
       - name: The first press of an AI tool, with nothing set up
         timeout-minutes: 12
         run: npm run test:ai-first
