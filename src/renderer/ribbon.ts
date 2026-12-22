@@ -154,9 +154,8 @@ const TABS: Tab[] = [
         row: [
           { label: msg('Image'), icon: 'image', tool: 'image' },
           { label: msg('Signature'), icon: 'signature', tool: 'sign' },
-          // Foxit's file attachments and its video and audio tools
+          // Foxit's file attachments
           { label: msg('Attachments'), icon: 'paperclip', gap: true },
-          { label: msg('Media'), icon: 'play', gap: true },
         ],
       },
       {
@@ -410,14 +409,6 @@ const TABS: Tab[] = [
           { label: msg('One page'), icon: 'file-text', command: 'mode-single' },
           { label: msg('Continuous'), icon: 'rectangle-vertical', command: 'mode-continuous' },
           { label: msg('Two pages'), icon: 'columns-2', command: 'mode-spread' },
-          { label: msg('Transitions'), icon: 'play', gap: true },
-        ],
-      },
-      {
-        label: msg('Assistant'),
-        row: [
-          { label: msg('Assistant'), icon: 'wand-sparkles', gap: true },
-          { label: msg('Read aloud'), icon: 'volume-2', gap: true },
         ],
       },
       {
