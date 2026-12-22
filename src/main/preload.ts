@@ -84,6 +84,8 @@ const api: InkleafApi = {
   },
   print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('window:print', job),
   printers: () => ipcRenderer.invoke('print:printers'),
+  printerSettings: (name: string) => ipcRenderer.invoke('print:settings', name),
+  savePrinterSettings: (name: string, settings: unknown) => ipcRenderer.invoke('print:settings:save', name, settings),
   printerProperties: (name: string) => ipcRenderer.invoke('print:properties', name),
   backupOriginal: (path) => ipcRenderer.invoke('backup:original', path),
   openBackups: () => ipcRenderer.send('backup:open'),
