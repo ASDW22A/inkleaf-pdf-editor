@@ -1311,6 +1311,10 @@ function registerIpc() {
     const duplexMode = job?.duplexMode === 'long' ? 'longEdge' : job?.duplexMode === 'short' ? 'shortEdge' : job?.duplexMode === 'simplex' ? 'simplex' : undefined;
     event.sender.print({
       printBackground: true,
+      // straight to the printer: the window that asked for the job is the one
+      // that chose the printer and the settings, so a second dialog from
+      // Windows would only ask the same questions again
+      silent: true,
       margins: { marginType },
       // the printer chosen in the window, and how many copies of each page
       ...(job?.deviceName ? { deviceName: String(job.deviceName) } : {}),

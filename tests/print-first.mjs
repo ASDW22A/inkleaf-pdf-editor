@@ -201,6 +201,11 @@ const file = await fixture(path.join(out, 'long.pdf'));
   check('in the document’s order', order.every((n, i) => n === i), order.slice(0, 12).join(','));
   check('and each one a page, not a blank', marks.every((m) => m && m.n > 0), `${marks.filter((m) => m && m.n > 0).length} of ${marks.length}`);
   check('no page errors', errors.length === 0, errors.join(', '));
+  // The window chose the printer and the settings, so the job goes straight to
+  // the printer: a second dialog from Windows would ask the same questions and
+  // is the thing he asked to be rid of.
+  check('sent without the system print dialog', printed?.opts?.silent === true, JSON.stringify({ silent: printed?.opts?.silent }));
+  if (printed?.opts?.deviceName) note('printer', printed.opts.deviceName);
   await app.close().catch(() => {});
 }
 
