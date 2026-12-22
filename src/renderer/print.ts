@@ -251,12 +251,7 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     rememberSettings(doc.path, pages.fingerprint, picked.settings);
     const sizes = Array.from({ length: pages.total }, (_, i) => pages.size(i) ?? { w: 595, h: 842 });
     const urls = Array.from({ length: pages.total }, (_, i) => picked.urls?.[i] ?? pages.url(i) ?? '');
-    // Subset and Reverse act on the pages the window chose: every other page
-    // out, and the rest in the order they will come out of the printer
-    const chosen = picked.pages.filter((i) => (picked.settings.subset === 'odd'
-      ? (i + 1) % 2 === 1
-      : picked.settings.subset === 'even' ? (i + 1) % 2 === 0 : true));
-    const printing = picked.settings.reverse ? [...chosen].reverse() : chosen;
+    const printing = picked.pages;
     let paper: { w: number; h: number } | undefined;
     if (isPlain(picked.settings)) {
       // each page on its own sheet, fitted to the paper
@@ -521,12 +516,24 @@ async function choosePages(
   };
 
   /** What the page on paper is, and the paper it is going on. */
+  /** The sheet the job will print on, in points, when the paper is a known size. */
+  const paperMm = () => {
+    const name = settings.paper === 'auto' ? localPaper() : settings.paper;
+    const mm = PAPER_MM[name as Exclude<PrintSettings['paper'], 'auto'>];
+    if (!mm) return null;
+    const turned = settings.orientation === 'landscape' || (settings.orientation === 'auto' && pages.size(shown) && pages.size(shown)!.w > pages.size(shown)!.h);
+    return turned ? { w: mm[1] * 72 / 25.4, h: mm[0] * 72 / 25.4 } : { w: mm[0] * 72 / 25.4, h: mm[1] * 72 / 25.4 };
+  };
+
   const showFacts = () => {
     const size = pages.size(shown) ?? shapes[shown] ?? { w: 595, h: 842 };
     const inches = usesInches(settings.paper === 'auto' ? localPaper() : settings.paper);
     const one = (pt: number) => (inches ? (Math.round((pt / 72) * 100) / 100).toString() : (Math.round((pt / 72) * 25.4 * 10) / 10).toString());
     const unit = inches ? t('inch') : t('mm');
-    facts.textContent = t('Document: {w} × {h} {unit}', { w: one(size.w), h: one(size.h), unit });
+    const sheetSize = paperMm();
+    facts.textContent = sheetSize
+      ? t('Document: {w} × {h} {unit} · Paper: {pw} × {ph} {unit}', { w: one(size.w), h: one(size.h), pw: one(sheetSize.w), ph: one(sheetSize.h), unit })
+      : t('Document: {w} × {h} {unit}', { w: one(size.w), h: one(size.h), unit });
   };
 
   const goTo = (index: number) => {
@@ -639,6 +646,11 @@ async function choosePages(
     void readPrinterSettings(deviceName, true);
   });
   copies.addEventListener('change', () => writePrinterSettings());
+  const stepCopies = (by: number) => {
+    const now = Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
+    copies.value = String(Math.max(1, Math.min(999, now + by)));
+    writePrinterSettings();
+  };
   properties.addEventListener('click', async () => {
     // the driver's own window: paper source, quality and the rest come from it
     const result = await window.inkleaf.printerProperties?.(printerSelect.value);
@@ -706,8 +718,7 @@ async function choosePages(
     margins.value = settings.margins;
     pageScaling.value = settings.pageScaling;
     duplex.value = settings.duplex;
-    subset.value = settings.subset;
-    reverse.checked = settings.reverse;
+
     mTop.value = String(toShown(settings.custom.top));
     mBottom.value = String(toShown(settings.custom.bottom));
     mLeft.value = String(toShown(settings.custom.left));
@@ -738,8 +749,7 @@ async function choosePages(
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
     settings.duplex = duplex.value as PrintSettings['duplex'];
-    settings.subset = subset.value as PrintSettings['subset'];
-    settings.reverse = reverse.checked;
+
     const read = (input: HTMLInputElement, was: number) => {
       const v = Number(input.value);
       return Number.isFinite(v) && v >= 0 && v < 200 ? fromShown(v) : was;
@@ -788,16 +798,24 @@ async function choosePages(
   // the printer block. InkLeaf has neither, and a slot that says so is more
   // honest than an empty space: it names what Foxit has and this window has
   // not, and it never pretends to be a button that works.
-  const notHere = (label: string, note: string) => h('span', {
-    class: 'print-gap',
+  const notHere = (label: string, note: string) => h('button', {
+    class: 'btn small print-gap',
+    type: 'button',
+    disabled: true,
     'aria-disabled': 'true',
-    title: `${label}\n${note}`,
+    // the reason is the one thing a disabled control owes the person: it says
+    // why it cannot be pressed, in one line, on hover
+    title: `${label}: ${note}`,
   }, label);
 
   const printerGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Printer')),
     h('div', { class: 'print-printer-row' }, printerSelect, properties, notHere(t('Advanced'), t('Not in InkLeaf PDF yet'))),
-    row(t('Copies'), copies),
+    row(t('Copies'), h('span', { class: 'print-copies-step' },
+      copies,
+      h('span', { class: 'print-step-buttons' },
+        h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
+        h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼')))),
     row(t('Duplex mode'), duplex),
     // Foxit's flags under the printer. Collate, Print as image, Bleed Marks and
     // Print to file have no equivalent here; "Print as grayscale" is left out on
@@ -808,18 +826,12 @@ async function choosePages(
       notHere(t('Bleed Marks'), t('Not in InkLeaf PDF yet')),
       notHere(t('Print to file'), t('Not in InkLeaf PDF yet'))),
     printerNote);
-  const subset = select('print-subset', t('Subset'), [
-    ['all', t('All pages in range')], ['odd', t('Odd pages only')], ['even', t('Even pages only')],
-  ]);
-  const reverse = h('input', { type: 'checkbox', class: 'print-reverse' }) as HTMLInputElement;
+  (printerGroup.querySelector('.print-copies-up') as HTMLElement).addEventListener('click', () => stepCopies(1));
+  (printerGroup.querySelector('.print-copies-down') as HTMLElement).addEventListener('click', () => stepCopies(-1));
   const rangeGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Range')),
     h('div', { class: 'print-gaps' }, notHere(t('Current view'), t('Not in InkLeaf PDF yet'))),
-    range.el,
-    // Foxit keeps these under the range, and they act on the pages it chose:
-    // every other page out, and the rest in the order they come out
-    row(t('Subset'), subset),
-    h('label', { class: 'print-check' }, reverse, h('span', {}, t('Reverse pages'))));
+    range.el);
   const pageGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Page Setting')),
     row(t('Paper'), paper),

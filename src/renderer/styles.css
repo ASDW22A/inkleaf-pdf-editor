@@ -3007,6 +3007,12 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 /* A command Foxit's print window has and InkLeaf has not: it sits where Foxit
    puts it, muted, with a dashed edge and no hover, and its title says why. */
 .print-gaps { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 3px; }
+/* a control the app cannot honour: a real disabled button, so it reads as one
+   and its reason is on hover */
+.print-gap { cursor: not-allowed; opacity: .55; }
+.print-copies-step { display: inline-flex; align-items: center; gap: 3px; }
+.print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
+.print-step-buttons .btn { padding: 0 4px; min-height: 0; line-height: 1; font-size: 8px; }
 .print-gap {
   display: inline-flex;
   align-items: center;
