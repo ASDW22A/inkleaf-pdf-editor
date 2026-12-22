@@ -22,6 +22,7 @@ import { readNumber, ltr } from './numerals';
 import { pageViewport } from './pdf';
 import { drawAnnots, type Transform } from './render';
 import { h, icon, imageFileToDataUrl, modal, promptDialog } from './ui';
+import { chooseSignature } from './signature';
 import type { Annot, Band, Decor, FontFamily, HeaderFooter, ImageAnnot, PageNumbers, PageRange, PageRef, TextAnnot, Watermark } from './types';
 import { logCaught } from './debug-log';
 
@@ -417,9 +418,10 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
   const label = (text: string, input: HTMLElement) =>
     h('label', { class: 'field' }, h('span', { class: 'field-label' }, text), input);
 
-  // --- the source: words, or a picture ---------------------------------------
+  // --- the source: words, a picture, or a signature --------------------------
   const textRadio = h('input', { type: 'radio', name: 'wm-source', checked: !!draft.text });
   const fileRadio = h('input', { type: 'radio', name: 'wm-source', checked: !draft.text });
+  const signatureRadio = h('input', { type: 'radio', name: 'wm-source', checked: false });
   const textInput = h('input', { class: 'field-input', value: draft.text?.text ?? '', placeholder: t('Draft'), maxlength: '120' });
   const font = h('select', { class: 'field-input' },
     new Option(t('Sans'), 'sans'), new Option(t('Serif'), 'serif'), new Option(t('Monospaced'), 'mono'));
@@ -464,6 +466,16 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
     pageRow,
     picker);
 
+  // A signature is a picture he already made, so it becomes the mark's picture
+  // and everything below (rotation, opacity, tiling, the place, the range, the
+  // preview and the saved file) is the picture path, unchanged.
+  let signaturePicked = false;
+  const signatureName = h('span', { class: 'file-name', dir: 'auto' }, t('No signature chosen'));
+  const chooseSignatureButton = h('button', { class: 'btn', type: 'button' }, t('Choose…'));
+  const signatureSection = h('div', { class: 'wm-signature' },
+    h('div', { class: 'wm-row' }, chooseSignatureButton, signatureName),
+    h('p', { class: 'field-hint' }, t('A saved signature, or draw one now.')));
+
   // --- how it looks ----------------------------------------------------------
   const rotation = ltr(h('input', { class: 'field-input', type: 'number', min: '-360', max: '360', step: '1', value: String(draft.rotation) })) as HTMLInputElement;
   const opacity = h('input', { class: 'field-input wm-opacity', type: 'range', min: '1', max: '100', step: '1', value: String(Math.round(draft.opacity * 100)) }) as HTMLInputElement;
@@ -474,6 +486,9 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
   const pageScale = ltr(h('input', { class: 'field-input', type: 'number', min: '1', max: '1000', step: '1', value: String(draft.scale) })) as HTMLInputElement;
   const naturalScaleOn = h('input', { type: 'checkbox', checked: draft.scaleMode === 'natural' });
   const naturalScale = ltr(h('input', { class: 'field-input', type: 'number', min: '1', max: '1000', step: '1', value: String(draft.scaleMode === 'natural' ? draft.scale : 100) })) as HTMLInputElement;
+  // A signature at half the page is a poster, not a watermark: the first one
+  // taken sets natural size, unless he has already set a scale himself.
+  let scaleTouched = false;
 
   const appearance = h('button', { class: 'btn', type: 'button' }, t('Appearance Options…'));
   const layerNote = h('span', { class: 'field-hint' }, draft.behind ? t('Behind the page') : t('On top of the page'));
@@ -567,6 +582,8 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
         textSection,
         h('label', { class: 'check strong' }, fileRadio, ` ${t('File')}`),
         fileSection,
+        h('label', { class: 'check strong wm-signature-choice' }, signatureRadio, ` ${t('Signature')}`),
+        signatureSection,
         h('div', { class: 'wm-row' }, label(t('Rotation (°)'), rotation), label(t('Opacity'), h('div', { class: 'wm-opacity-row' }, opacity, opacityValue))),
         h('label', { class: 'check' }, tiling, ` ${t('Multiline watermark tiling')}`),
         h('div', { class: 'wm-row' },
@@ -592,9 +609,12 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
   const settings = (): Watermark => {
     const scaleOnPage = pageScaleOn.checked;
     const words = textRadio.checked;
+    // a signature that has not been chosen yet is no picture at all, so OK on
+    // the empty Signature source cannot quietly apply the picture left behind
+    const signatureMissing = signatureRadio.checked && !signaturePicked;
     return {
       ...draft,
-      // which of the two it is: the words, or the picture, never both
+      // which of the three it is: the words, the picture, or the signature
       text: words
         ? {
           text: textInput.value,
@@ -605,7 +625,7 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
           italic: italic.checked,
         }
         : null,
-      picture: words ? null : draft.picture,
+      picture: words || signatureMissing ? null : draft.picture,
       rotation: readNumber(rotation, 0, -360, 360),
       opacity: readNumber(opacity, 50, 1, 100) / 100,
       tiling: tiling.checked,
@@ -621,9 +641,12 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
   function sync() {
     if (!ready) return;
     const useText = textRadio.checked;
+    const useSignature = signatureRadio.checked;
     textSection.hidden = !useText;
     textInput.hidden = !useText;
-    fileSection.hidden = useText;
+    fileSection.hidden = useText || useSignature;
+    signatureSection.hidden = !useSignature;
+    pageRow.hidden = useSignature;
     // one scale decides; the other is off while it does
     pageScale.disabled = !pageScaleOn.checked;
     naturalScale.disabled = pageScaleOn.checked;
@@ -663,14 +686,41 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
     if (textRadio.checked) textInput.focus();
     sync();
   });
+  for (const el of [pageScaleOn, naturalScaleOn, pageScale, naturalScale]) {
+    // his own scale is kept: taking a signature only sets the default
+    el.addEventListener('change', () => { scaleTouched = true; });
+  }
   fileRadio.addEventListener('change', () => {
     if (fileRadio.checked && !draft.picture) browse.focus();
     sync();
   });
+  signatureRadio.addEventListener('change', () => {
+    if (signatureRadio.checked) chooseSignatureButton.focus();
+    sync();
+  });
+  chooseSignatureButton.addEventListener('click', () => void takeSignature());
 
   browse.addEventListener('click', () => picker.click());
   picker.addEventListener('change', () => void takeFile(picker.files?.[0] ?? null));
   pageField.addEventListener('change', () => void takePage());
+
+  // --- taking a signature ----------------------------------------------------
+  async function takeSignature() {
+    const dataUrl = await chooseSignature('signature');
+    if (!dataUrl) return;
+    const asset = await doc.addAsset(dataUrl);
+    // the same conversion a picture file gets: pixels at 96 to points at 72
+    draft.picture = { asset: asset.id, name: t('Signature'), width: (asset.width * 72) / 96, height: (asset.height * 72) / 96 };
+    signaturePicked = true;
+    signatureRadio.checked = true;
+    signatureName.textContent = t('Signature');
+    if (!scaleTouched) {
+      pageScaleOn.checked = false;
+      naturalScaleOn.checked = true;
+      naturalScale.value = '100';
+    }
+    sync();
+  }
 
   // --- taking a picture ------------------------------------------------------
   let pickedFile: { bytes: Uint8Array; name: string } | null = null;
@@ -879,7 +929,11 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
         textInput.focus();
         return false;
       }
-      if (!textRadio.checked && !draft.picture) {
+      if (signatureRadio.checked && !signaturePicked) {
+        chooseSignatureButton.focus();
+        return false;
+      }
+      if (!textRadio.checked && !signatureRadio.checked && !draft.picture) {
         browse.focus();
         return false;
       }

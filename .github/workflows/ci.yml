@@ -112,7 +112,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb poppler-utils qpdf fonts-dejavu unzip python3-openpyxl
-          python3 -m pip install pypdf python-pptx python-docx Pillow "pikepdf[pdfa]" "jsonschema<4.20"
+          python3 -m pip install pypdf python-pptx python-docx Pillow reportlab "pikepdf[pdfa]" "jsonschema<4.20"
 
       - run: npm ci
       - run: npm run build
@@ -168,6 +168,9 @@ jobs:
 
       - name: The upstream sync fails loudly instead of passing quietly
         run: npm run test:upstream-sync
+      - name: The watermark window, with a signature as the mark
+        timeout-minutes: 12
+        run: npm run test:watermark
       - name: The first press of an AI tool, with nothing set up
         timeout-minutes: 12
         run: npm run test:ai-first
