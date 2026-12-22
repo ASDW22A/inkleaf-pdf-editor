@@ -25,7 +25,7 @@ import { logCaught } from './debug-log';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
-  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean; hidden?: HiddenPicture; composite?: boolean }
+  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean; hidden?: HiddenPicture; composite?: boolean; target?: Annot }
   | { kind: 'handle'; view: PageView; original: Annot; index: number }
   | { kind: 'turn'; view: PageView; original: ImageAnnot; centre: Point; start: number }
   | { kind: 'ink'; view: PageView; id: string; points: Point[]; pressure: number[] | null; base: InkAnnot | null }
@@ -34,7 +34,7 @@ type Drag =
   | { kind: 'erase'; view: PageView; erased: number }
   | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement }
   | { kind: 'linkbox'; view: PageView; start: Point; el: HTMLDivElement }
-  | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean; pressed: Selection }
+  | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean; pressed: Selection; targets?: Annot[] }
   | { kind: 'marquee'; view: PageView; start: Point; el: HTMLDivElement; moved: boolean };
 
 /** Who new comments are from; set in the comments panel. */
@@ -192,6 +192,9 @@ export class Editor extends EventTarget {
    */
   private resizeGhost: HTMLDivElement | null = null;
   private resizeTarget: Annot | null = null;
+  /** The outline that follows the pointer while marks are dragged, and the veil over where they still are. */
+  private moveGhosts: HTMLDivElement[] = [];
+  private moveVeils: HTMLDivElement[] = [];
   /**
    * The box's own line while it is being typed in. The page draws that line
    * for a selected box, but a box being typed in is not "selected", so without
@@ -1154,6 +1157,57 @@ export class Editor extends EventTarget {
     if (this.text.active) this.placeGrips(view, bounds);
   }
 
+  /**
+   * Where the marks being dragged will land: an outline at the pointer for each
+   * one, and a veil over the place it still occupies. Nothing in the document
+   * moves until the pointer comes up (settleMove), because a mark that redraws
+   * itself frame by frame is the page chasing the pointer, and he asked for the
+   * opposite: the picture stays put, the outline shows where it will go.
+   */
+  private showMoveGhost(view: PageView, originals: readonly Annot[], targets: readonly Annot[]) {
+    for (let i = 0; i < targets.length; i++) {
+      let ghost = this.moveGhosts[i];
+      if (!ghost) {
+        ghost = document.createElement('div');
+        ghost.className = 'mark-move-ghost';
+        this.moveGhosts[i] = ghost;
+      }
+      let veil = this.moveVeils[i];
+      if (!veil) {
+        veil = document.createElement('div');
+        veil.className = 'mark-move-veil';
+        this.moveVeils[i] = veil;
+      }
+      this.placeFrame(veil, view, originals[i]);
+      this.placeFrame(ghost, view, targets[i]);
+    }
+    // a smaller drag after a larger one leaves nothing behind
+    for (const extra of this.moveGhosts.splice(targets.length)) extra.remove();
+    for (const extra of this.moveVeils.splice(targets.length)) extra.remove();
+  }
+
+  /** One overlay box where the mark is, on whole pixels so it does not shimmer. */
+  private placeFrame(el: HTMLDivElement, view: PageView, annot: Annot) {
+    const bounds = annotBounds(annot);
+    const [ax, ay] = this.viewer.toLocal(view, bounds.x, bounds.y + bounds.h);
+    const [bx, by] = this.viewer.toLocal(view, bounds.x + bounds.w, bounds.y);
+    if (el.parentElement !== view.overlay) view.overlay.append(el);
+    const left = Math.round(Math.min(ax, bx)), top = Math.round(Math.min(ay, by));
+    const right = Math.round(Math.max(ax, bx)), bottom = Math.round(Math.max(ay, by));
+    Object.assign(el.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
+    });
+  }
+
+  private clearMoveGhost() {
+    for (const el of [...this.moveGhosts, ...this.moveVeils]) el.remove();
+    this.moveGhosts = [];
+    this.moveVeils = [];
+  }
+
   private clearResizeGhost() {
     this.resizeGhost?.remove();
     this.resizeGhost = null;
@@ -1225,11 +1279,11 @@ export class Editor extends EventTarget {
     if (drag.kind === 'handle' && this.resizeTarget) {
       // nothing was applied while the outline was following the pointer
       this.clearResizeGhost();
-    } else if (drag.kind === 'move' || drag.kind === 'handle' || drag.kind === 'turn') {
+    } else if (drag.kind === 'move' || drag.kind === 'move-many') {
+      // a moved mark never left its place, so there is nothing to put back
+      this.clearMoveGhost();
+    } else if (drag.kind === 'handle' || drag.kind === 'turn') {
       doc?.updateAnnot(pageId, drag.original);
-      if (drag.kind === 'move' && drag.hidden) this.viewer.setHidden(pageId, null);
-    } else if (drag.kind === 'move-many') {
-      for (const original of drag.originals) doc?.updateAnnot(pageId, original);
     } else {
       this.cancelDrag();
       return true;
@@ -2447,36 +2501,24 @@ export class Editor extends EventTarget {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
         drag.moved = true;
-        // every mark moves by the same amount, each from where it was at the press,
-        // and the group lands on whole pixels together: one mark is snapped, and
-        // the rest keep the distance they had from it
+        // every mark lands by the same amount, each from where it was at the
+        // press, and the group lands on whole pixels together: one mark is
+        // snapped, and the rest keep the distance they had from it. Until the
+        // release nothing moves: an outline each shows where they will be.
         const [sx, sy] = e.shiftKey ? [0, 0] : this.snapShift(view, drag.originals[0], dx, dy);
-        for (const original of drag.originals) doc.updateAnnot(pageId, moveAnnot(original, dx + sx, dy + sy));
+        drag.targets = drag.originals.map((original) => moveAnnot(original, dx + sx, dy + sy));
+        this.showMoveGhost(view, drag.originals, drag.targets);
         return;
       }
       case 'move': {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
-        if (!drag.moved && drag.hidden) {
-          // The picture itself follows the pointer: a copy of the page taken
-          // now, the picture cut out of it, and two drawImage calls a frame
-          // (drag-composite.ts). No page is drawn again, so nothing in the
-          // drag waits on a raster.
-          drag.composite = this.dragComposite.start(view, annotBounds(drag.original));
-        }
-        if (!drag.moved && !drag.composite) {
-          this.viewer.beginLive(pageId, drag.original.id);
-          if (drag.hidden) {
-            // the page still draws this picture: draw the page again without
-            // it, so the copy under the pointer is the only one on screen
-            this.holdPicture(view, drag.original);
-            this.viewer.setHidden(pageId, drag.hidden);
-          }
-        }
         drag.moved = true;
-        const moved = e.shiftKey ? moveAnnot(drag.original, dx, dy) : this.snapMove(view, drag.original, dx, dy);
-        doc.updateAnnot(pageId, moved);
-        if (drag.composite) this.dragComposite.draw(annotBounds(moved));
+        // The mark stays where it is and an outline goes where the pointer is.
+        // Nothing in the document changes until the pointer comes up, so a drag
+        // costs one update and one commit instead of one of each per frame.
+        drag.target = e.shiftKey ? moveAnnot(drag.original, dx, dy) : this.snapMove(view, drag.original, dx, dy);
+        this.showMoveGhost(view, [drag.original], [drag.target]);
         break;
       }
       case 'turn': {
@@ -2646,13 +2688,16 @@ export class Editor extends EventTarget {
 
     switch (drag.kind) {
       case 'move-many':
-        // one undo step for the whole group, however many marks moved
+        // one undo step for the whole group, however many marks moved: the
+        // outlines become the places, and only then does the document change
         if (drag.moved) {
+          for (const target of drag.targets ?? []) doc.updateAnnot(pageId, target);
           if (drag.originals.length) doc.commit();
         }
         // a click on one of several leaves just that one selected, so the Delete
         // that follows takes the mark the press landed on, not the whole group
         else this.select(drag.pressed);
+        this.clearMoveGhost();
         break;
       case 'marquee': {
         drag.el.remove();
@@ -2668,8 +2713,16 @@ export class Editor extends EventTarget {
       }
       case 'move':
         if (drag.moved) {
+          // the one place the mark moves: the outline's last place, in a single
+          // step, so one undo puts it back where it was
+          const landed = drag.target ?? drag.original;
+          // a picture the page itself drew has no pixels of its own until the
+          // mark needs them; they are cut from the page once, here, instead of
+          // once a frame while it was dragged
+          if (drag.hidden) this.holdPicture(drag.view, drag.original);
+          doc.updateAnnot(pageId, landed);
           doc.commit();
-          this.settleHidden(drag);
+          if (drag.hidden) this.settleHidden(drag);
         } else if (drag.editOnClick) {
           const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
           if (a && (a.type === 'text' || a.type === 'replace')) {
@@ -2677,6 +2730,7 @@ export class Editor extends EventTarget {
             this.text.start(drag.view, a);
           }
         }
+        this.clearMoveGhost();
         break;
       case 'turn':
         turnGuide.active = false;
@@ -2750,8 +2804,9 @@ export class Editor extends EventTarget {
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
     // a text box's drag only ever drew an outline, so there is nothing in the
     // document to put back and the commit before it is still the right one
-    else if (this.drag && this.drag.kind !== 'pan' && !this.resizeTarget) this.doc?.revert();
+    else if (this.drag && this.drag.kind !== 'pan' && this.drag.kind !== 'move' && this.drag.kind !== 'move-many' && !this.resizeTarget) this.doc?.revert();
     this.clearResizeGhost();
+    this.clearMoveGhost();
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');

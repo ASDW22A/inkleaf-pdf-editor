@@ -292,23 +292,21 @@ async function pressToMove(win, point) {
   })()`);
   await win.mouse.down();
   const pressMs = await win.evaluate(() => window.__pressMs);
-  // The picture moving is a document update, and the frame after it is the
-  // first one that can show it: both are timed from the pointer's first move.
+  // What moves while the button is down is the outline, not the picture: the
+  // frame the first one is in is the pause a person feels. Nothing in the
+  // document changes until the release.
   await win.evaluate(`(() => {
-    const doc = window.__inkleaf.getDoc();
     window.__firstMove = null;
     window.__firstUpdate = null;
-    const ua = doc.updateAnnot.bind(doc);
-    doc.updateAnnot = (...a) => {
-      const r = ua(...a);
-      if (window.__firstUpdate === null) {
-        window.__firstUpdate = Math.round(performance.now() - window.__t0);
-        requestAnimationFrame(() => {
-          if (window.__firstMove === null) window.__firstMove = Math.round(performance.now() - window.__t0);
-        });
-      }
-      return r;
+    const watch = () => {
+      if (window.__firstMove !== null) return;
+      if (!document.querySelector('.mark-move-ghost')) { requestAnimationFrame(watch); return; }
+      window.__firstUpdate = Math.round(performance.now() - window.__t0);
+      requestAnimationFrame(() => {
+        if (window.__firstMove === null) window.__firstMove = Math.round(performance.now() - window.__t0);
+      });
     };
+    requestAnimationFrame(watch);
   })()`);
   await win.evaluate(() => { window.__t0 = performance.now(); });
   // the real pointer moves eight pixels: everything from here to the frame that
@@ -496,7 +494,23 @@ const before = fs.readFileSync(base);
   await win.mouse.move(body.x + 70, body.y - 50, { steps: 10 });
   await win.waitForTimeout(80);
   const moved = await picture(win);
-  check('a move in progress is on the page', !near(moved.x, held.x, 0.5) || !near(moved.y, held.y, 0.5), rectText(moved));
+  // he asked for this in so many words: the picture stays put while it is
+  // dragged, and an outline shows where it will land
+  check('the picture has not moved while the pointer is down', rectText(moved) === rectText(held), `${rectText(held)} -> ${rectText(moved)}`);
+  const ghost = await win.evaluate(() => {
+    const el = document.querySelector('.mark-move-ghost');
+    const veil = document.querySelector('.mark-move-veil');
+    if (!el) return null;
+    const box = el.getBoundingClientRect();
+    return {
+      w: Math.round(box.width), h: Math.round(box.height),
+      off: Math.round(Math.hypot(box.left - (veil ? veil.getBoundingClientRect().left : box.left), box.top - (veil ? veil.getBoundingClientRect().top : box.top))),
+      veil: !!veil,
+    };
+  });
+  check('an outline follows the pointer instead', !!ghost && ghost.w > 20 && ghost.h > 10, JSON.stringify(ghost));
+  check('and it is away from where the picture still is', !!ghost && ghost.off > 20, JSON.stringify(ghost));
+  check('and the place it came from is veiled', !!ghost && ghost.veil === true, JSON.stringify(ghost));
   await win.keyboard.press('Escape');
   await win.waitForTimeout(80);
   await win.mouse.up();
@@ -657,7 +671,7 @@ console.log('\nWhat a drag costs on a big page');
   const pause = await pressToMove(win, centre);
   note('the press, then the first move, on a 2400x3200pt page',
     `press handler ${pause.press}ms; first move to the document update ${pause.update}ms, to the first frame that can show it ${pause.first}ms`);
-  check('the picture starts moving within two frames of the press', pause.first >= 0 && pause.first <= 34, `${pause.first}ms`);
+  check('the outline is there within two frames of the press', pause.first >= 0 && pause.first <= 34, `${pause.first}ms`);
   const cost = await dragCost(win, await picture(win));
   reportCost('a 2400x3200pt page at 100%', cost);
   check('a drag on a big page touches the document at most once a frame', cost.updates <= cost.budget, `${cost.updates} updates in ${cost.ms}ms, budget ${cost.budget}`);
