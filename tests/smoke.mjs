@@ -6303,25 +6303,22 @@ async function imageMoveTest() {
   await win.mouse.down();
   await win.mouse.move(to.x, to.y, { steps: 8 });
 
-  // While the drag is live the picture is drawn over a copy of the page with
-  // its old place painted out (drag-composite.ts), so the copy under the
-  // pointer is the only one on screen and the old spot is empty from the first
-  // movement — and the page itself is not drawn again at all, which is the
-  // whole point: nothing in the drag waits on a raster.
-  const composed = await win.evaluate(([cx, cy]) => {
-    const { viewer, getDoc } = window.__inkleaf;
-    const view = viewer.views.get(getDoc().pages[0].id);
-    const canvas = window.__inkleaf.dragComposite.canvas();
-    if (!canvas) return { up: false };
-    const [lx, ly] = viewer.toLocal(view, cx, cy);
-    const r = canvas.getBoundingClientRect();
-    const scale = canvas.width / r.width;
-    const d = canvas.getContext('2d').getImageData(Math.round(lx * scale), Math.round(ly * scale), 1, 1).data;
-    return { up: true, at: [d[0], d[1], d[2]], hidden: !!view.hidden };
-  }, [centre.x, centre.y]);
-  const oldSpot = composed.up && composed.at[0] > 200 && composed.at[1] > 200 && composed.at[2] > 200;
-  check('the picture is under the pointer and its old place is page again', oldSpot, JSON.stringify(composed));
-  check('and the page itself is not drawn again during the drag', composed.up && !composed.hidden, JSON.stringify({ hidden: composed.hidden }));
+  // While the drag is live nothing in the document moves: the picture keeps its
+  // place and an outline follows the pointer, so there is no copy of the page
+  // to draw and the page itself is not drawn again at all.
+  const during = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const a = doc.annots(doc.pages[0].id)[0];
+    return {
+      x: a.x, y: a.y,
+      ghost: !!document.querySelector('.mark-move-ghost'),
+      veil: !!document.querySelector('.mark-move-veil'),
+      composite: !!window.__inkleaf.dragComposite.canvas(),
+    };
+  });
+  check('the picture has not moved while the pointer is down', Math.abs(during.x - box.x) < 0.5 && Math.abs(during.y - box.y) < 0.5, JSON.stringify(during));
+  check('an outline shows where it will land', during.ghost && during.veil, JSON.stringify(during));
+  check('and no copy of the page is drawn under the pointer', !during.composite, JSON.stringify(during));
 
   await win.mouse.up();
   const moved = await win.evaluate(() => {
