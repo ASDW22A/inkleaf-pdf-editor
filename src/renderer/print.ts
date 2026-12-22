@@ -574,8 +574,65 @@ async function choosePages(
     const usual = list.find((one) => one.isDefault) ?? list[0];
     printerSelect.value = usual.name;
     deviceName = usual.name;
+    void readPrinterSettings(deviceName);
   };
-  printerSelect.addEventListener('change', () => { deviceName = printerSelect.value; });
+  // The settings a printer was last used with belong to that printer, not to
+  // the document: choosing the printer again brings them back, so copies and
+  // the duplex edge are not chosen from scratch for every job.
+  let printerHasOwn = false;
+  const cleanSaved = (saved: Record<string, unknown>) => {
+    const clean: Record<string, unknown> = {};
+    const defaults = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
+    for (const [key, was] of Object.entries(defaults)) {
+      const now = saved[key];
+      if (key === 'custom') {
+        if (now && typeof now === 'object') {
+          const sides = now as Record<string, unknown>;
+          const side = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 200 ? v : fallback);
+          clean.custom = {
+            top: side(sides.top, DEFAULT_SETTINGS.custom.top), right: side(sides.right, DEFAULT_SETTINGS.custom.right),
+            bottom: side(sides.bottom, DEFAULT_SETTINGS.custom.bottom), left: side(sides.left, DEFAULT_SETTINGS.custom.left),
+          };
+        }
+        continue;
+      }
+      if (typeof now === typeof was && (typeof now !== 'string' || now.length <= 40)) clean[key] = now;
+    }
+    return clean as Partial<PrintSettings>;
+  };
+  const readPrinterSettings = async (name: string, freshStart = false) => {
+    if (!name || !window.inkleaf.printerSettings) return;
+    const saved = await window.inkleaf.printerSettings(name).catch((err) => {
+      logCaught('print.ts printerSettings', err);
+      return null;
+    });
+    if (!saved || typeof saved !== 'object') {
+      printerHasOwn = false;
+      // a printer that has never been used here starts on the window's own
+      // defaults, not on the last printer's values
+      if (freshStart) {
+        Object.assign(settings, { ...DEFAULT_SETTINGS, custom: { ...DEFAULT_SETTINGS.custom } });
+        copies.value = '1';
+        showSettings();
+      }
+      return;
+    }
+    Object.assign(settings, cleanSaved(saved));
+    const savedCopies = Number((saved as Record<string, unknown>).copies);
+    if (Number.isFinite(savedCopies) && savedCopies >= 1 && savedCopies <= 999) copies.value = String(Math.round(savedCopies));
+    printerHasOwn = true;
+    showSettings();
+  };
+  const writePrinterSettings = () => {
+    if (!deviceName || !window.inkleaf.savePrinterSettings) return;
+    const copyCount = Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
+    void window.inkleaf.savePrinterSettings(deviceName, { ...settings, copies: copyCount }).catch((err) => logCaught('print.ts savePrinterSettings', err));
+  };
+  printerSelect.addEventListener('change', () => {
+    deviceName = printerSelect.value;
+    void readPrinterSettings(deviceName, true);
+  });
+  copies.addEventListener('change', () => writePrinterSettings());
   properties.addEventListener('click', async () => {
     // the driver's own window: paper source, quality and the rest come from it
     const result = await window.inkleaf.printerProperties?.(printerSelect.value);
@@ -802,6 +859,7 @@ async function choosePages(
     const paperBefore = inches();
     readSettings();
     if (inches() !== paperBefore) showSettings();
+    writePrinterSettings();
     void drawPage();
   });
   reset.addEventListener('click', () => {
@@ -824,8 +882,9 @@ async function choosePages(
   pages.changed = () => {
     showProgress();
     showCounter();
-    if (pages.fingerprint && !touched) {
-      // the settings remembered for this document, now that the copy names it
+    if (pages.fingerprint && !touched && !printerHasOwn) {
+      // the settings remembered for this document, now that the copy names it,
+      // unless this printer already said what it wants
       Object.assign(settings, rememberedSettings(doc.path, pages.fingerprint));
       showSettings();
     }

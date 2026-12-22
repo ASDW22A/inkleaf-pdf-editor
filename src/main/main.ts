@@ -5,7 +5,7 @@ import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { logDebug, setNoticeSink, useLogDirectory, writeJson, writeJsonAtomic, logCaught } from './debug-log';
@@ -1264,7 +1264,16 @@ function registerIpc() {
   // `paper` is the sheet size InkLeaf laid the pages out on (several pages
   // per sheet, booklets, a chosen paper), so the dialog starts on that paper
   // the printers this machine really has, so the window can list them
+  // A printer that records the job instead of printing it, for the tests. It
+  // answers the same questions a real one does - which printers there are and
+  // what reached the printer - so a job can be read back without paper. Only
+  // in a build that is not packaged, and only when the variable is set.
+  const fakePrinterFile = () => (app.isPackaged ? '' : String(process.env.INKLEAF_FAKE_PRINTER ?? '').trim());
+  const fakePrinters = () => ['Inkleaf Fake Printer', 'Inkleaf Fake Printer 2'].map((name, i) => ({
+    name, displayName: name, description: '', status: 0, isDefault: i === 0,
+  }));
   ipcMain.handle('print:printers', async (event) => {
+    if (fakePrinterFile()) return fakePrinters();
     try {
       const printers = await event.sender.getPrintersAsync();
       return printers.map((p) => ({
@@ -1295,6 +1304,32 @@ function registerIpc() {
     }
   });
 
+  // A printer's own print settings, kept per printer. The window opens on the
+  // values last used with that printer and writes every change back, so copies,
+  // the duplex edge and the paper are not chosen again for each job. It lives
+  // here rather than in the window because the window closes and the app
+  // restarts between jobs, and the values belong to the machine's printer.
+  const printSettingsFile = () => path.join(app.getPath('userData'), 'print-settings.json');
+  const printSettingsKey = (name: unknown) => String(name ?? '').trim().slice(0, 200);
+  ipcMain.handle('print:settings', (_event, name: string) => {
+    const all = readJson<Record<string, unknown>>(printSettingsFile(), {});
+    const one = all[printSettingsKey(name)];
+    return one && typeof one === 'object' ? one : null;
+  });
+  ipcMain.handle('print:settings:save', (_event, name: string, settings: unknown) => {
+    const key = printSettingsKey(name);
+    if (!key || !settings || typeof settings !== 'object') return { ok: false };
+    const all = readJson<Record<string, unknown>>(printSettingsFile(), {});
+    all[key] = settings;
+    try {
+      writeJson(printSettingsFile(), all);
+      return { ok: true };
+    } catch (err) {
+      logCaught('main.ts savePrintSettings', err);
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('window:print', (event, job?: {
     widthMm: number; heightMm: number; deviceName?: string; copies?: number;
     marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short';
@@ -1309,7 +1344,7 @@ function registerIpc() {
     // to the printer driver.
     const marginType = job?.marginType === 'fit' ? 'printableArea' : job?.marginType === 'default' ? 'default' : 'none';
     const duplexMode = job?.duplexMode === 'long' ? 'longEdge' : job?.duplexMode === 'short' ? 'shortEdge' : job?.duplexMode === 'simplex' ? 'simplex' : undefined;
-    event.sender.print({
+    const options: Electron.WebContentsPrintOptions = {
       printBackground: true,
       // straight to the printer: the window that asked for the job is the one
       // that chose the printer and the settings, so a second dialog from
@@ -1322,7 +1357,24 @@ function registerIpc() {
       ...(duplexMode ? { duplexMode } : {}),
       // a wide sheet is given as upright paper turned sideways, as printers expect
       ...(width && height ? { pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape: width > height } : {}),
-    }, (ok, reason) => resolve({ ok, reason }));
+    };
+    const fake = fakePrinterFile();
+    if (fake) {
+      // what reached the printer, page by page: the sheets the window drew are
+      // what would come out, so their count is part of the job
+      void event.sender.executeJavaScript("document.querySelectorAll('#print-root img').length")
+        .catch(() => 0)
+        .then((sheets: number) => {
+          try {
+            appendFileSync(fake, `${JSON.stringify({ ...options, sheets, at: new Date().toISOString() })}\n`);
+          } catch (err) {
+            logCaught('main.ts fakePrinter', err);
+          }
+          resolve({ ok: true });
+        });
+      return;
+    }
+    event.sender.print(options, (ok, reason) => resolve({ ok, reason }));
   }));
 
   // --- auto-save safety nets ---------------------------------------------------

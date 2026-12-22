@@ -321,6 +321,10 @@ export interface InkleafApi {
   /** The printers this machine has, as the system reports them. */
   printers?(): Promise<PrinterInfo[]>;
   /** Opens the printer driver's own properties window, where the system has one. */
+  /** The settings last used with this printer, so the window opens on them. */
+  printerSettings?(name: string): Promise<Record<string, unknown> | null>;
+  /** Writes this printer's settings back, so they are there next time. */
+  savePrinterSettings?(name: string, settings: Record<string, unknown>): Promise<{ ok: boolean }>;
   printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
   /** One printer as the system lists it. */
   /** Phones: hands the finished PDF straight to the system's print service. */
