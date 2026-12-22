@@ -251,21 +251,27 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     rememberSettings(doc.path, pages.fingerprint, picked.settings);
     const sizes = Array.from({ length: pages.total }, (_, i) => pages.size(i) ?? { w: 595, h: 842 });
     const urls = Array.from({ length: pages.total }, (_, i) => picked.urls?.[i] ?? pages.url(i) ?? '');
+    // Subset and Reverse act on the pages the window chose: every other page
+    // out, and the rest in the order they will come out of the printer
+    const chosen = picked.pages.filter((i) => (picked.settings.subset === 'odd'
+      ? (i + 1) % 2 === 1
+      : picked.settings.subset === 'even' ? (i + 1) % 2 === 0 : true));
+    const printing = picked.settings.reverse ? [...chosen].reverse() : chosen;
     let paper: { w: number; h: number } | undefined;
     if (isPlain(picked.settings)) {
       // each page on its own sheet, fitted to the paper
-      for (const i of picked.pages) root.append(h('img', { src: urls[i], alt: '' }));
+      for (const i of printing) root.append(h('img', { src: urls[i], alt: '', 'data-pages': String(i + 1) }));
     } else {
       // the pages laid out on sheets of the chosen paper, at print resolution
-      const plan = planSheets(picked.pages, picked.settings, sizes);
+      const plan = planSheets(printing, picked.settings, sizes);
       const only = scaledPages(picked.settings, urls.length);
-      const pictures = await loadPictures(urls, sizes, picked.pages, (n, total) => progress(n, total));
+      const pictures = await loadPictures(urls, sizes, printing, (n, total) => progress(n, total));
       const canvas = document.createElement('canvas');
       for (const sheet of plan.sheets) {
         drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
         const url = URL.createObjectURL(await jpeg(canvas));
         spare.push(url);
-        root.append(h('img', { src: url, alt: '' }));
+        root.append(h('img', { src: url, alt: '', 'data-pages': sheet.filter((p) => p !== null).map((p) => p + 1).join(',') }));
       }
       canvas.width = canvas.height = 0;
       paper = plan.paper;
@@ -700,6 +706,8 @@ async function choosePages(
     margins.value = settings.margins;
     pageScaling.value = settings.pageScaling;
     duplex.value = settings.duplex;
+    subset.value = settings.subset;
+    reverse.checked = settings.reverse;
     mTop.value = String(toShown(settings.custom.top));
     mBottom.value = String(toShown(settings.custom.bottom));
     mLeft.value = String(toShown(settings.custom.left));
@@ -730,6 +738,8 @@ async function choosePages(
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
     settings.duplex = duplex.value as PrintSettings['duplex'];
+    settings.subset = subset.value as PrintSettings['subset'];
+    settings.reverse = reverse.checked;
     const read = (input: HTMLInputElement, was: number) => {
       const v = Number(input.value);
       return Number.isFinite(v) && v >= 0 && v < 200 ? fromShown(v) : was;
@@ -798,10 +808,18 @@ async function choosePages(
       notHere(t('Bleed Marks'), t('Not in InkLeaf PDF yet')),
       notHere(t('Print to file'), t('Not in InkLeaf PDF yet'))),
     printerNote);
+  const subset = select('print-subset', t('Subset'), [
+    ['all', t('All pages in range')], ['odd', t('Odd pages only')], ['even', t('Even pages only')],
+  ]);
+  const reverse = h('input', { type: 'checkbox', class: 'print-reverse' }) as HTMLInputElement;
   const rangeGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Range')),
     h('div', { class: 'print-gaps' }, notHere(t('Current view'), t('Not in InkLeaf PDF yet'))),
-    range.el);
+    range.el,
+    // Foxit keeps these under the range, and they act on the pages it chose:
+    // every other page out, and the rest in the order they come out
+    row(t('Subset'), subset),
+    h('label', { class: 'print-check' }, reverse, h('span', {}, t('Reverse pages'))));
   const pageGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Page Setting')),
     row(t('Paper'), paper),
@@ -843,9 +861,13 @@ async function choosePages(
   // scroll: the printer and the range on one side, the handling, the output and
   // the page's own settings on the other. Putting four blocks down one side was
   // 81px too tall at 1440x960 and 274px too tall at 1280x720.
+  // Foxit's window is three columns of settings with the page beside them: the
+  // printer and the range, then the handling and the output, then the page's own
+  // settings, and the preview on the right.
   const options = h('div', { class: 'print-options' },
     h('div', { class: 'print-col' }, printerGroup, rangeGroup),
-    h('div', { class: 'print-col' }, handlingGroup, outputGroup, pageGroup));
+    h('div', { class: 'print-col' }, handlingGroup, outputGroup),
+    h('div', { class: 'print-col' }, pageGroup));
 
   options.addEventListener('input', (e) => {
     touched = true;

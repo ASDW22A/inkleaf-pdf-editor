@@ -3086,7 +3086,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   display: block; max-width: 100%; height: auto; background: var(--paper);
   box-shadow: var(--page-shadow);
 }
-.print-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: 8px; overflow-y: auto; overflow-x: hidden; padding-inline-end: 4px; padding-block-start: 7px; min-width: 0; }
+.print-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; column-gap: 8px; overflow-y: auto; overflow-x: hidden; padding-inline-end: 4px; padding-block-start: 7px; min-width: 0; }
 .print-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .print-options .field-input { width: 100%; min-width: 0; box-sizing: border-box; }
 .print-range { width: auto; }

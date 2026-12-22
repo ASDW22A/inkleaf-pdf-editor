@@ -147,5 +147,28 @@ const file = await fixture(path.join(out, 'four-pages.pdf'));
   await app.close().catch(() => {});
 }
 
+// --- Subset and Reverse act on the pages that reach the printer --------------
+{
+  console.log('Subset and Reverse change the pages that reach the printer');
+  const { app, win, errors } = await launch(file);
+  await openPrint(win);
+  await win.selectOption('.print-subset', 'odd');
+  await win.check('.print-reverse');
+  await win.waitForTimeout(400);
+  await win.screenshot({ path: path.join(shots, 'print-subset-reverse.png') });
+  const before = fs.existsSync(record) ? fs.readFileSync(record, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+  await win.click('.modal button:has-text("Print…")');
+  let job = null;
+  for (let waited = 0; waited < 60000 && !job; waited += 250) {
+    const lines = fs.existsSync(record) ? fs.readFileSync(record, 'utf8').trim().split('\n').filter(Boolean) : [];
+    if (lines.length > before) job = JSON.parse(lines[lines.length - 1]);
+    if (!job) await win.waitForTimeout(250);
+  }
+  check('only the odd pages are sent', job?.sheets === 2, `${job?.sheets} sheets`);
+  check('in the reverse of their order', (job?.pages ?? []).join('|') === '3|1', (job?.pages ?? []).join('|'));
+  check('no page errors', errors.length === 0, errors.join(', '));
+  await app.close().catch(() => {});
+}
+
 console.log(failures ? `\n${failures} failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);
