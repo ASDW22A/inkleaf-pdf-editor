@@ -47,6 +47,10 @@ export interface PrintSettings {
   pageScaling: PageScaling;
   /** Which way round both-sided printing goes; "auto" leaves it to the printer. */
   duplex: Duplex;
+  /** Which of the chosen pages print: all of them, or every other one. */
+  subset: 'all' | 'odd' | 'even';
+  /** The pages in the reverse of their order. */
+  reverse: boolean;
 }
 
 export const DEFAULT_SETTINGS: PrintSettings = {
@@ -63,6 +67,8 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   custom: { top: 10, right: 10, bottom: 10, left: 10 },
   pageScaling: 'none',
   duplex: 'auto',
+  subset: 'all',
+  reverse: false,
 };
 
 /** Paper sizes, portrait, in millimetres. */

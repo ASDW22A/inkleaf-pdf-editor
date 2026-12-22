@@ -1362,11 +1362,11 @@ function registerIpc() {
     if (fake) {
       // what reached the printer, page by page: the sheets the window drew are
       // what would come out, so their count is part of the job
-      void event.sender.executeJavaScript("document.querySelectorAll('#print-root img').length")
-        .catch(() => 0)
-        .then((sheets: number) => {
+      void event.sender.executeJavaScript("[...document.querySelectorAll('#print-root img')].map((i) => i.dataset.pages || '')")
+        .catch(() => [])
+        .then((sheets: string[]) => {
           try {
-            appendFileSync(fake, `${JSON.stringify({ ...options, sheets, at: new Date().toISOString() })}\n`);
+            appendFileSync(fake, `${JSON.stringify({ ...options, sheets: sheets.length, pages: sheets, at: new Date().toISOString() })}\n`);
           } catch (err) {
             logCaught('main.ts fakePrinter', err);
           }
