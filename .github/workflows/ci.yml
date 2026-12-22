@@ -171,6 +171,9 @@ jobs:
       - name: The watermark window, with a signature as the mark
         timeout-minutes: 12
         run: npm run test:watermark
+      - name: A shape and a text box, dragged and resized
+        timeout-minutes: 12
+        run: npm run test:ghost-marks
       - name: The first press of an AI tool, with nothing set up
         timeout-minutes: 12
         run: npm run test:ai-first
