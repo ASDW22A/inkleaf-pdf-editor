@@ -3627,6 +3627,26 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 }
 /* The box's new shape while a handle on a text box is being dragged: the words
    stay put until the pointer comes up, so the outline is what follows it. */
+/* Where a dragged mark will land: an outline at the pointer and a veil over the
+   place it still occupies. The picture itself does not move until the release. */
+.mark-move-ghost {
+  position: absolute;
+  pointer-events: none;
+  border: var(--box-line-width) dashed var(--box-line);
+  opacity: var(--box-line-alpha);
+  background: color-mix(in srgb, var(--mark) 4%, transparent);
+  z-index: 4;
+}
+
+.mark-move-veil {
+  position: absolute;
+  pointer-events: none;
+  /* the page is white paper in every theme, so the veil that dims the mark it
+     left behind is white too */
+  background: color-mix(in srgb, #ffffff 45%, transparent);
+  z-index: 2;
+}
+
 .text-resize-ghost {
   position: absolute;
   pointer-events: none;
