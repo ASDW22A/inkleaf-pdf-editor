@@ -45,10 +45,14 @@ export function choices<T extends string>(name: string, options: { value: T; tit
 // --- compress -------------------------------------------------------------------
 
 export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { capture?: boolean } = {}): Promise<CompressLevel | void> {
+  // What each one actually does, in the order it does it: the file is repacked
+  // in all three, pictures are what differs, and no font is touched by any of
+  // them (core/src/compress.rs). No line claims the result cannot look worse,
+  // because two of the three re-encode pictures and that is what it costs.
   const level = choices<CompressLevel>('level', [
-    { value: 'light', title: t('Light'), detail: t('Removes waste, keeps pictures as they are. Best quality.') },
-    { value: 'balanced', title: t('Balanced'), detail: t('Resizes large photos. Good for email; looks the same on screen.') },
-    { value: 'strong', title: t('Smallest file'), detail: t('Lower-quality photos. Text stays perfectly sharp.') },
+    { value: 'light', title: t('Light'), detail: t('Repacks the file and removes what repeats. Photos keep their pixels; only a large lossless scan is stored as a high-quality JPEG. Text and fonts are not touched.') },
+    { value: 'balanced', title: t('Balanced'), detail: t('Repacks, then caps photos at about 150 dpi and JPEG quality 72. Photos lose some detail; text and fonts are not touched.') },
+    { value: 'strong', title: t('Smallest file'), detail: t('Repacks, then caps photos at about 96 dpi and JPEG quality 55. Photos look soft; text and fonts are not touched.') },
   ], 'balanced');
 
   // the size is what the person came for, so it is worked out before the window
@@ -56,9 +60,14 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   // estimate. Nothing is written and the document is not touched - the copy is
   // only made when the person accepts.
   const estimates = new Map<CompressLevel, { pdf: Uint8Array; report: CompressReport }>();
+  // One export for the whole window. The document is read once, and every
+  // level compresses the same bytes, so the three lines are comparable: an
+  // export per level made them three different documents, and a gentler level
+  // could come out smaller than a stronger one because of it.
+  let sourceBytes: Uint8Array | null = null;
   const source = async () => {
-    const bytes = await exported(doc);
-    return bytes;
+    sourceBytes ??= await exported(doc);
+    return sourceBytes;
   };
   const estimateFor = async (which: CompressLevel) => {
     const cached = estimates.get(which);
@@ -71,11 +80,18 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   const estimateLine = h('p', { class: 'field-hint estimate' }, t('Working out the size…'));
   const showEstimate = async () => {
     try {
+      // the number is the real one: the compression is run on a copy of the
+      // export and the result is measured, so the window never promises a size
+      // the output does not then have
       const { report } = await estimateFor(level.value);
       const saved = report.before - report.after;
       estimateLine.textContent = saved < 1024
-        ? t('This PDF is already about as small as it can get without losing quality.')
-        : t('About {size}, {percent}% smaller.', { size: formatBytes(report.after), percent: Math.round((saved / report.before) * 100) });
+        ? t('At this setting the copy comes out at {size}, about the same as now: there is nothing left to take out.', { size: formatBytes(report.after) })
+        : t('The copy would be {size}, {percent}% smaller than {before}. Measured by compressing it now; nothing is written until you press Compress.', {
+          size: formatBytes(report.after),
+          percent: Math.round((saved / report.before) * 100),
+          before: formatBytes(report.before),
+        });
     } catch {
       estimateLine.textContent = t('The size could not be worked out.');
     }
@@ -103,7 +119,12 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   const report = done.report;
   const saved = report.before - report.after;
   if (saved < 1024) {
-    await modal({ title: t('Already compact'), body: t('This PDF is already about as small as it can get without losing quality.') });
+    await modal({
+      title: t('Already compact'),
+      body: t('At this setting the copy comes out at {after}, about the same as the {before} it is now. Another setting may take more, and its line in the window says what it does to photos.', {
+        after: formatBytes(report.after), before: formatBytes(report.before),
+      }),
+    });
     return;
   }
   const details = [
