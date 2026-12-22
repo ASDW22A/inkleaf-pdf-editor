@@ -554,7 +554,7 @@ async function choosePages(
 
   // --- the printer, which is where Foxit's window starts ----------------------
   const printerSelect = h('select', { class: 'field-input print-printer', 'aria-label': t('Printer') }) as HTMLSelectElement;
-  const properties = h('button', { class: 'btn small print-properties', type: 'button' }, t('Properties'));
+  const properties = h('button', { class: 'btn small print-properties', type: 'button' }, t('Preferences'));
   const copies = h('input', { class: 'field-input print-copies', type: 'number', min: '1', max: '999', step: '1', value: '1', 'aria-label': t('Copies') }) as HTMLInputElement;
   const printerNote = h('p', { class: 'field-hint print-printer-note', hidden: true });
   let deviceName = '';
