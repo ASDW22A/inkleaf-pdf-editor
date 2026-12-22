@@ -43,10 +43,21 @@ let line = '';
 for (let i = 0; i < 80; i++) {
   await win.waitForTimeout(250);
   line = await win.evaluate(() => document.querySelector('.modal .estimate')?.textContent ?? '');
-  if (/About|already|small as|could not/.test(line)) break;
+  if (/The copy would be|comes out at|could not/.test(line)) break;
 }
-check('the window says how small the copy will be', /About .*% smaller|already about as small/.test(line), line);
-check('and it says it before anything is saved', /About|already/.test(line), line);
+check('the window says how big the copy would be', /The copy would be .*% smaller than/.test(line), line);
+check('and says the number was measured, not guessed', /Measured by compressing it now/.test(line), line);
+check('and says nothing is written yet', /nothing is written until you press Compress/.test(line), line);
+
+// three methods, each saying what it does to pictures and that fonts are safe
+const methods = await win.evaluate(() => [...document.querySelectorAll('.modal .choice')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
+console.log('  methods:', JSON.stringify(methods));
+check('three methods are offered', methods.length === 3, JSON.stringify(methods));
+check('the first keeps the photos and says so', /Photos keep their pixels/.test(methods[0] ?? ''), methods[0] ?? '');
+check('the second says what it does to photos', /caps photos at about 150 dpi/.test(methods[1] ?? ''), methods[1] ?? '');
+check('the third says what it does to photos', /caps photos at about 96 dpi/.test(methods[2] ?? ''), methods[2] ?? '');
+check('every one of them says fonts are not touched', methods.every((m) => /fonts are not touched/.test(m)), JSON.stringify(methods));
+check('and none of them claims the result cannot look worse', methods.every((m) => !/without losing quality|perfectly sharp|Best quality|looks the same on screen/i.test(m)), JSON.stringify(methods));
 
 // a different level is a different size
 const strong = await win.evaluate(() => {
@@ -57,7 +68,8 @@ const strong = await win.evaluate(() => {
 });
 await win.waitForTimeout(2500);
 const line2 = await win.evaluate(() => document.querySelector('.modal .estimate')?.textContent ?? '');
-check('choosing another level updates the size', !!strong && line2.length > 0 && line2 !== 'Working out the size…', `${strong} -> ${line2}`);
+check('choosing another level updates the size', !!strong && line2.length > 0 && line2 !== 'Working out the size…' && line2 !== line, `${strong} -> ${line2}`);
+check('and the other level promises a different size', (line2.match(/([\d.]+) MB|([\d.]+) KB/) ?? [])[0] !== (line.match(/([\d.]+) MB|([\d.]+) KB/) ?? [])[0], `${line} -> ${line2}`);
 
 // cancel: nothing is written, the document is untouched
 await win.click('.modal button:has-text("Cancel")');
