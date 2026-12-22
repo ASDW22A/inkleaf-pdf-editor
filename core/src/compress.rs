@@ -21,11 +21,12 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
-    /// Keeps images almost as they are; mainly removes waste.
+    /// Flate on the streams, duplicate objects and metadata dropped, pictures
+    /// kept as they are: nothing is re-encoded, so nothing can look worse.
     Light,
-    /// Good for email: images capped at about 150 dpi on a typical page.
+    /// About 200 dpi on an A4 page, JPEG at 80: the one most people want.
     Balanced,
-    /// As small as is still readable.
+    /// About 150 dpi on an A4 page, JPEG at 70: smaller again, softer pictures.
     Strong,
 }
 
@@ -42,9 +43,11 @@ struct Settings {
 impl Level {
     fn settings(self) -> Settings {
         match self {
+            // 2338px is 200 dpi across an A4 page's long side, 1754px is 150,
+            // so each level is a step down from the one before it
             Level::Light => Settings { max_side: 3000, jpeg_quality: 85, requality_jpegs: false, flate_photos_to_jpeg: false },
-            Level::Balanced => Settings { max_side: 1800, jpeg_quality: 72, requality_jpegs: true, flate_photos_to_jpeg: true },
-            Level::Strong => Settings { max_side: 1200, jpeg_quality: 55, requality_jpegs: true, flate_photos_to_jpeg: true },
+            Level::Balanced => Settings { max_side: 2338, jpeg_quality: 80, requality_jpegs: true, flate_photos_to_jpeg: true },
+            Level::Strong => Settings { max_side: 1754, jpeg_quality: 70, requality_jpegs: true, flate_photos_to_jpeg: true },
         }
     }
 }
