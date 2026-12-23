@@ -235,9 +235,10 @@ const TABS: Tab[] = [
           { label: msg('Crop'), icon: 'crop', command: 'crop' },
           { label: msg('Drag crop'), icon: 'crop', command: 'crop-drag' },
           { label: msg('Uncrop'), icon: 'maximize-2', command: 'uncrop-all' },
-          // Foxit's Resize and Flatten
+          // Foxit's Resize and Flatten: Flatten bakes every mark that is still
+          // an annotation into the page itself (see flattenDoc in app.ts)
           { label: msg('Resize'), icon: 'scaling', gap: true },
-          { label: msg('Flatten'), icon: 'layers', gap: true },
+          { label: msg('Flatten'), icon: 'layers', command: 'flatten' },
         ],
       },
       {
@@ -274,9 +275,10 @@ const TABS: Tab[] = [
           { label: msg('Comments'), icon: 'message-square', command: 'show-comments' },
           { label: msg('Form fields'), icon: 'list-checks', command: 'show-fields' },
           { label: msg('Accessibility'), icon: 'accessibility', command: 'show-a11y' },
-          // Foxit's Typewriter, Textbox, File, Area Highlight and Search & Highlight
-          { label: msg('Typewriter'), icon: 'type', gap: true },
-          { label: msg('Textbox'), icon: 'square', gap: true },
+          // Foxit's Typewriter and Textbox: words typed straight onto the page,
+          // and the same words inside a box drawn round them
+          { label: msg('Typewriter'), icon: 'type', tool: 'typewriter' },
+          { label: msg('Textbox'), icon: 'square', tool: 'textbox' },
         ],
       },
       {

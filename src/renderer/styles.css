@@ -919,6 +919,10 @@ html[data-theme='dark'] .btn:not(.btn-ghost):disabled { background: var(--desk);
    captures the pointer there and a page-only rule would change the shape in
    the middle of the gesture. The hover state is set when the press lands and
    does not change until the gesture ends, so it holds still while dragging. */
+.viewport[data-tool="typewriter"] .page,
+.viewport[data-tool="typewriter"] { cursor: text; }
+.viewport[data-tool="textbox"] .page,
+.viewport[data-tool="textbox"] { cursor: crosshair; }
 .viewport[data-tool="select"] .page,
 .viewport[data-tool="object"] .page,
 .viewport[data-tool="select"],
@@ -929,6 +933,8 @@ html[data-theme='dark'] .btn:not(.btn-ghost):disabled { background: var(--desk);
 .viewport[data-tool="object"][data-hover="annot"] .page,
 .viewport[data-tool="object"][data-hover="annot"],
 .viewport[data-tool="text"][data-hover="annot"] .page,
+.viewport[data-tool="typewriter"][data-hover="annot"] .page,
+.viewport[data-tool="textbox"][data-hover="annot"] .page,
 .viewport[data-tool="edit-text"][data-hover="annot"] .page { cursor: move; }
 .viewport[data-tool="object"][data-hover="handle"] .page,
 .viewport[data-tool="object"][data-hover="handle"],
@@ -4049,6 +4055,14 @@ html.mobile .wm-preview { position: static; }
   position: absolute;
   border: 1.5px dashed var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none !important;
+}
+
+/* The box being dragged out with the Text box tool, before it is a mark */
+.textbox-rect {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   pointer-events: none !important;
 }
 .viewport[data-tool="link"] .page { cursor: crosshair; }

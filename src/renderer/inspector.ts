@@ -33,6 +33,8 @@ const TOOLS: Record<Tool, ToolInfo> = {
   'edit-text': { title: msg('Edit text'), icon: 'text-cursor-input', hint: msg('Click a line of text in the PDF to change it. The old words are removed from the file when you save.') },
   object: { title: msg('Edit object'), icon: 'layers', hint: msg('Select a native PDF object — text, an image, a shape or a shading.') },
   text: { title: msg('Add text'), icon: 'type', hint: msg('Click anywhere on a page to start typing.') },
+  typewriter: { title: msg('Typewriter'), icon: 'type', hint: msg('Click anywhere on the page and type. The words stay where you put them, with nothing drawn round them.') },
+  textbox: { title: msg('Textbox'), icon: 'square', hint: msg('Drag a box on the page, then type inside it. The words wrap to the box, and a line goes round it.') },
   callout: { title: msg('Callout'), icon: 'message-square', hint: msg('Click the spot the callout is about, then type. The pointer runs from the box to that spot.') },
   pen: { title: msg('Draw'), icon: 'pen-line', hint: msg('Draw freehand on the page.') },
   highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across words to highlight them line by line, or drag a box anywhere else. To underline or strike out words, select them with the Select tool.') },
@@ -159,6 +161,8 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'arrow':
     case 'polygon': return 'line';
     case 'text':
+    case 'typewriter':
+    case 'textbox':
     case 'edit-text':
     case 'callout': return 'text';
     case 'whiteout': return 'whiteout';
@@ -269,6 +273,7 @@ export class Inspector {
     if (active?.annot.type === 'image') parts.push(this.pictureFacts(active.annot));
     if (active?.annot.type === 'image') parts.push(this.imageAngle(active.pageId, active.annot));
     if (active?.annot.type === 'text') parts.push(this.textWidth(active.pageId, active.annot));
+    if (active?.annot.type === 'text') parts.push(this.textBorder(active.pageId, active.annot));
     if (active && !editor.text.active) parts.push(this.section(msg('Actions'), this.actions(active.annot)));
     if (!active && (tool === 'select' || tool === 'hand')) parts.push(...this.documentPanel(doc));
 
@@ -675,6 +680,26 @@ export class Inspector {
       (mode) => update(mode === 'auto' ? undefined : a.wrap ?? Math.max(MIN_TEXT_WIDTH, Math.round(measureText(a).width))),
     );
     return this.section(msg('Width'), fit, a.wrap ? h('div', { class: 'insp-row' }, box, h('span', { class: 'insp-unit' }, t('pt'))) : null);
+  }
+
+  /**
+   * Whether a text mark has a line round it: the one thing that tells a Text
+   * box from a Typewriter mark, so either can become the other afterwards.
+   */
+  private textBorder(pageId: string, a: TextAnnot) {
+    const doc = this.getDoc();
+    const set = (on: boolean) => {
+      const now = doc?.annots(pageId).find((x) => x.id === a.id);
+      if (!doc || now?.type !== 'text') return;
+      doc.updateAnnot(pageId, { ...now, border: on ? { color: now.color, width: 1 } : null });
+      doc.commit();
+    };
+    const fit = this.segmented(
+      [{ label: t('None'), value: 'none' }, { label: t('Box'), value: 'box' }],
+      a.border ? 'box' : 'none',
+      (mode) => set(mode === 'box'),
+    );
+    return this.section(msg('Border'), fit);
   }
 
   /** All / Text / Images / Shapes / Shading: what the Edit object tool can pick. */

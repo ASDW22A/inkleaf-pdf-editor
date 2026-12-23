@@ -19,6 +19,8 @@ export interface ToolStyles {
     italic: boolean;
     underline?: boolean;
     background?: string | null;
+    /** A line round the box: the Text box tool sets one, and the pen keeps whatever was last chosen. */
+    border?: { color: string; width: number } | null;
     align?: TextAlign;
     opacity?: number;
   };
@@ -45,7 +47,7 @@ export const DEFAULT_STYLES: ToolStyles = {
   // the words of the box he chose it for, so a new box always follows its own
   // (right for Arabic, left for English) and one box's edge never becomes the
   // next one's
-  text: { font: 'sans', size: 14, color: '#1a1a1a', bold: false, italic: false, underline: false, background: null, opacity: 1 },
+  text: { font: 'sans', size: 14, color: '#1a1a1a', bold: false, italic: false, underline: false, background: null, border: null, opacity: 1 },
   whiteout: { color: '#ffffff' },
   shade: { color: '#ffe169', opacity: 0.35 },
   redact: { color: '#000000' },

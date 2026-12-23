@@ -151,6 +151,14 @@ export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
     ctx.fillRect(-pad, -pad, width + pad * 2, height + pad * 2);
   }
 
+  // a Text box's frame: the same box the background fills, drawn as a line
+  if (style.border && style.border.width > 0) {
+    const pad = style.size * TEXT_PAD;
+    ctx.strokeStyle = style.border.color;
+    ctx.lineWidth = style.border.width;
+    ctx.strokeRect(-pad, -pad, width + pad * 2, height + pad * 2);
+  }
+
   ctx.fillStyle = style.color;
   ctx.textBaseline = 'alphabetic';
   ctx.font = cssFont(style, style.size);

@@ -4,7 +4,7 @@ import { DragComposite } from './drag-composite';
 import type { AutoScroll } from './auto-scroll';
 import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
-import { annotBounds, clockwiseDegrees, dragHandle, dragPictureFrame, dragPictureSide, handlesFor, HANDLE_HIT, hitTest, inkStrokes, moveAnnot, newId, normBox, PICTURE_SIDE_START, pictureFrame, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
+import { annotBounds, clockwiseDegrees, dragHandle, dragPictureFrame, dragPictureSide, handlesFor, HANDLE_HIT, hitTest, inkStrokes, MIN_TEXT_WIDTH, moveAnnot, newId, normBox, PICTURE_SIDE_START, pictureFrame, Point, rotateVec, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
 import { linkLook, turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
@@ -35,6 +35,7 @@ type Drag =
   | { kind: 'erase'; view: PageView; erased: number }
   | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement }
   | { kind: 'linkbox'; view: PageView; start: Point; el: HTMLDivElement }
+  | { kind: 'textbox'; view: PageView; start: Point; el: HTMLDivElement }
   | { kind: 'move-many'; view: PageView; originals: Annot[]; start: Point; moved: boolean; pressed: Selection; targets?: Annot[] }
   | { kind: 'marquee'; view: PageView; start: Point; el: HTMLDivElement; moved: boolean };
 
@@ -55,6 +56,8 @@ const FIELD_SIZES: Record<FieldKind, [number, number]> = {
 /** A link made with a click rather than a drag: about a line of text. */
 const DEFAULT_LINK_WIDTH = 180;
 const DEFAULT_LINK_HEIGHT = 18;
+/** A Text box made with a click rather than a drag: a short paragraph's width. */
+const DEFAULT_TEXTBOX_WIDTH = 220;
 
 const FIELD_NAMES: Record<FieldKind, string> = {
   text: 'Text', multiline: 'Comments', checkbox: 'Check', dropdown: 'Choice',
@@ -2011,6 +2014,45 @@ export class Editor extends EventTarget {
         return;
       }
 
+      case 'typewriter': {
+        // press on words already typed to go on typing in them, like the Text tool
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
+        if (existing) {
+          this.pressText(view, existing, ux, uy, capture);
+          return;
+        }
+        if (wasEditing) return; // that click just closed the editor
+        if (this.selection) {
+          this.select(null);
+          return; // first click away from a selected box just lets go of it
+        }
+        this.newTextAt(view, e.clientX, e.clientY, 'typewriter');
+        e.preventDefault();
+        return;
+      }
+
+      case 'textbox': {
+        // a press on a box that is already there edits it; anywhere else drags
+        // out a new one
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
+        if (existing) {
+          this.pressText(view, existing, ux, uy, capture);
+          return;
+        }
+        if (wasEditing) return;
+        if (this.selection) {
+          this.select(null);
+          return;
+        }
+        const el = document.createElement('div');
+        el.className = 'textbox-rect';
+        view.overlay.append(el);
+        this.drag = { kind: 'textbox', view, start: [ux, uy], el };
+        capture();
+        e.preventDefault();
+        return;
+      }
+
       case 'edit-text': {
         if (wasEditing) return;
         e.preventDefault();
@@ -2641,6 +2683,7 @@ export class Editor extends EventTarget {
         for (const ev of e.getCoalescedEvents?.() ?? [e]) this.eraseAt(view, ...this.viewer.toUser(view, ev.clientX, ev.clientY));
         break;
       case 'linkbox':
+      case 'textbox':
       case 'crop': {
         const [ax, ay] = this.viewer.toLocal(view, drag.start[0], drag.start[1]);
         const [bx, by] = this.viewer.toLocal(view, ux, uy);
@@ -2690,6 +2733,18 @@ export class Editor extends EventTarget {
         box = { x: drag.start[0], y: drag.start[1] - DEFAULT_LINK_HEIGHT, w: DEFAULT_LINK_WIDTH, h: DEFAULT_LINK_HEIGHT };
       }
       this.dispatchEvent(new CustomEvent<{ pageId: string; box: Box }>('link-created', { detail: { pageId, box } }));
+      return;
+    }
+
+    if (drag.kind === 'textbox') {
+      drag.el.remove();
+      const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
+      let box = normBox(drag.start[0], drag.start[1], ux, uy);
+      // a click with no drag makes a box as wide as a short paragraph
+      if (box.w * this.viewer.scale < 8 || box.h * this.viewer.scale < 8) {
+        box = { x: drag.start[0], y: drag.start[1], w: DEFAULT_TEXTBOX_WIDTH, h: 0 };
+      }
+      this.newTextboxAt(drag.view, box);
       return;
     }
 
@@ -2818,7 +2873,7 @@ export class Editor extends EventTarget {
     turnGuide.active = false;
     // the page drew itself without a picture for a drag that is now undone
     if (this.drag?.kind === 'move' && this.drag.hidden) this.viewer.setHidden(this.drag.view.ref.id, null);
-    if (this.drag?.kind === 'crop' || this.drag?.kind === 'linkbox') this.drag.el.remove();
+    if (this.drag?.kind === 'crop' || this.drag?.kind === 'linkbox' || this.drag?.kind === 'textbox') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
     // a text box's drag only ever drew an outline, so there is nothing in the
@@ -2837,13 +2892,39 @@ export class Editor extends EventTarget {
    * in the bar; without one the box takes the edge of the first letter typed,
    * so an Arabic box ends on the right and an English one on the left.
    */
-  private newTextAt(view: PageView, clientX: number, clientY: number) {
+  private newTextAt(view: PageView, clientX: number, clientY: number, kind: 'text' | 'typewriter' = 'text') {
     const doc = this.doc!;
     const s = this.styles.text;
     const angle = doc.displayRotation(view.ref);
     // put the caret where the click was, roughly centred on the line
     const [ox, oy] = this.viewer.toUser(view, clientX - 2, clientY - s.size * this.viewer.scale * 0.6);
-    const annot: TextAnnot = { id: newId('txt'), type: 'text', x: ox, y: oy, angle, text: '', ...s };
+    // The Typewriter is the pen with nothing round it: no fill and no frame,
+    // and no width of its own, so the words run on as far as they are typed.
+    const plain = kind === 'typewriter' ? { background: null, border: null } : {};
+    const annot: TextAnnot = { id: newId('txt'), type: 'text', x: ox, y: oy, angle, text: '', ...s, ...plain };
+    if (kind === 'typewriter') delete annot.wrap;
+    doc.addAnnot(view.ref.id, annot);
+    this.text.start(view, annot, { isNew: true });
+  }
+
+  /**
+   * A Text box: the words wrap to the width that was dragged out, and a line
+   * goes round the box. It is a text mark like any other - moved, restyled and
+   * deleted the same way - with a frame round it.
+   */
+  private newTextboxAt(view: PageView, box: Box) {
+    const doc = this.doc!;
+    const s = this.styles.text;
+    const angle = doc.displayRotation(view.ref);
+    const annot: TextAnnot = {
+      id: newId('txt'), type: 'text',
+      // a text mark's y is the top of its first line, and a box's top is its
+      // low edge plus its height
+      x: box.x, y: box.y + box.h, angle, text: '',
+      ...s,
+      wrap: Math.max(MIN_TEXT_WIDTH, box.w),
+      border: { color: s.color, width: 1 },
+    };
     doc.addAnnot(view.ref.id, annot);
     this.text.start(view, annot, { isNew: true });
   }

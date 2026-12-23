@@ -1182,6 +1182,52 @@ async function saveRegular(form: EditorDoc) {
 }
 
 /**
+ * Flatten: the marks that are still PDF annotations become part of the page
+ * itself, and the document is opened again from those bytes in the same tab, so
+ * the next save writes the flattened file. Every mark drawn here is already
+ * written into the page when the file is saved, so what is left to bake is what
+ * a reader still treats as an annotation: text marks (Highlight, Underline,
+ * Strike, Squiggly) and anything another app left in the file.
+ *
+ * Links stay links, comments stay comments, and form fields stay fillable: a
+ * flattened link is a box that goes nowhere, a comment's words live in its
+ * pop-up (drawing the icon alone would lose them), and a fillable form is what
+ * someone who wants a static copy uses Prepare to Send for.
+ */
+async function flattenDoc(target: EditorDoc) {
+  if (xfaOf(target)) {
+    toast(t('This is an XFA form. Save it as a regular PDF first.'), 'info', 7000);
+    return;
+  }
+  // a document with changes in it loses the history that could take them back,
+  // so the person is told before it happens
+  if (target.dirty && !(await confirmDialog(t('Flatten this document?'),
+    t('Every annotation becomes part of the page, and that can’t be undone. Nothing is saved until you save.'), t('Flatten')))) return;
+  const done = await withBusy(t('Flattening the annotations…'), async () => {
+    const { exportPdf } = await import('./exporter');
+    const { flattenAnnotations } = await import('./pdf-clean');
+    const { PDFDocument } = await import('pdf-lib');
+    const written = (await exportPdf(target, undefined, { requireCleanUp: true })).bytes;
+    const pdf = await PDFDocument.load(written);
+    const report = flattenAnnotations(pdf);
+    return { report, bytes: await pdf.save() };
+  });
+  const next = await EditorDoc.open(done.bytes, target.name, target.path);
+  next.markUnsaved();
+  replaceTabDoc(target, next);
+  const kept = done.report.comments || done.report.links;
+  const said = done.report.flattened
+    ? t('{count} annotations are part of the page now.', { count: done.report.flattened })
+      + (kept ? ` ${t('Comments and links stay as they are: a comment’s words live in its pop-up, and a flattened link would go nowhere.')}` : '')
+      + ` ${t('Nothing is saved until you save.')}`
+    : t('There was nothing to flatten: the marks are already part of the page.');
+  toast(said, done.report.flattened ? 'success' : 'info', 9000);
+  if (done.report.missed.length) {
+    toast(t('Some of them couldn’t be drawn and were left as they are: {kinds}.', { kinds: done.report.missed.join(', ') }), 'info', 9000);
+  }
+}
+
+/**
  * A form whose own scripts added or took away rows ("Add another child"):
  * its data goes into the file and the form is laid out again from it, so
  * the new rows appear (pdf.js lays a form out once, from its data).
@@ -2215,6 +2261,7 @@ async function run(command: Command) {
     case 'enhance': return toggleEnhance();
     case 'compress': return tool(t('Couldn’t compress this PDF'), () => compressDialog(doc!, toolHost));
     case 'prepare-to-send': return tool(t('Couldn’t prepare the copy'), async () => (await import('./prepare-to-send')).prepareToSendDialog(doc!, toolHost));
+    case 'flatten': return tool(t('Couldn’t flatten this PDF'), () => flattenDoc(doc!));
     case 'macros': return runMacroCommand();
     case 'protect': return tool(t('Couldn’t protect this PDF'), () => protectDialog(doc!, toolHost));
     case 'secure-share': return tool(t('Couldn’t lock this PDF'), () => secureShareDialog(doc!, toolHost));

@@ -163,6 +163,12 @@ export interface TextStyle {
   color: string;
   /** Fill behind the text, or none. */
   background?: string | null;
+  /**
+   * A line drawn round the box, for a Text box: the frame the words sit in.
+   * Missing, null or a zero width means none, which is how a Typewriter mark
+   * reads, and how a text box made by the plain Text tool reads.
+   */
+  border?: { color: string; width: number } | null;
   /** Room above and below the words, in points; a little air when unset. */
   air?: number;
   align?: TextAlign;
@@ -514,7 +520,7 @@ export interface Snapshot {
 }
 
 export type Tool =
-  | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
+  | 'select' | 'hand' | 'text' | 'typewriter' | 'textbox' | 'edit-text' | 'pen' | 'highlight'
   | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'shade' | 'redact'
   | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'object' | 'link';
 
