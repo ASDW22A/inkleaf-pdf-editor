@@ -193,6 +193,10 @@ jobs:
         timeout-minutes: 12
         run: npm run test:shellmenu-app
 
+      - name: A right-click job waits for an open dialog to close
+        timeout-minutes: 12
+        run: npm run test:shellmenu-wait
+
       - name: The upstream sync fails loudly instead of passing quietly
         run: npm run test:upstream-sync
       - name: The watermark window, with a signature as the mark
