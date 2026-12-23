@@ -1840,6 +1840,37 @@ async function deletePages(ids: string[]) {
   toast(ids.length === 1 ? (isMobile() ? t('Deleted page {page}. Tap Undo to bring it back.', { page: first }) : t('Deleted page {page}. Press Ctrl+Z to undo.', { page: first })) : t('{count, plural, one {Deleted # page.} other {Deleted # pages.}}', { count: ids.length }));
 }
 
+/** Copies pages, as a PDF, onto the app's own page clipboard. */
+async function copyPages(ids: string[]) {
+  if (!doc || !ids.length) return;
+  const { exportPdf } = await import('./exporter');
+  const { bytes } = await exportPdf(doc, ids, { requireCleanUp: true });
+  const done = await window.inkleaf.copyPages?.(bytes, ids.length);
+  if (!done?.ok) {
+    toast(t('Couldn’t copy those pages.'), 'error');
+    return;
+  }
+  const first = doc.pageIndex(ids[0]) + 1;
+  toast(ids.length === 1
+    ? t('Copied page {page}.', { page: first })
+    : t('{count, plural, one {Copied # page.} other {Copied # pages.}}', { count: ids.length }));
+}
+
+/** Inserts the pages on the app's page clipboard at `at`. Nothing on the
+ * clipboard is not an error: it says so and leaves the document alone. */
+async function pastePages(at: number) {
+  if (!doc) return;
+  const clip = await window.inkleaf.pastePages?.();
+  if (!clip || !clip.data?.length) {
+    toast(t('There is nothing on the page clipboard yet. Copy a page first.'));
+    return;
+  }
+  const target = doc;
+  const before = target.pages.length;
+  await withBusy(t('Pasting pages…'), () => insertPdfFiles(target, [{ name: clip.name, data: clip.data }], at));
+  if (target.pages.length > before && target === doc) viewer.scrollToPage(target.pages[Math.min(at, target.pages.length - 1)].id);
+}
+
 thumbs.addEventListener('delete', (e) => deletePages((e as CustomEvent<string[]>).detail));
 thumbs.addEventListener('insert-files', async (e) => {
   const { files, index } = (e as CustomEvent<{ files: File[]; index: number }>).detail;
@@ -1856,17 +1887,25 @@ thumbs.addEventListener('move', async (e) => {
 // page actions this app has. A page outside the selection is picked first, so
 // the menu always acts on what it is pointing at.
 $('#thumbs').addEventListener('contextmenu', (e) => {
+  if (!doc) return;
   const el = (e.target as HTMLElement).closest<HTMLElement>('.thumb');
-  if (!el || !doc) return;
+  // the menu belongs to the panel, not to one thumbnail: on the panel's own
+  // space it still opens, and the items that need a page say why they cannot
+  // be pressed instead of vanishing
+  if (el) thumbs.contextPage(el.dataset.pageId!);
   e.preventDefault();
-  thumbs.contextPage(el.dataset.pageId!);
   const count = thumbs.selectedPages().length;
   const several = count > 1;
+  const noPage = !el;
   showMenu(null, [
-    // Foxit's order on a page thumbnail: insert, delete, extract, rotate,
-    // then print; select all stays at the end where it has always been
-    { label: t('Insert blank page'), icon: 'file-plus-2', command: 'insert-blank', action: () => run('insert-blank') },
-    { label: t('Merge another PDF…'), icon: 'file-plus', command: 'insert-pdf', action: () => run('insert-pdf') },
+    // Foxit's order on a page thumbnail: add, copy and paste, delete, extract,
+    // rotate, then print; select all stays at the end where it has always been
+    { label: t('Add'), icon: 'file-plus-2', command: 'insert-blank', disabled: noPage, submenu: () => [
+      { label: t('Blank page'), icon: 'file-plus-2', command: 'insert-blank', action: () => run('insert-blank') },
+      { label: t('Page from another file…'), icon: 'file-plus', command: 'insert-pdf', action: () => run('insert-pdf') },
+    ] },
+    { label: several ? t('Copy {count} pages', { count }) : t('Copy page'), icon: 'copy', command: 'copy-pages', disabled: noPage, action: () => run('copy-pages') },
+    { label: t('Paste page'), icon: 'clipboard-paste', command: 'paste-pages', disabled: noPage, action: () => run('paste-pages') },
     'separator',
     { label: several ? t('Delete {count} selected pages', { count }) : t('Delete page'), icon: 'trash-2', command: 'delete-pages', action: () => run('delete-pages') },
     { label: t('Extract pages…'), icon: 'file-output', command: 'extract', action: () => run('extract') },
@@ -2131,6 +2170,8 @@ async function run(command: Command) {
     case 'rotate-left': return doc!.rotatePages(thumbs.chosenPages(), -90);
     case 'rotate-right': return doc!.rotatePages(thumbs.chosenPages(), 90);
     case 'delete-pages': return deletePages(thumbs.chosenPages());
+    case 'copy-pages': return copyPages(thumbs.chosenPages());
+    case 'paste-pages': return pastePages(afterCurrentIndex());
 
     case 'prev-page':
     case 'next-page': {

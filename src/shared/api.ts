@@ -113,7 +113,7 @@ export type MenuCommand =
   | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
   | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all' | 'select-all-pages'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
-  | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'rotate-pages' | 'delete-pages'
+  | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'rotate-pages' | 'delete-pages' | 'copy-pages' | 'paste-pages'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
   | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
   | 'find' | 'search-folder' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'macros' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
@@ -326,6 +326,12 @@ export interface InkleafApi {
   /** Writes this printer's settings back, so they are there next time. */
   savePrinterSettings?(name: string, settings: Record<string, unknown>): Promise<{ ok: boolean }>;
   printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
+  /** Puts pages, as a PDF, on the app's own page clipboard. */
+  copyPages?(data: Uint8Array, count: number): Promise<{ ok: boolean }>;
+  /** What the page clipboard holds, or null when it is empty. */
+  pageClipboard?(): Promise<{ count: number } | null>;
+  /** The pages on the page clipboard, ready to be inserted. */
+  pastePages?(): Promise<{ data: Uint8Array; name: string; count: number } | null>;
   /** One printer as the system lists it. */
   /** Phones: hands the finished PDF straight to the system's print service. */
   printPdf?(name: string, data: Uint8Array): Promise<void>;
