@@ -48,6 +48,15 @@ const pageCount = (file) => Number(/Pages:\s+(\d+)/.exec(execFileSync('pdfinfo',
 
 async function launch(file, options = {}) {
   const profile = options.profile ?? fs.mkdtempSync(path.join(out, 'profile-'));
+  // Last session's files coming back is off by default now (the app starts on
+  // the home page). The sections that quit and start again to see what came
+  // back are about the session file, not about that default, so it is switched
+  // on for them here - once per profile, before the app reads it.
+  const settings = path.join(profile, 'settings.json');
+  if (options.session !== false && !fs.existsSync(settings)) {
+    fs.mkdirSync(profile, { recursive: true });
+    fs.writeFileSync(settings, JSON.stringify({ reopenSession: true }));
+  }
   const app = await electron.launch({
     args: ['--no-sandbox', ...(options.args ?? []), root, ...(file ? [file] : [])],
     cwd: root,
@@ -3248,7 +3257,8 @@ async function desktopTest() {
   const waitForTab = (win, name, timeout = 15000) => win.waitForFunction((n) => window.__inkleaf.allDocs().some((d) => d.name === n), name, { timeout }).then(() => true, () => false);
 
   // 1. Settings
-  let { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { env, profile });
+  // the defaults are what this section is about, so nothing is written for it
+  let { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { env, profile, session: false });
   await waitForPages(win);
   await win.evaluate(() => { void window.__inkleaf.run('app-settings'); });
   await win.waitForSelector('.desktop-settings', { timeout: 5000 });
