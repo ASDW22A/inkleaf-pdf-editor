@@ -18,7 +18,13 @@ const check = (label, ok, extra = '') => {
   if (!ok) failures++;
 };
 
-const files = ['photo.pdf', 'paragraph.pdf', 'scan.pdf'];
+// photo.pdf and scan-400.pdf have pixels to spare, so the three levels must
+// really differ on them. scan.pdf is a 200 dpi page stored losslessly - smaller
+// than any JPEG of it, which is why no level may touch it - and paragraph.pdf
+// has no pictures at all. Asking those two to shrink would be asking the app to
+// make a file bigger, so they are held to the honest answer instead.
+const files = ['photo.pdf', 'paragraph.pdf', 'scan.pdf', 'scan-400.pdf'];
+const moves = (name) => name === 'photo.pdf' || name === 'scan-400.pdf';
 const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-ladder-out-'));
 const app = await electron.launch({
   args: ['--no-sandbox', root, path.join(root, 'tests/fixtures/photo.pdf')],
@@ -53,11 +59,17 @@ for (const name of files) {
   }, bytes);
   const r = results[name];
   console.log(`  ${name}: ${r.before} -> light ${r.light}, balanced ${r.balanced}, strong ${r.strong}`);
-  // never larger than the step before it; equal is honest on a file with no
-  // pictures to touch, and the window says so in words there
-  check(`${name}: lossless is no larger than the file`, r.light <= r.before, JSON.stringify(r));
-  check(`${name}: balanced is no larger than lossless`, r.balanced <= r.light, JSON.stringify(r));
-  check(`${name}: smallest is no larger than balanced`, r.strong <= r.balanced, JSON.stringify(r));
+  if (moves(name)) {
+    // a file with pixels to spare: every level really does make it smaller
+    check(`${name}: the gentlest level makes it smaller`, r.light < r.before, JSON.stringify(r));
+    check(`${name}: the middle level is smaller again`, r.balanced < r.light, JSON.stringify(r));
+    check(`${name}: the strongest is smallest`, r.strong < r.balanced, JSON.stringify(r));
+  } else {
+    // a file with nothing to take out: equal is the honest answer, and the
+    // window has to say so in words instead of printing the number three times
+    check(`${name}: no level pretends to make it smaller`, r.light <= r.before && r.balanced <= r.light && r.strong <= r.balanced, JSON.stringify(r));
+    check(`${name}: and every level gives the same file`, r.light === r.balanced && r.balanced === r.strong, JSON.stringify(r));
+  }
 }
 
 // the window's number is the file the app then makes, and the open document is
@@ -96,6 +108,27 @@ check('the document that was open is still open', !!after && after.name === open
 check('and it is not dirty from compressing', !!after && after.dirty === false, `dirty ${opened.dirty} -> ${after && after.dirty}`);
 check('and no undo step was added to it', !!after && after.undos === opened.undos, `undo ${opened.undos} -> ${after && after.undos}`);
 check('no errors', errors.length === 0, errors.join('\n      '));
+
+// a file with nothing to take out says so in words, once, instead of printing
+// the same number three times with no explanation
+const scanBytes = Array.from(fs.readFileSync(path.join(root, 'tests/fixtures/scan.pdf')));
+await win.evaluate(async (bytes) => {
+  await window.__inkleaf.openFile({ name: 'scan.pdf', path: null, data: Uint8Array.from(bytes) });
+}, scanBytes);
+await win.waitForFunction(() => window.__inkleaf.getDoc()?.name === 'scan.pdf', null, { timeout: 15000 });
+void win.evaluate(() => window.__inkleaf.run('compress')).catch(() => {});
+await win.waitForSelector('.modal', { timeout: 15000 });
+let said = '';
+for (let i = 0; i < 120; i++) {
+  await win.waitForTimeout(250);
+  said = await win.evaluate(() => document.querySelector('.modal .estimate')?.textContent ?? '');
+  if (/already as small as it can be/.test(said)) break;
+}
+const saidTimes = await win.evaluate(() => (document.body.innerText.match(/already as small as it can be/g) ?? []).length);
+check('a file with nothing to take out says so in words', /already as small as it can be/.test(said), said);
+check('and says it once, not once for each setting', saidTimes === 1, String(saidTimes));
+await win.keyboard.press('Escape');
+await win.waitForFunction(() => !document.querySelector('.modal'), null, { timeout: 8000 }).catch(() => {});
 
 await win.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); }).catch(() => {});
 await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
