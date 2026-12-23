@@ -19,7 +19,7 @@ function mainMark(name: string) {
 }
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CombineRequest, DesktopSettings, OpenedFile, RecentFile, SessionState, ThemeSetting } from '../shared/api';
+import type { CombineRequest, DesktopSettings, OpenedFile, RecentFile, SessionState, ShellJobRequest, ThemeSetting } from '../shared/api';
 import type { WindowCommand } from '../shared/commands';
 import { buildMenu } from './menu';
 import { catalog, loadLocale } from './locale';
@@ -37,6 +37,7 @@ import {
   announceTray, applyDesktopSettings, Batcher, byName, desktopSettings, desktopState, isImage, markOwnWrite,
   parseLaunch, refreshJumpList, refreshTray, startDesktop, startedAtLogin, type Launch,
 } from './desktop';
+import { isOpenable, suggestedName, type ShellVerb } from '../shared/shell-menu';
 import { fetchPickup, forgetPickup, startSending, stopSending } from './pickup';
 import { writeFileSafely as writePdfSafely } from './safe-write';
 
@@ -152,7 +153,9 @@ interface WindowContext {
   closeConfirmed: boolean;
   ready: boolean;
   pendingFiles: OpenedFile[];
-  /** Files to combine, held like pendingFiles until the page is listening. */
+  /** A right-click menu job, held like pendingFiles until the page is listening. */
+  pendingJobs: ShellJobRequest[];
+  /** Combine requests, held like pendingFiles until the page is listening. */
   pendingCombines: CombineRequest[];
   /** Menu commands to run once the page is listening ("Open a PDF…" from the taskbar). */
   pendingMenu: string[];
@@ -328,6 +331,7 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     closeConfirmed: false,
     ready: false,
     pendingFiles: fileToOpen ? [fileToOpen] : [],
+    pendingJobs: [],
     pendingCombines: [],
     pendingMenu: [],
     pendingNotices: waitingNotices.splice(0),
@@ -622,7 +626,74 @@ function targetWindow(): WindowContext {
   return windows.get(createWindow().webContents.id)!;
 }
 
-/** Makes one new PDF out of several files (PDFs, pictures, documents), in name order. */
+/**
+ * One of the right-click menu's actions: make a single PDF out of these files
+ * and ask where to put it. The files are handed over by path, not by value:
+ * the page reads each one itself, so a hundred scans are not copied through
+ * this process and then through the message as well.
+ */
+async function shellJob(verb: ShellVerb, paths: string[]) {
+  const files = byName(paths);
+  const usable = files.filter(isOpenable);
+  const skipped = files.filter((f) => !isOpenable(f)).map((f) => path.basename(f));
+  const ctx = targetWindow();
+  if (!usable.length) {
+    await dialog.showMessageBox(ctx.win, {
+      type: 'info',
+      title: t('Nothing to make a PDF from'),
+      message: t('None of those files is a PDF, a picture or a document InkLeaf PDF can turn into one.'),
+      detail: names(skipped),
+    });
+    return;
+  }
+  for (const f of usable) readableFiles.add(path.resolve(f));
+  const request: ShellJobRequest = {
+    verb,
+    files: usable.map((f) => ({ path: path.resolve(f), name: path.basename(f) })),
+    skipped,
+    name: suggestedName(verb, usable),
+  };
+  if (ctx.ready) ctx.win.webContents.send('shell-job', request);
+  else ctx.pendingJobs.push(request);
+}
+
+/** Up to ten names, and how many more there were. */
+function names(list: string[]): string {
+  return list.length > 10 ? `${list.slice(0, 10).join('\n')}\n… ${list.length - 10}` : list.join('\n');
+}
+
+/**
+ * "Convert to PDF" is one file. Explorer starts the app once per selected file,
+ * so several arriving together means several were selected; that is a mistake
+ * to explain once, not a row of Save dialogs.
+ */
+async function convertFiles(paths: string[]) {
+  if (paths.length > 1) {
+    await dialog.showMessageBox(targetWindow().win, {
+      type: 'info',
+      title: t('One file at a time'),
+      message: t('“Convert to PDF” turns one file into a PDF. To put several files into one PDF, use “Combine into one PDF”.'),
+      detail: names(byName(paths).map((f) => path.basename(f))),
+    });
+    return;
+  }
+  await shellJob('convert', paths);
+}
+
+// File Explorer starts Inkleaf once per selected file; these gather each lot
+// back up. The wait is a quiet gap, not a fixed window: a hundred files take a
+// while to start, and a fixed one would cut the selection in two.
+/** "Combine into one PDF" from the menu: the PDF is made and saved where the dialog says. */
+const combining = new Batcher(600, (files) => void shellJob('combine', files), 8000);
+const converting = new Batcher(600, (files) => void convertFiles(files), 8000);
+// The app's own two gestures keep the behaviour they had: one combined document,
+// opened and unsaved, so it can be looked at before it is kept. --merge is what an
+// older install's menu key still passes, and several pictures dropped on the icon
+// mean the same thing.
+const opening = new Batcher(900, (files) => void combine(files));
+const pictures = new Batcher(600, (files) => (files.length > 1 ? void combine(files) : files.forEach((f) => void openFromSystem(f))));
+
+/** Makes one new PDF out of several files (PDFs, pictures, documents), in name order, and opens it. */
 async function combine(paths: string[]) {
   const files: OpenedFile[] = [];
   for (const p of byName(paths)) {
@@ -640,9 +711,11 @@ async function combine(paths: string[]) {
   else ctx.pendingCombines.push(request);
 }
 
-// File Explorer starts Inkleaf once per selected file; these gather each lot back up
-const combining = new Batcher(900, (files) => void combine(files));
-const pictures = new Batcher(600, (files) => (files.length > 1 ? void combine(files) : files.forEach((f) => void openFromSystem(f))));
+/** Files handed to Inkleaf that it has no way to open: said once, by name. */
+function reportUnopenable(paths: string[]) {
+  const said = t('InkLeaf PDF opens PDFs, and documents, spreadsheets, slides, text and pictures it can turn into PDFs.');
+  dialog.showErrorBox(t('Couldn’t open these files'), `${said}\n\n${names(paths.map((p) => path.basename(p)))}`);
+}
 
 /** Does what Inkleaf was started (or started again) with. */
 async function handleLaunch(launch: Launch, firstStart: boolean) {
@@ -653,8 +726,16 @@ async function handleLaunch(launch: Launch, firstStart: boolean) {
     else ctx.pendingMenu.push('open');
   }
   const { intent, files } = launch;
-  if (intent === 'merge' || intent === 'combine') {
+  if (intent === 'combine') {
     if (files.length) combining.add(files);
+    return;
+  }
+  if (intent === 'merge') {
+    if (files.length) opening.add(files);
+    return;
+  }
+  if (intent === 'convert') {
+    if (files.length) converting.add(files);
     return;
   }
   if (intent === 'print' || intent === 'compress') {
@@ -664,7 +745,10 @@ async function handleLaunch(launch: Launch, firstStart: boolean) {
   // several pictures at once (dropped on Inkleaf's icon, say) become one PDF
   const images = files.filter(isImage);
   if (images.length) pictures.add(images);
-  for (const f of files.filter((f) => !isImage(f))) await openFromSystem(f);
+  // a file of a kind Inkleaf cannot open says so, instead of vanishing
+  const unopenable = files.filter((f) => !isImage(f) && !isOpenable(f));
+  if (unopenable.length) reportUnopenable(unopenable);
+  for (const f of files.filter((f) => !isImage(f) && isOpenable(f))) await openFromSystem(f);
   if (firstStart && !files.length && !launch.newWindow && !launch.openDialog) {
     if (startedAtLogin(launch)) {
       // signed in: wait quietly in the tray
@@ -1224,7 +1308,7 @@ function registerIpc() {
     return folder;
   });
 
-  ipcMain.handle('file:save-copy', async (event, data: Uint8Array, suggestedName: string, kind: string, beside?: string) => {
+  ipcMain.handle('file:save-copy', async (event, data: Uint8Array, suggestedName: string, kind: string, beside?: string, guard?: string[]) => {
     const ctx = contextFor(event.sender);
     const kinds: Record<string, [string, string, string]> = {
       pdf: [t('PDF document'), 'pdf', t('Save a copy')], docx: [t('Word document'), 'docx', t('Save Word document')],
@@ -1255,6 +1339,11 @@ function registerIpc() {
     // should never silently replace the original
     if (ctx.allowedPaths.has(path.resolve(target)) && ext === 'pdf') {
       throw new Error(t('That’s the file you’re editing. Choose a different name for the copy.'));
+    }
+    // and never over one of the files a right-click job was made from:
+    // "combine a.pdf and b.pdf, save as a.pdf" would eat a.pdf without a word
+    if (Array.isArray(guard) && guard.some((f) => path.resolve(String(f)) === path.resolve(target))) {
+      throw new Error(t('That’s one of the files this was made from. Choose a different name.'));
     }
     await writeFileSafely(target, data);
     // the copy is this window's file now: a document that went on with it
@@ -1691,6 +1780,7 @@ function registerIpc() {
     const ctx = contextFor(event.sender);
     ctx.ready = true;
     for (const file of ctx.pendingFiles.splice(0)) ctx.win.webContents.send('open-file', file);
+    for (const request of ctx.pendingJobs.splice(0)) ctx.win.webContents.send('shell-job', request);
     for (const request of ctx.pendingCombines.splice(0)) ctx.win.webContents.send('combine-files', request);
     for (const command of ctx.pendingMenu.splice(0)) ctx.win.webContents.send('menu', command);
     for (const notice of ctx.pendingNotices.splice(0)) ctx.win.webContents.send('app:notice', notice);
