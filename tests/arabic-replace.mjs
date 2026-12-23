@@ -49,13 +49,34 @@ async function pdfjsLines(file) {
   }).promise;
   const page = await doc.getPage(1);
   const content = await page.getTextContent();
+  // pdf.js hands back one item per word and leaves the space between two words
+  // as an empty item at the gap, so the words are put back together from where
+  // they sit on the line, the way poppler reads them: a gap wider than a fifth
+  // of the letter size is a space.
   const rows = new Map();
   for (const item of content.items) {
-    if (!('str' in item) || !item.str) continue;
+    if (!('str' in item)) continue;
     const y = Math.round(item.transform[5]);
-    rows.set(y, (rows.get(y) ?? '') + item.str);
+    const list = rows.get(y) ?? [];
+    list.push({ str: item.str, x: item.transform[4], width: item.width ?? 0, size: Math.abs(item.transform[3] || item.height || 12) });
+    rows.set(y, list);
   }
-  return [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, text]) => unmark(text).trim());
+  const ordered = [...rows.entries()].sort((a, b) => b[0] - a[0]);
+  return ordered.map(([, list]) => {
+    const seen = list.filter((it) => it.str);
+    const rtl = seen.some((it) => /[\u0590-\u08FF]/.test(it.str));
+    seen.sort((a, b) => (rtl ? b.x - a.x : a.x - b.x));
+    let text = '';
+    for (let i = 0; i < seen.length; i++) {
+      text += seen[i].str;
+      const next = seen[i + 1];
+      if (!next) continue;
+      // the space the file carries sits in the gap between the two words
+      const gap = rtl ? seen[i].x - (next.x + next.width) : next.x - (seen[i].x + seen[i].width);
+      if (gap > seen[i].size * 0.15) text += ' ';
+    }
+    return unmark(text).trim();
+  });
 }
 
 /** One part of a page, rendered grey, as the pixels a viewer would show. */
@@ -171,17 +192,28 @@ const spot = await win.evaluate(() => {
   return { x: r.left + lx, y: r.top + ly };
 });
 await win.click('[data-tool="text"]');
-await win.mouse.click(spot.x, spot.y);
+// a box dragged wide enough for the line: a click makes a narrow one, and a
+// line that wraps is the box's width, not the words
+await win.mouse.move(spot.x, spot.y);
+await win.mouse.down();
+await win.mouse.move(spot.x + 380, spot.y + 40, { steps: 8 });
+await win.mouse.up();
+await win.waitForTimeout(400);
+const editorOpen = await win.$('.text-editor');
+if (!editorOpen) {
+  await win.mouse.click(spot.x, spot.y);
+}
 await win.waitForSelector('.text-editor', { timeout: 8000 });
 await win.fill('.text-editor', 'لا إلغاء قبل نهاية المدة');
 await win.keyboard.press('Escape');
 await win.waitForTimeout(800);
 const typed = await save('typed.pdf');
 const typedText = popplerLines(typed);
-check('the typed line reads as the page does', typedText.includes('لا إلغاء قبل نهاية المدة'), JSON.stringify(typedText));
+// the box the words went into wraps them, so the line is read across the lines it made
+check('the typed line reads as the page does', typedText.join(' ').includes('لا إلغاء قبل نهاية المدة'), JSON.stringify(typedText));
 check('its lam-alef, hamza and ة all came through', typedText.some((l) => l.includes('\u0644\u0627') && l.includes('\u0621') && l.includes('\u0629')), JSON.stringify(typedText));
 const typedPdfjs = await pdfjsLines(typed);
-check('pdf.js reads the typed line the same way', typedPdfjs.includes('لا إلغاء قبل نهاية المدة'), JSON.stringify(typedPdfjs));
+check('pdf.js reads the typed line the same way', typedPdfjs.join(' ').includes('لا إلغاء قبل نهاية المدة'), JSON.stringify(typedPdfjs));
 
 // --- 5. a line that mixes Arabic and Latin -------------------------------------
 console.log('\nArabic and Latin in one line');
