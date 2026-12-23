@@ -86,7 +86,7 @@ const api: InkleafApi = {
   },
   print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('window:print', job),
   printers: () => ipcRenderer.invoke('print:printers'),
-  copyPages: (data: Uint8Array, count: number) => ipcRenderer.invoke('pages:copy', data, count),
+  copyPages: (data: Uint8Array, count: number, after: number) => ipcRenderer.invoke('pages:copy', data, count, after),
   pageClipboard: () => ipcRenderer.invoke('pages:clipboard'),
   pastePages: () => ipcRenderer.invoke('pages:paste'),
   printerSettings: (name: string) => ipcRenderer.invoke('print:settings', name),

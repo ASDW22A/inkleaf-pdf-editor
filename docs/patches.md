@@ -1,3 +1,53 @@
+## A dragged picture moves whole, and a move that can't be made doesn't cost the save - unversioned
+
+- **Behaviour:** a picture dragged on a page is now moved whole, and a move the
+  file can't honour no longer costs the save. Before, the core matched a move to
+  a drawing by the editor's box within 1.5 pt and lifted only the one drawing it
+  matched: a picture the page draws twice in the same place kept one copy
+  behind ("a piece left behind"), a box a little off left the move unmatched,
+  and an unmatched move stopped the whole save with "1 picture it was asked to
+  move was not where it was said to be" - every other change in the file went
+  with it. Now a move is matched to the picture object the page draws there,
+  found by a survey of the page's own content and the forms it draws, nearest
+  box within a quarter of the picture's smaller side; every drawing of that
+  object at that place is lifted, so nothing of it stays behind; and a move that
+  finds no picture is left out with a line in the save's warnings while the rest
+  of the file is written.
+- **Adaptation:** `redact::StreamEdits` carries `image_objects` (resource name
+  to picture object) and `targets` (per move: the object and the place it was
+  found at), replacing `image_names`; a `moved` list records the (object, place)
+  pairs already lifted so a second drawing of the same picture at the same place
+  goes with the first. `redact_doc` gains `survey_pictures`, `survey_stream`,
+  `picture_targets` and `nearest_picture`, and `redact_page_edits` works the
+  targets out once per page before any stream is walked. `redact_form` now walks
+  a form whose BBox misses a picture a move means, since the picture is in that
+  form's own resources. In `lib.rs` an unplaced move becomes a warning instead of
+  a problem: only real problems (a font that can't be measured, content that
+  can't be read) still stop the save.
+- **Tests prove:** in `core/src/redact_doc.rs`,
+  `a_picture_drawn_twice_in_one_place_is_moved_whole` (one lift, no drawing left
+  at the old place),
+  `a_move_finds_its_picture_even_when_its_box_is_a_little_off` (6 pt out),
+  `moving_one_drawing_leaves_the_other_copy_of_the_picture_alone` (the same
+  picture drawn elsewhere is not lifted),
+  `a_picture_in_a_form_whose_bbox_misses_it_is_still_moved`, and
+  `a_move_that_finds_no_picture_is_left_out_without_stopping_the_page`. In
+  `core/src/lib.rs`, `a_move_that_finds_no_picture_is_left_out_and_the_save_goes_through`
+  (the save returns, the file it writes still opens, the warning is there) and
+  `a_move_that_finds_its_picture_is_drawn_where_it_was_put`. `cargo test`: 43 in
+  the library, 13 in `core/tests`. In the app, the picture suites still pass:
+  `tests/picture-move-layer.mjs` (plain, clipped, clipped-near, under-text,
+  in-form, rotated, covered, twice, form-twice, two, and the replace/move
+  mixes), `tests/picture-select-resize.mjs`,
+  `tests/picture-removal-shows-page.mjs`, `tests/picture-cover-keeps-content.mjs`
+  and `tests/drag-feel.mjs`.
+- **Not done:** an inline picture (BI ... EI) still can't be moved - it has no
+  object to draw again, so the move is left out with the warning rather than
+  made. And the match still starts from the box the editor sends: a box in the
+  wrong place (page rotation leaking into the mark's angle) finds no picture and
+  the move is left out. Both are the JS side's to decide.
+
+
 ## Editing a line keeps what sits over it - unversioned
 
 - **Behaviour:** editing a line of the page's own text now leaves the comments,

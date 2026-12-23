@@ -12,6 +12,12 @@
 // into marks you can edit; saving again takes the old drawing out and draws
 // the marks as they are now.
 //
+// A page whose only marks are text marks has no drawing at all: a highlight
+// is a real PDF annotation (replaceMarkup below), not page content. Its
+// description is written all the same, so the marks are there to read back
+// next time; a description with no drawing is only taken at face value when
+// nothing it describes was drawn.
+//
 // Anything that doesn't add up (a page whose drawing another app has merged
 // into the rest of the page, a picture that can't be read back) means the
 // file's marks are left exactly as drawn, as ordinary page content: never
@@ -24,12 +30,13 @@
 // real PDF annotations and fields already.
 
 import {
-  PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFPage, PDFRawStream, PDFRef, PDFStream, PDFString,
-  decodePDFRawStream,
+  PDFArray, PDFBool, PDFContext, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFObject, PDFPage, PDFRawStream, PDFRef,
+  PDFStream, PDFString, RGB, decodePDFRawStream, rgb,
 } from 'pdf-lib';
 import { logCaught } from './debug-log';
-import { normalizeDecor } from './watermark';
-import type { Annot, Decor } from './types';
+import { markupPath } from './markup-path';
+import { normalizeDecor } from './decor-data';
+import type { Annot, Decor, MarkupAnnot } from './types';
 
 const OWN = PDFName.of('InkLeafMarks');
 const PIECE = PDFName.of('PieceInfo');
@@ -143,7 +150,12 @@ export function contentsNow(page: PDFPage): Set<string> {
 export function describeMarks(page: PDFPage, before: Set<string>, marks: Annot[], decor: Decor | null, images: Map<string, PDFRef>) {
   const ctx = page.doc.context;
   const drawn = contents(page).filter((e) => !before.has(e.toString()));
-  if (!drawn.length) return;
+  // A page whose only marks are text marks draws nothing into it: those are
+  // written as real PDF annotations (replaceMarkup below), so there's no
+  // stream to label. The description still goes in, or there would be nothing
+  // to read the marks back from when the file is opened again, and the next
+  // save - finding no marks of its own - would take the annotations away.
+  if (!drawn.length && !marks.length && !decor) return;
   for (const entry of drawn) {
     const stream = ctx.lookup(entry);
     if (stream instanceof PDFStream) stream.dict.set(OWN, PDFBool.True);
@@ -169,6 +181,122 @@ export function describeMarks(page: PDFPage, before: Set<string>, marks: Annot[]
 function withoutHistory(a: Annot): Annot {
   return a.type === 'replace' ? { ...a, original: '' } : a;
 }
+
+// --- the annotations text marks are saved as ----------------------------------------------------
+
+/** InkLeaf's own key on an annotation it wrote, and the author title it gives it. */
+export const INKLEAF_ANNOT = PDFName.of('InkLeaf');
+export const INKLEAF_AUTHOR = 'InkLeaf PDF';
+
+const MARKUP_SUBTYPE: Record<MarkupAnnot['kind'], string> = {
+  highlight: 'Highlight',
+  underline: 'Underline',
+  strike: 'StrikeOut',
+  squiggly: 'Squiggly',
+};
+
+/**
+ * A mark on the page's own words is written as a standard PDF annotation -
+ * /Highlight, /Underline, /StrikeOut or /Squiggly, with one quadrilateral for
+ * each line of it - so Acrobat, Foxit and the rest list it in their comments
+ * panel and can edit or delete it there. Nothing of it is drawn into the page,
+ * which is why the description above is written even on a page where nothing
+ * was drawn.
+ *
+ * It carries InkLeaf's own key and author title, which is how a saved file
+ * tells these apart from another app's marks (other-marks.ts): ours are read
+ * back from the description, so they must never be picked up a second time as
+ * somebody else's.
+ *
+ * `adopted` says whether the page's annotations were read back into marks when
+ * the file was opened. Only then are the old ones taken out and written again;
+ * a page whose marks couldn't be read back keeps the annotations it came with,
+ * exactly as it keeps its drawing (clearOwnMarks).
+ */
+export function replaceMarkup(page: PDFPage, marks: readonly MarkupAnnot[], adopted: boolean) {
+  const ctx = page.doc.context;
+  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (list && adopted) {
+    // the ones written last time make way for these, so saving twice never
+    // leaves two of the same mark in the file
+    for (let i = list.size() - 1; i >= 0; i--) {
+      const dict = list.lookupMaybe(i, PDFDict);
+      if (dict?.get(INKLEAF_ANNOT)) list.remove(i);
+    }
+  }
+  for (const m of marks) {
+    // a quadrilateral is upper-left, upper-right, lower-left, lower-right
+    const quads: number[] = [];
+    for (const l of m.lines) {
+      quads.push(l.x, l.y + l.h, l.x + l.w, l.y + l.h, l.x, l.y, l.x + l.w, l.y);
+    }
+    if (quads.length < 8 || m.w < 0.5 || m.h < 0.5) continue;
+    const when = PDFString.fromDate(new Date());
+    const dict = ctx.obj({
+      Type: 'Annot',
+      Subtype: MARKUP_SUBTYPE[m.kind],
+      Rect: [m.x, m.y, m.x + m.w, m.y + m.h],
+      QuadPoints: quads,
+      C: hexColour(m.color),
+      F: 4, // print
+      NM: PDFHexString.fromText(`InkLeaf ${m.id}`),
+      T: PDFHexString.fromText(INKLEAF_AUTHOR),
+      InkLeaf: true,
+    });
+    dict.set(PDFName.of('AP'), ctx.obj({ N: ctx.register(markupAppearance(ctx, m)) }));
+    dict.set(PDFName.of('M'), when);
+    dict.set(PDFName.of('CreationDate'), when);
+    page.node.addAnnot(ctx.register(dict));
+  }
+}
+
+/**
+ * How the mark looks, as an appearance stream: readers that draw a mark from
+ * its quadrilaterals alone are fine without one, and the ones that insist on
+ * an appearance (and PDF/A, which requires one) get the same drawing here.
+ */
+function markupAppearance(ctx: PDFContext, m: MarkupAnnot): PDFRawStream {
+  const [r, g, b] = hexColour(m.color).map((v) => v.toFixed(3));
+  const local = (x: number, y: number) => `${(x - m.x).toFixed(2)} ${(y - m.y).toFixed(2)}`;
+  const ops: string[] = ['q', '/GS0 gs'];
+  if (m.kind === 'highlight') {
+    // the words have to stay readable: the fill goes on at about half strength
+    ops.push(`${r} ${g} ${b} rg`);
+    for (const l of m.lines) ops.push(`${local(l.x, l.y)} ${l.w.toFixed(2)} ${l.h.toFixed(2)} re f`);
+  } else {
+    for (const l of m.lines) {
+      const path = markupPath(l, m.kind, m.angle);
+      if (path.points.length < 2) continue;
+      ops.push(`${r} ${g} ${b} RG ${path.width.toFixed(2)} w 1 J 1 j`);
+      ops.push(path.points.map((p, i) => `${local(p[0], p[1])} ${i ? 'l' : 'm'}`).join(' '));
+      ops.push('S');
+    }
+  }
+  ops.push('Q');
+  const solid = m.opacity ?? (m.kind === 'highlight' ? 0.5 : 1);
+  const alpha = ctx.obj({ Type: 'ExtGState', ca: solid, CA: solid });
+  const stream = ctx.stream(ops.join('\n'), {
+    Type: 'XObject',
+    Subtype: 'Form',
+    FormType: 1,
+    BBox: [0, 0, m.w, m.h],
+    Resources: { ExtGState: { GS0: ctx.register(alpha) } },
+  });
+  return stream;
+}
+
+/** A colour as pdf-lib wants it, from the hex the marks carry. */
+export function pdfColour(hex: string): RGB {
+  const v = hex.replace('#', '');
+  const full = v.length === 3 ? v.split('').map((c) => c + c).join('') : v.padEnd(6, '0');
+  const n = parseInt(full.slice(0, 6), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+const hexColour = (hex: string): [number, number, number] => {
+  const c = pdfColour(hex);
+  return [c.red, c.green, c.blue];
+};
 
 /** A quick note in the file's Info that it has InkLeaf marks to read back. */
 export function flagMarks(out: PDFDocument, has: boolean) {
@@ -214,10 +342,15 @@ export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> 
     const data = appData(page);
     const drawn = contents(page).some((e) => isOwn(page, e));
     if (!data && !drawn) continue;
-    // a description with no drawing, or a drawing with no description: leave it all alone
-    if (!data || !drawn) return null;
+    // a drawing with no description: leave it all alone
+    if (!data) return null;
     const parsed = readJson(pdf, data.get(PRIVATE));
     if (!parsed || parsed.v !== FORMAT || !Array.isArray(parsed.marks)) return null;
+    // A description with no drawing is right only when nothing it describes
+    // was drawn into the page: a page of text marks alone has its marks in
+    // annotations. Anything else means another app merged the drawing into the
+    // page, and reading the marks back would show every one of them twice.
+    if (!drawn && (parsed.decor || parsed.marks.some(drawnIntoPage))) return null;
     const images = data.lookupMaybe(IMAGES, PDFDict);
     for (const mark of parsed.marks) {
       if (mark.type !== 'image') continue;
@@ -235,6 +368,12 @@ export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> 
     }
   }
   return found.pages.size || found.decor ? found : null;
+}
+
+/** True for a mark that is drawn into the page's content (exporter.ts Writer.draw). */
+function drawnIntoPage(a: Annot): boolean {
+  // a text mark is a real PDF annotation, so it was never part of the drawing
+  return a.type !== 'markup';
 }
 
 function readJson(pdf: PDFDocument, ref: PDFObject | undefined): PageData | null {
