@@ -1936,18 +1936,23 @@ function reversePages() {
 async function copyPages(ids: string[]) {
   const source = doc;
   if (!source || !ids.length) return;
-  const { exportPdf, CleanUpRefused } = await import('./exporter');
+  const { exportPdf, CleanUpRefused, ExportRefused } = await import('./exporter');
   let bytes: Uint8Array;
   try {
     ({ bytes } = await withBusy(t('Copying pages…'), () => exportPdf(source, ids, { requireCleanUp: true })));
   } catch (err) {
-    showError(t('Couldn’t copy those pages.'), err instanceof CleanUpRefused
+    // the window gets words about the copy; the console keeps what threw, so a
+    // report of it still says which line and which file
+    const said = err instanceof CleanUpRefused
       // the copy had to be clean and could not be made so: the pages carry
       // something that still belongs to the pages left behind
       ? t('Nothing was copied. A link, a bookmark or a form field on these pages points at another page in the file, and a copy can’t carry that with it.')
-      // anything else the export trips over: the file holds something a copy
-      // can’t take with it, and saying which is the console’s job, not the window’s
-      : t('Nothing was copied. The file holds something a copy can’t take with it.'));
+      // the export itself says what is wrong and how out of it, in the reader's
+      // language already: an XFA form, a page set with nothing in it
+      : err instanceof ExportRefused ? t('Nothing was copied. {reason}', { reason: (err as Error).message })
+        // anything else it trips over says nothing a reader can use
+        : t('Nothing was copied. The file holds something a copy can’t take with it.');
+    showError(t('Couldn’t copy those pages.'), new Error(said, { cause: err }));
     return;
   }
   // where the copy goes back to: straight after the last page that was copied

@@ -1586,12 +1586,20 @@ function hideSignatureBoxes(out: PDFDocument) {
 }
 
 /**
+ * A refusal the exporter words itself, in the reader's language and with the
+ * way out: the file cannot be written that way at all. Callers that are not a
+ * save (the page clipboard) show this wording as it stands, and have their own
+ * for the failures they can say more about.
+ */
+export class ExportRefused extends Error {}
+
+/**
  * The export was refused because the file still held content that belonged to
  * pages it had dropped, so the clean file it promised could not be made. A save
  * says that in its own words; anything else that exports (the page clipboard)
  * words it for its own case, so it can tell the two apart.
  */
-export class CleanUpRefused extends Error {}
+export class CleanUpRefused extends ExportRefused {}
 
 async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
@@ -1640,8 +1648,8 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
   // the form's own data, so it stays an XFA form (xfa.ts)
   const xfa = xfaOf(doc);
   if (xfa) {
-    if (groups.some((g) => g)) throw new Error(t('Pages can’t be taken out of an XFA form. Use File › Save as a Regular PDF first, then work on that copy.'));
-    if (xfaUnsaveable(doc)) throw new Error(t('Comments, drawings and page changes can’t be kept in an XFA form. Use File › Save as a Regular PDF to keep them.'));
+    if (groups.some((g) => g)) throw new ExportRefused(t('Pages can’t be taken out of an XFA form. Use File › Save as a Regular PDF first, then work on that copy.'));
+    if (xfaUnsaveable(doc)) throw new ExportRefused(t('Comments, drawings and page changes can’t be kept in an XFA form. Use File › Save as a Regular PDF to keep them.'));
     const bytes = await saveXfa(xfa, doc.xfaSaveBase ?? doc.sources.get(doc.mainSource)!.bytes, options.beforeWrite);
     return groups.map(() => ({ bytes, warnings: [] }));
   }
@@ -1649,7 +1657,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
   const groupPages = groups.map((ids) => {
     const wanted = ids ? new Set(ids) : null;
     const pages = doc.pages.filter((p) => !wanted || wanted.has(p.id));
-    if (!pages.length) throw new Error(t('There are no pages to save.'));
+    if (!pages.length) throw new ExportRefused(t('There are no pages to save.'));
     return pages;
   });
 

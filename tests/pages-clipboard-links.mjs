@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copy and Paste in the Pages panel, on a document shaped like a real one:
-// every page but the first carries a link to the last, and the file has
-// bookmarks. The four-page fixture the other pages test uses has none of that,
-// which is why it never saw either of these:
+// Copy and Paste in the Pages panel, on documents shaped like real ones, where
+// the plain four-page fixture the other pages test uses would never show any of
+// this. Three things are checked:
 //
-//   · a copy the export refuses must say so in the window, in words, and leave
-//     the page clipboard empty, instead of the menu going quiet;
-//   · a copy that works must land after the page it was copied from, not after
-//     the page the reader happens to be looking at.
+//   · a page that carries links, bookmarks and one annotation entry that isn't
+//     an annotation copies: the entry is not content, so it must not stop the
+//     copy (it used to, and the refusal died silently);
+//   · a copy that works lands after the page it was copied from, not after the
+//     page the reader happens to be looking at;
+//   · a copy the file genuinely refuses (a page out of an XFA form) says so in
+//     the window, in words, and leaves the page clipboard empty, instead of the
+//     menu going quiet.
+//
+// The first check needs the export's tolerant pass over a file's annotations;
+// on a tree without it that page still refuses, which is the defect this test
+// was written for.
 //
 //   node scripts/build.mjs && xvfb-run -a node tests/pages-clipboard-links.mjs
 
@@ -30,11 +37,10 @@ const note = (label, value) => console.log(`  · ${label}: ${value}`);
 
 /**
  * Five pages. Every page after the first links to the last, and the file has
- * two bookmarks. `uncopyable` adds one annotation entry that isn't an
- * annotation (a real file has junk in /Annots): the export can't carry it, so
- * copying that page fails.
+ * two bookmarks. `junk` adds one annotation entry to page 2 that isn't an
+ * annotation at all (a real file has junk in /Annots).
  */
-async function fixture(file, { uncopyable = 0 } = {}) {
+async function fixture(file, { junk = false } = {}) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const pages = [];
@@ -51,7 +57,7 @@ async function fixture(file, { uncopyable = 0 } = {}) {
       Dest: [last.ref, 'Fit'],
     }));
     const annots = [link];
-    if (uncopyable && page === pages[uncopyable - 1]) annots.push(ctx.register(ctx.obj(42)));
+    if (junk && page === pages[1]) annots.push(ctx.register(ctx.obj(42)));
     page.node.set(PDFName.of('Annots'), ctx.obj(annots));
   }
   const outlines = ctx.nextRef();
@@ -64,7 +70,7 @@ async function fixture(file, { uncopyable = 0 } = {}) {
   return file;
 }
 
-async function launch(file) {
+async function launch(file, { settle = 500 } = {}) {
   const profile = fs.mkdtempSync(path.join(out, 'profile-'));
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language: 'en', theme: 'light' }));
   const app = await electron.launch({ args: ['--no-sandbox', root, file], cwd: root, env: { ...process.env, INKLEAF_USER_DATA: profile } });
@@ -74,19 +80,17 @@ async function launch(file) {
   await win.setViewportSize({ width: 1440, height: 960 });
   await win.waitForFunction(() => !!window.__inkleaf?.viewer && !!document.querySelector('.thumb'), null, { timeout: 30000 });
   await win.evaluate(() => window.__inkleaf.autosave.setEnabled(false));
-  await win.waitForTimeout(500);
+  await win.waitForTimeout(settle);
   return { app, win, errors };
 }
 
-/** Records what the window says it is doing, and what it says went wrong. */
+/** Records what the window says it is doing while it works. */
 const watch = (win) => win.evaluate(() => {
-  window.__said = [];
+  window.__busy = [];
   const busy = document.getElementById('busy-text');
-  new MutationObserver(() => window.__said.push(['busy', busy.textContent])).observe(busy, { childList: true, characterData: true, subtree: true });
-  const toasts = document.getElementById('toasts');
-  new MutationObserver(() => window.__said.push(['toast', toasts.textContent])).observe(toasts, { childList: true, subtree: true, characterData: true });
+  new MutationObserver(() => window.__busy.push(busy.textContent)).observe(busy, { childList: true, characterData: true, subtree: true });
 });
-const said = (win) => win.evaluate(() => window.__said ?? []);
+const busySaid = (win) => win.evaluate(() => window.__busy ?? []);
 const pageCount = (win) => win.evaluate(() => document.querySelectorAll('.thumb').length);
 const clipboard = (win) => win.evaluate(() => window.inkleaf.pageClipboard());
 const openMenu = async (win, nth) => {
@@ -95,43 +99,39 @@ const openMenu = async (win, nth) => {
 };
 const clickItem = async (win, label) => {
   await win.click(`.menu button:has-text("${label}")`);
-  await win.waitForTimeout(300);
+  await win.waitForTimeout(400);
 };
-const modalText = async (win) => {
-  await win.waitForSelector('.modal-backdrop.show', { timeout: 10000 }).catch(() => {});
-  return win.evaluate(() => {
-    const backdrop = document.querySelector('.modal-backdrop:not(.closing)');
-    if (!backdrop) return null;
-    return {
-      title: backdrop.querySelector('.modal-title')?.textContent?.trim() ?? '',
-      body: backdrop.querySelector('.modal-body')?.textContent?.trim() ?? '',
-    };
-  });
-};
+const modalText = (win) => win.evaluate(() => {
+  const backdrop = document.querySelector('.modal-backdrop:not(.closing)');
+  if (!backdrop) return null;
+  return {
+    title: backdrop.querySelector('.modal-title')?.textContent?.trim() ?? '',
+    body: backdrop.querySelector('.modal-body')?.textContent?.trim() ?? '',
+  };
+});
 const closeModal = async (win) => {
   await win.click('.modal-backdrop:not(.closing) .modal-actions button');
   await win.waitForTimeout(300);
 };
 
-// --- a copy the export refuses says so ---------------------------------------
+// --- a page with links, bookmarks and one junk annotation entry --------------
 {
-  console.log('A copy the export can’t make');
-  const { app, win, errors } = await launch(await fixture(path.join(out, 'junk.pdf'), { uncopyable: 2 }));
+  console.log('A page with links, bookmarks and a junk annotation entry');
+  const { app, win, errors } = await launch(await fixture(path.join(out, 'junk.pdf'), { junk: true }));
   await watch(win);
   const before = await pageCount(win);
   await openMenu(win, 2);
   await clickItem(win, 'Copy');
+  await win.waitForTimeout(1500);
 
   const modal = await modalText(win);
   note('the window said', JSON.stringify(modal));
-  check('the copy does not fail silently', !!modal, 'no dialog, no message: the menu went quiet');
-  check('it says the pages were not copied', /nothing was copied/i.test(modal?.body ?? ''), modal?.body);
-  check('and says why in plain words', /a copy can.t take with it/i.test(modal?.body ?? ''), modal?.body);
+  check('the junk entry does not stop the copy', modal === null, JSON.stringify(modal));
   const clip = await clipboard(win);
-  check('nothing landed on the page clipboard', clip === null, JSON.stringify(clip));
-  const log = await said(win);
-  check('the window said it was copying while it worked', log.some(([, text]) => text === 'Copying pages…'), JSON.stringify(log));
-  await closeModal(win);
+  check('the page is on the page clipboard', clip?.count === 1, JSON.stringify(clip));
+  check('the clipboard knows where it goes back', clip?.after === 2, JSON.stringify(clip));
+  const log = await busySaid(win);
+  check('the window said it was copying while it worked', log.includes('Copying pages…'), JSON.stringify(log));
   check('the document keeps its pages', (await pageCount(win)) === before, `${before} then ${await pageCount(win)}`);
   check('no page errors', errors.length === 0, errors.join(', '));
   await app.close().catch(() => {});
@@ -150,8 +150,7 @@ const closeModal = async (win) => {
   const clip = await clipboard(win);
   check('the page is on the page clipboard', clip?.count === 1, JSON.stringify(clip));
   check('the clipboard knows where it goes back', clip?.after === 3, JSON.stringify(clip));
-  const log = await said(win);
-  check('the window said it was copying while it worked', log.some(([, text]) => text === 'Copying pages…'), JSON.stringify(log));
+  check('no dialog', (await modalText(win)) === null);
 
   // go and read page 1, then paste: the copy must still go after page 3
   await win.click('.thumb:nth-child(1)');
@@ -170,6 +169,33 @@ const closeModal = async (win) => {
     .split('\f').map((p) => p.trim().split('\n')[0].trim()).filter(Boolean);
   check('the copy sits after the page it was copied from, not after the page on screen',
     order.join('|') === 'Page 1|Page 2|Page 3|Page 3|Page 4|Page 5', order.join('|'));
+  check('no page errors', errors.length === 0, errors.join(', '));
+  await app.close().catch(() => {});
+}
+
+// --- a copy the file refuses says so ----------------------------------------
+{
+  console.log('A page the file will not give up');
+  // an XFA form is shown and filled here, but its pages cannot be taken out of
+  // it: the export says so, and the window must repeat it
+  const { app, win, errors } = await launch(path.join(root, 'tests/fixtures/xfa-flow.pdf'), { settle: 1500 });
+  await watch(win);
+  const before = await pageCount(win);
+  await openMenu(win, 1);
+  await clickItem(win, 'Copy');
+  await win.waitForSelector('.modal-backdrop.show', { timeout: 10000 }).catch(() => {});
+
+  const modal = await modalText(win);
+  note('the window said', JSON.stringify(modal));
+  check('the copy does not fail silently', !!modal, 'no dialog, no message: the menu went quiet');
+  check('it says the pages were not copied', /nothing was copied/i.test(modal?.body ?? ''), modal?.body);
+  check('and repeats the way out the export gave', /regular PDF/i.test(modal?.body ?? ''), modal?.body);
+  const clip = await clipboard(win);
+  check('nothing landed on the page clipboard', clip === null, JSON.stringify(clip));
+  const log = await busySaid(win);
+  check('the window said it was copying while it worked', log.includes('Copying pages…'), JSON.stringify(log));
+  await closeModal(win);
+  check('the document keeps its pages', (await pageCount(win)) === before, `${before} then ${await pageCount(win)}`);
   check('no page errors', errors.length === 0, errors.join(', '));
   await app.close().catch(() => {});
 }
