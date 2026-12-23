@@ -14,7 +14,7 @@ import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, LinkBorder, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import { isMobile } from '../shared/platform';
-import { t } from '../shared/i18n';
+import { currentLocale, t } from '../shared/i18n';
 import type { PageView, Viewer } from './viewer';
 import type { HiddenPicture } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
@@ -147,6 +147,15 @@ function unionBounds(marks: Annot[]): Box {
 /** Whether two boxes overlap at all, for the marquee. */
 function boxesMeet(a: Box, b: Box): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+/**
+ * A stamp's date line, written the way the interface writes dates: the app's
+ * language, not the computer's. A stamp saved on an Arabic Inkleaf reads in
+ * Arabic on any machine, and one made on an English Inkleaf stays Latin.
+ */
+function stampDate(): string {
+  return new Date().toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export class Editor extends EventTarget {
@@ -669,7 +678,7 @@ export class Editor extends EventTarget {
       if (updated.type === 'stamp' && 'date' in patch) {
         // the tool remembers "with a date"; a stamp stores the date itself
         const want = (patch as { date?: boolean }).date;
-        updated = { ...updated, date: want ? (a.type === 'stamp' && a.date) || new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null };
+        updated = { ...updated, date: want ? (a.type === 'stamp' && a.date) || stampDate() : null };
       }
       if (this.text.active) {
         this.text.restyle(patch as Partial<TextAnnot>, { focus: options.focus });
@@ -2339,7 +2348,7 @@ export class Editor extends EventTarget {
   private newStamp(view: PageView, ux: number, uy: number): StampAnnot {
     const s = this.styles.stamp;
     const h = 40;
-    const date = s.date ? new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+    const date = s.date ? stampDate() : null;
     const labelSize = date ? h * 0.42 : h * 0.56;
     const words = lineWidth({ font: 'sans', bold: true, italic: false }, s.label, labelSize);
     const w = Math.max(h * 2.2, words / 0.86 + h * 0.5);

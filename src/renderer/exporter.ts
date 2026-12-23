@@ -423,42 +423,9 @@ class Writer {
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
-      let cursor = offsets[i];
-      const runs = lineRuns(a, lines[i]);
-      const placed = runs.map((run) => { const w = runWidth(a, run, a.size); const [x, y] = frameToUser(a, cursor, baseline); cursor += w; return { run, x, y }; });
-      cursor = offsets[i];
-      // A line is drawn in visual order but the text layer is read in reading
-      // order: each run keeps the place it was drawn in and is written in the
-      // order it was typed, so `إيجار شقة` saves as those two words, not
-      // `شقة إيجار`.
-      if (placed.some((p) => p.run.rtl)) placed.sort((l, r) => (l.run.logicalIndex ?? 0) - (r.run.logicalIndex ?? 0));
-      for (const { run, x, y } of placed) {
-        // what the file's text layer will say for this run: the letters its
-        // codes carry (the ToUnicode line shapedFont() writes), or the letters
-        // a plain drawText hands the font
-        let got: string[] = [];
-        if (run.face?.bytes) {
-          const fakeBold = a.bold && !run.face.bold;
-          const fakeItalic = a.italic && !run.face.italic;
-          const drawn = await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
-          got = drawn.letters;
-          // a box on the page under letters the file claims to hold is the
-          // same harm as a missing face, so it stops the save too
-          if (drawn.boxes) unreadable = true;
-        } else if (run.text.trim()) {
-          if (run.pending) missing.add(run.pending);
-          const font = await this.standardFont({ ...a, text: run.text });
-          // a font that cannot encode these letters draws glyphs with nothing
-          // to map back: the words are on the page and unreadable in the file,
-          // which is the same harm as a missing face and counted the same way
-          if (encodable(font, run.text)) {
-            page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
-            got = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch));
-          }
-        }
-        const want = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
-        if (want && !sameLetters(want, got)) unreadable = true;
-      }
+      const drawn = await this.drawLine(page, a, lines[i], (dx) => frameToUser(a, offsets[i] + dx, baseline), ink, opacity);
+      if (drawn.unreadable) unreadable = true;
+      for (const script of drawn.missing) missing.add(script);
       if (a.underline) {
         const under = i * a.size * LINE_HEIGHT + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
         const lw = lineWidth(a, lines[i], a.size);
@@ -485,6 +452,68 @@ class Writer {
       if (!this.options.allowUnsearchableText) throw new MissingFaceError([...missing]);
       this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so its words will not be searchable. Save again once you are online to fix it.'));
     }
+  }
+
+  /**
+   * One line of text, drawn run by run in visual order, with complex scripts
+   * shaped glyph by glyph. `origin` gives the page point `dx` points along the
+   * line from where it starts, on its baseline, so a line inside a turned box
+   * and a line on a turned stamp both land where their own frames say.
+   *
+   * Says whether a reader will find the letters that were typed, and which
+   * faces were still missing, so the caller can stop the save and ask.
+   */
+  private async drawLine(
+    page: PDFPage,
+    style: TextStyle & { angle: number },
+    line: string,
+    origin: (dx: number) => Point,
+    ink: RGB,
+    opacity: number,
+  ): Promise<{ unreadable: boolean; missing: FontScript[] }> {
+    const runs = lineRuns(style, line);
+    let cursor = 0;
+    const placed = runs.map((run) => {
+      const w = runWidth(style, run, style.size);
+      const [x, y] = origin(cursor);
+      cursor += w;
+      return { run, x, y };
+    });
+    // A line is drawn in visual order but the text layer is read in reading
+    // order: each run keeps the place it was drawn in and is written in the
+    // order it was typed, so `إيجار شقة` saves as those two words, not
+    // `شقة إيجار`.
+    if (placed.some((p) => p.run.rtl)) placed.sort((l, r) => (l.run.logicalIndex ?? 0) - (r.run.logicalIndex ?? 0));
+    let unreadable = false;
+    const missing = new Set<FontScript>();
+    for (const { run, x, y } of placed) {
+      // what the file's text layer will say for this run: the letters its
+      // codes carry (the ToUnicode line shapedFont() writes), or the letters
+      // a plain drawText hands the font
+      let got: string[] = [];
+      if (run.face?.bytes) {
+        const fakeBold = style.bold && !run.face.bold;
+        const fakeItalic = style.italic && !run.face.italic;
+        const drawn = await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: style.size, angle: style.angle, ink, opacity, fakeBold, fakeItalic });
+        got = drawn.letters;
+        // a box on the page under letters the file claims to hold is the
+        // same harm as a missing face, so it stops the save too
+        if (drawn.boxes) unreadable = true;
+      } else if (run.text.trim()) {
+        if (run.pending) missing.add(run.pending);
+        const font = await this.standardFont({ ...style, text: run.text });
+        // a font that cannot encode these letters draws glyphs with nothing
+        // to map back: the words are on the page and unreadable in the file,
+        // which is the same harm as a missing face and counted the same way
+        if (encodable(font, run.text)) {
+          page.drawText(run.text, { x, y, size: style.size, font, color: ink, opacity, rotate: degrees(style.angle) });
+          got = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch));
+        }
+      }
+      const want = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
+      if (want && !sameLetters(want, got)) unreadable = true;
+    }
+    return { unreadable, missing: [...missing] };
   }
 
   /**
@@ -581,6 +610,13 @@ class Writer {
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {
+    const labelStyle = { font: 'sans' as const, bold: true, italic: false, color: a.color };
+    const dateStyle = { font: 'sans' as const, bold: false, italic: false, color: a.color };
+    // The faces a stamp's words need, before its box is measured: a stamp's
+    // label can be in any script the person types (an Arabic "مدفوع", say),
+    // and the width it is centred by has to be the width it is drawn at.
+    await prepareFonts(labelStyle, a.label);
+    if (a.date) await prepareFonts(dateStyle, a.date);
     const L = stampLayout(a);
     const c = color(a.color);
     const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
@@ -595,13 +631,34 @@ class Writer {
     // rounded rectangle in pdf-lib's SVG convention (y down), around the centre
     const path = `M ${x0 + r} ${y0} H ${x0 + w - r} Q ${x0 + w} ${y0} ${x0 + w} ${y0 + r} V ${y0 + h - r} Q ${x0 + w} ${y0 + h} ${x0 + w - r} ${y0 + h} H ${x0 + r} Q ${x0} ${y0 + h} ${x0} ${y0 + h - r} V ${y0 + r} Q ${x0} ${y0} ${x0 + r} ${y0} Z`;
     page.drawSvgPath(path, { x: cx, y: cy, rotate: degrees(a.angle), color: c, opacity: 0.07, borderColor: c, borderWidth: L.border, borderOpacity: 0.92 });
-    const bold = await this.standard(StandardFonts.HelveticaBold);
-    const regular = await this.standard(StandardFonts.Helvetica);
-    const label = at(-L.labelWidth / 2, L.labelMid + L.labelSize * STAMP_BASELINE);
-    page.drawText(a.label, { ...label, size: L.labelSize, font: bold, color: c, opacity: 0.92, rotate: degrees(a.angle) });
-    if (a.date) {
-      const date = at(-L.dateWidth / 2, L.dateMid + L.dateSize * STAMP_BASELINE);
-      page.drawText(a.date, { ...date, size: L.dateSize, font: regular, color: c, opacity: 0.92, rotate: degrees(a.angle) });
+
+    const missing = new Set<FontScript>();
+    let unreadable = false;
+    // A stamp's words go through the same drawing as a text box's, so they
+    // save in whatever script they are written in instead of stopping the
+    // save: the standard fonts can only write Western European letters, and
+    // a date line in the machine's own language is enough to break that.
+    const line = async (text: string, style: typeof labelStyle, size: number, mid: number, width: number) => {
+      const drawn = await this.drawLine(page, { ...style, text, size, angle: a.angle }, text, (dx) => {
+        const p = at(-width / 2 + dx, mid + size * STAMP_BASELINE);
+        return [p.x, p.y];
+      }, c, 0.92);
+      if (drawn.unreadable) unreadable = true;
+      for (const script of drawn.missing) missing.add(script);
+    };
+    await line(a.label, labelStyle, L.labelSize, L.labelMid, L.labelWidth);
+    if (a.date) await line(a.date, dateStyle, L.dateSize, L.dateMid, L.dateWidth);
+
+    // words on a stamp are words in the file like any other: drawn as boxes,
+    // or with nothing in the text layer to find them by, they stop the save
+    // the same way a text box's do
+    if (unreadable) {
+      if (!this.options.allowUnsearchableText) throw new UnreadableTextError(1);
+      this.warnings.add(t('Some text was saved as shapes, so its words cannot be searched or copied.'));
+    }
+    if (missing.size) {
+      if (!this.options.allowUnsearchableText) throw new MissingFaceError([...missing]);
+      this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so its words will not be searchable. Save again once you are online to fix it.'));
     }
   }
 

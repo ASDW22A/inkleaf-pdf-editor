@@ -233,7 +233,9 @@ function drawStamp(ctx: CanvasRenderingContext2D, a: StampAnnot) {
   ctx.strokeStyle = a.color;
   ctx.stroke();
   const line = (text: string, size: number, mid: number, target: number, bold: boolean) => {
-    ctx.font = `${bold ? '700 ' : ''}${size}px ${cssFamily('sans')}`;
+    // the same fonts the saved stamp is drawn with (fonts.ts): an Arabic or
+    // Hindi label shows on the page in the face the file will hold it in
+    ctx.font = cssFont({ font: 'sans', bold, italic: false }, size);
     ctx.textBaseline = 'alphabetic';
     const measured = ctx.measureText(text).width;
     ctx.save();
