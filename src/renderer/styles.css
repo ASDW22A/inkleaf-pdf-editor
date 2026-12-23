@@ -4655,3 +4655,8 @@ html.mobile .wm-preview { position: static; }
   margin: 0; font-size: 12px; color: var(--ink-3); padding: 10px;
   border: 1px dashed var(--line); border-radius: var(--radius-sm, 6px);
 }
+
+/* --- Compress: each level's own measured size (tools.ts compressDialog) ------ */
+.compress-size { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; color: var(--ink-3); }
+.compress-spinner { width: 10px; height: 10px; border: 1.5px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: compress-spin 700ms linear infinite; }
+@keyframes compress-spin { to { transform: rotate(360deg); } }

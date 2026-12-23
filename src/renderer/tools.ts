@@ -32,12 +32,18 @@ async function exported(doc: EditorDoc): Promise<Uint8Array> {
 }
 
 /** A list of radio "cards", each with a title and a line of explanation. */
-export function choices<T extends string>(name: string, options: { value: T; title: string; detail: string }[], initial: T) {
+export function choices<T extends string>(
+  name: string,
+  options: { value: T; title: string; detail: string; trailing?: HTMLElement }[],
+  initial: T,
+) {
   let value = initial;
   const el = h('div', { class: 'choice-list', role: 'radiogroup' }, ...options.map((o) => {
     const input = h('input', { type: 'radio', name, value: o.value, checked: o.value === initial });
     input.addEventListener('change', () => (value = o.value));
-    return h('label', { class: 'choice' }, input, h('span', {}, h('strong', {}, o.title), h('span', {}, o.detail)));
+    // `trailing` is where a row puts something it works out later - the size a
+    // level really comes to, while the window is still open
+    return h('label', { class: 'choice' }, input, h('span', {}, h('strong', {}, o.title), h('span', {}, o.detail), o.trailing ?? null));
   }));
   return { el, get value() { return value; } };
 }
@@ -49,10 +55,18 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   // in all three, pictures are what differs, and no font is touched by any of
   // them (core/src/compress.rs). No line claims the result cannot look worse,
   // because two of the three re-encode pictures and that is what it costs.
+  // every level says what it comes to, while he is choosing: each row gets its
+  // own line, a spinner until its own measurement lands and then the real size
+  const sizes = new Map<CompressLevel, HTMLElement>();
+  const rowFor = (which: CompressLevel) => {
+    const line = h('span', { class: 'compress-size' }, h('span', { class: 'compress-spinner', 'aria-hidden': 'true' }), t('Measuring…'));
+    sizes.set(which, line);
+    return line;
+  };
   const level = choices<CompressLevel>('level', [
-    { value: 'light', title: t('Light'), detail: t('Repacks the file and removes what repeats. Photos keep their pixels; only a large lossless scan is stored as a high-quality JPEG. Text and fonts are not touched.') },
-    { value: 'balanced', title: t('Balanced'), detail: t('Repacks, then caps photos at about 150 dpi and JPEG quality 72. Photos lose some detail; text and fonts are not touched.') },
-    { value: 'strong', title: t('Smallest file'), detail: t('Repacks, then caps photos at about 96 dpi and JPEG quality 55. Photos look soft; text and fonts are not touched.') },
+    { value: 'light', title: t('Light'), detail: t('Repacks the file and removes what repeats. Photos keep their pixels; only a large lossless scan is stored as a high-quality JPEG. Text and fonts are not touched.'), trailing: rowFor('light') },
+    { value: 'balanced', title: t('Balanced'), detail: t('Repacks, then caps photos at about 150 dpi and JPEG quality 72. Photos lose some detail; text and fonts are not touched.'), trailing: rowFor('balanced') },
+    { value: 'strong', title: t('Smallest file'), detail: t('Repacks, then caps photos at about 96 dpi and JPEG quality 55. Photos look soft; text and fonts are not touched.'), trailing: rowFor('strong') },
   ], 'balanced');
 
   // the size is what the person came for, so it is worked out before the window
@@ -97,6 +111,32 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
     }
   };
 
+  /** Each row's own measurement, as it lands. */
+  const fillRow = (which: CompressLevel, report: CompressReport) => {
+    const line = sizes.get(which);
+    if (!line) return;
+    const saved = report.before - report.after;
+    line.replaceChildren(saved < 1024
+      ? t('{size}, about the same as now', { size: formatBytes(report.after) })
+      : t('{size}, {percent}% smaller', { size: formatBytes(report.after), percent: Math.round((saved / report.before) * 100) }));
+  };
+  const failRow = (which: CompressLevel) => {
+    const line = sizes.get(which);
+    if (line) line.replaceChildren(t('Could not measure this one.'));
+  };
+  // measured one after another so the three compressions do not fight for the
+  // same core while the window is open; each row fills in as its own lands
+  const measureAll = async () => {
+    for (const which of ['light', 'balanced', 'strong'] as CompressLevel[]) {
+      try {
+        const { report } = await estimateFor(which);
+        fillRow(which, report);
+      } catch {
+        failRow(which);
+      }
+    }
+  };
+
   const body = h('div', {},
     h('p', { class: 'modal-text' }, t('Makes a smaller copy. Your document stays as it is.')),
     level.el,
@@ -104,6 +144,7 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   // a different level is a different size, so the line follows the choice
   level.el.addEventListener('change', () => { void showEstimate(); });
   void showEstimate();
+  void measureAll();
 
   const go = await modal({
     title: t('Compress PDF'),
@@ -127,27 +168,17 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
     });
     return;
   }
+  // pressing Compress asks where the copy goes, and that is the whole of it:
+  // the document on screen is never touched
+  const path = await window.inkleaf.saveCopy(pdf, `${baseName(doc.name)} (compressed).pdf`, 'pdf');
+  if (!path) return;
   const details = [
     report.imagesShrunk ? t('{count, plural, one {# picture resized} other {# pictures resized}}', { count: report.imagesShrunk }) : '',
     report.duplicatesMerged ? t('{count, plural, one {# duplicate removed} other {# duplicates removed}}', { count: report.duplicatesMerged }) : '',
   ].filter(Boolean).join(', ');
-  const choice = await modal({
-    title: t('Compressed'),
-    body: h('div', { class: 'result-card' },
-      h('div', { class: 'result-sizes' },
-        h('span', {}, formatBytes(report.before)), icon('chevron-right'), h('strong', {}, formatBytes(report.after))),
-      h('p', { class: 'modal-text' }, details ? t('{percent}% smaller: {details}.', { percent: Math.round((saved / report.before) * 100), details }) : t('{percent}% smaller.', { percent: Math.round((saved / report.before) * 100) }))),
-    buttons: [
-      { label: t('Close'), value: 'cancel' },
-      { label: t('Open in a new tab'), value: 'open' },
-      { label: t('Save copy…'), value: 'save', primary: true },
-    ],
-  });
-  if (choice === 'open') await host.openBytes(pdf, `${baseName(doc.name)} (compressed).pdf`);
-  if (choice === 'save') {
-    const path = await window.inkleaf.saveCopy(pdf, `${baseName(doc.name)} (compressed).pdf`, 'pdf');
-    if (path) toast(t('Saved the compressed copy.'), 'success');
-  }
+  toast(details
+    ? t('Saved {size}, {percent}% smaller: {details}.', { size: formatBytes(report.after), percent: Math.round((saved / report.before) * 100), details })
+    : t('Saved {size}, {percent}% smaller.', { size: formatBytes(report.after), percent: Math.round((saved / report.before) * 100) }), 'success');
 }
 
 // --- password protection ------------------------------------------------------------
