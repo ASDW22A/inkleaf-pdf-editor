@@ -189,6 +189,19 @@ function prettyName(postscript: string) {
 }
 
 /**
+ * Why a document's own font could not be reused, so the editor can tell the
+ * person which font an edit leaves behind instead of swapping it quietly.
+ * 'missing' is the one case with nothing to keep: the file never had a font
+ * program for the line (a non-embedded standard or Windows face).
+ */
+export type FontDropReason = 'missing' | 'unreadable' | 'not-unicode' | 'coverage' | 'width';
+
+export interface DocumentFont {
+  family: Family | null;
+  reason: FontDropReason | null;
+}
+
+/**
  * A font embedded in the PDF, offered for reuse only if it's safe: its
  * character map must be Unicode (some PDF makers map their own private codes
  * instead, which would turn typing into gibberish), and it must reproduce the
@@ -200,7 +213,7 @@ export async function documentFont(
   fetchFile: () => Promise<Uint8Array>,
   check: { text: string; width: number; size: number },
   style: { bold: boolean; italic: boolean },
-): Promise<Family | null> {
+): Promise<DocumentFont> {
   const key = `doc:${srcId}:${stripSubset(postscriptName)}`;
   let family = families.get(key);
   if (!family) {
@@ -213,18 +226,41 @@ export async function documentFont(
     };
     families.set(key, family);
   }
-  const face = await loadFace(family, family.faces[0]);
-  if (!face?.fk) return null;
+  // read the program first: a file that carries no font for this line (a
+  // non-embedded standard or Windows face) is not a font that was lost, and
+  // must not be reported as one
+  let bytes: Uint8Array;
+  try {
+    bytes = await fetchFile();
+  } catch {
+    return { family: null, reason: 'missing' };
+  }
+  // the same face object the rest of the app picks (pickFace hands back this
+  // one), so what is loaded here is what an edit is drawn with
+  const face = family.faces[0];
+  face.load = async () => bytes;
+  await loadFace(family, face);
+  // a font program with no cmap (a subset whose glyphs are addressed by the
+  // PDF's own codes, not by letters) can't be read as letters at all
+  if (!face.fk) return { family: null, reason: 'unreadable' };
   // the file knows its own proper name better than we can guess it
   const own = (face.fk as unknown as { familyName?: string }).familyName;
   if (own) family.name = own;
 
-  const tables = ((face.fk as unknown as { cmap?: { tables?: { platformID: number; encodingID: number }[] } }).cmap?.tables) ?? [];
-  const unicode = tables.some((t) => t.platformID === 0 || (t.platformID === 3 && (t.encodingID === 1 || t.encodingID === 10)));
-  if (!unicode || !covers(face, check.text)) return null;
-  const width = faceWidth(face, check.text, check.size);
-  if (check.width > 0 && Math.abs(width - check.width) / check.width > 0.04) return null;
-  return family;
+  // everything from here reads the program as letters, which a subset with no
+  // character map cannot do: fontkit throws rather than answer, and that is
+  // the font being unusable, not the file having none
+  try {
+    const tables = ((face.fk as unknown as { cmap?: { tables?: { platformID: number; encodingID: number }[] } }).cmap?.tables) ?? [];
+    const unicode = tables.some((t) => t.platformID === 0 || (t.platformID === 3 && (t.encodingID === 1 || t.encodingID === 10)));
+    if (!unicode) return { family: null, reason: 'not-unicode' };
+    if (!covers(face, check.text)) return { family: null, reason: 'coverage' };
+    const width = faceWidth(face, check.text, check.size);
+    if (check.width > 0 && Math.abs(width - check.width) / check.width > 0.04) return { family: null, reason: 'width' };
+  } catch {
+    return { family: null, reason: 'unreadable' };
+  }
+  return { family, reason: null };
 }
 
 // --- fonts installed on this computer -----------------------------------------------------

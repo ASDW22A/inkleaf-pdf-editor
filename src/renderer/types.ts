@@ -206,6 +206,13 @@ export interface ReplaceAnnot extends Base, TextStyle {
   angle: number;
   cover: Box & { color: string };
   original: string;
+  /**
+   * Set when the file's own font for this line could not be reused: it has no
+   * character map Inkleaf can read, or it has no glyph for a letter typed. The
+   * line is then saved in a standard font, and the save says which font was
+   * left behind rather than swapping it quietly.
+   */
+  unkeptFont?: string;
 }
 
 export interface ImageAnnot extends Base, Box {

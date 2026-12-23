@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { core } from './core';
 import { foldWithMap } from './text-search';
-import { documentFont, Family } from './custom-fonts';
+import { documentFont, type DocumentFont } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { BASELINE, measureText } from './fonts';
 import { newId, rotateVec, unionBox } from './geometry';
@@ -450,26 +450,26 @@ export function breakLines(text: string, style: TextStyle & { text: string }, wi
   return lines;
 }
 
-const familyLookups = new WeakMap<TextRun, Promise<Family | null>>();
+const familyLookups = new WeakMap<TextRun, Promise<DocumentFont>>();
 
 /**
  * The run's own embedded font, when it's safe to type with (see
- * documentFont). Cached per run, so hovering a line warms it up and the
- * click that follows usually finds it ready.
+ * documentFont), or why there is none. Cached per run, so hovering a line
+ * warms it up and the click that follows usually finds it ready.
  */
-export function originalFamily(doc: EditorDoc, view: PageView, run: TextRun): Promise<Family | null> {
+export function originalFamily(doc: EditorDoc, view: PageView, run: TextRun): Promise<DocumentFont> {
   let pending = familyLookups.get(run);
   if (!pending) {
     const source = doc.sources.get(view.ref.src);
     pending = !source || !run.fontName
-      ? Promise.resolve(null)
+      ? Promise.resolve({ family: null, reason: 'missing' as const })
       : documentFont(
           source.id,
           run.fontName,
           async () => (await core.fontFile(source.bytes, view.ref.index, run.fontName)).data,
           { text: run.str, width: run.width, size: run.size },
           { bold: run.bold, italic: run.italic },
-        ).catch(() => null);
+        ).catch(() => ({ family: null, reason: 'unreadable' as const }));
     familyLookups.set(run, pending);
   }
   return pending;
