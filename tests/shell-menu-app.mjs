@@ -64,6 +64,12 @@ async function saved(name, ms = 60000) {
 // --- Combine: two PDFs and a picture, plus a file it cannot use -------------------------------
 {
   const { app, win, errors } = await launch(['--combine', fixture('photo.pdf'), fixture('scan.pdf'), fixture('ocr-arabic-line.png'), zip]);
+  // the list is where the job is defined now: the files in merge order, with a
+  // Combine button that starts it
+  await win.waitForSelector('.modal', { timeout: 30000 });
+  const listed = await win.locator('.modal').innerText();
+  check('the combine list opens with the files in it', /photo\.pdf/.test(listed) && /scan\.pdf/.test(listed), listed.slice(0, 200));
+  await win.click('.modal button:has-text("Combine")');
   // in name order the picture comes first, so the PDF is named after it
   const expected = 'ocr-arabic-line+2.pdf';
   let file = null;

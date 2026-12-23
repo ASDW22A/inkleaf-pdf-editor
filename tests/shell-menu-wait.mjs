@@ -72,9 +72,13 @@ while (Date.now() < told && !toast) {
 }
 check('a toast names the dialog that is in the way', !!toast, toast || 'no toast named the dialog');
 
-// closing it lets the job finish
+// closing it lets the job finish: the combine list comes up next, and the file
+// is written when that is answered
 await win.keyboard.press('Escape');
 await win.waitForSelector('.modal', { state: 'detached', timeout: 8000 }).catch(() => {});
+const listed = await win.waitForSelector('.modal', { timeout: 20000 }).then(() => true, () => false);
+check('the combine list comes up once the dialog is out of the way', listed);
+if (listed) await win.click('.modal button:has-text("Combine")');
 const file = path.join(saves, 'photo+1.pdf');
 const end = Date.now() + 60000;
 while (Date.now() < end && !(fs.existsSync(file) && fs.statSync(file).size > 0)) await sleep(250);
