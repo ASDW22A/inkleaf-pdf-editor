@@ -3253,7 +3253,7 @@ async function desktopTest() {
   await win.evaluate(() => { void window.__inkleaf.run('app-settings'); });
   await win.waitForSelector('.desktop-settings', { timeout: 5000 });
   const boxes = await win.evaluate(() => [...document.querySelectorAll('.desktop-settings input[type=checkbox]')].map((b) => `${b.className}=${b.checked}`));
-  check('Settings lists the desktop switches, with their defaults', boxes.join(' ') === 'desktop-startAtLogin=false desktop-keepInTray=false desktop-reopenSession=true desktop-openDownloads=true', boxes.join(' '));
+  check('Settings lists the desktop switches, with their defaults', boxes.join(' ') === 'desktop-startAtLogin=false desktop-keepInTray=false desktop-reopenSession=false desktop-openDownloads=true', boxes.join(' '));
   check('no File Explorer menu switch off Windows', await win.locator('.desktop-explorerMenu').count() === 0);
   await win.click('.desktop-startAtLogin');
   await win.waitForFunction(() => document.querySelector('.desktop-keepInTray')?.checked && !document.querySelector('.desktop-startAtLogin')?.disabled, null, { timeout: 5000 });
@@ -3266,6 +3266,11 @@ async function desktopTest() {
   check('switching it off takes the entry away', !fs.existsSync(autostart));
   await win.click('.desktop-keepInTray');
   await win.waitForFunction(() => !document.querySelector('.desktop-keepInTray')?.checked && !document.querySelector('.desktop-keepInTray')?.disabled, null, { timeout: 5000 });
+  // last session comes back only when it is asked for: the rest of this file
+  // turns it on here, the way someone would in Settings
+  await win.click('.desktop-reopenSession');
+  await win.waitForFunction(() => document.querySelector('.desktop-reopenSession')?.checked && !document.querySelector('.desktop-reopenSession')?.disabled, null, { timeout: 5000 });
+  check('reopening last time’s files can be switched on', await win.isChecked('.desktop-reopenSession'));
   await win.screenshot({ path: path.join(out, 'desktop-settings.png') });
   await win.click('.modal button:has-text("Done")');
 

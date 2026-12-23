@@ -33,7 +33,9 @@ export const DESKTOP_DEFAULTS: DesktopSettings = {
   startAtLogin: false,
   keepInTray: false,
   openDownloads: true,
-  reopenSession: true,
+  // Off: the app starts on the home page, and opening last time's files is
+  // something you switch on in Settings rather than something it does to you.
+  reopenSession: false,
   explorerMenu: true,
 };
 

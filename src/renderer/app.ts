@@ -2107,7 +2107,21 @@ async function tool(title: string, work: () => Promise<unknown>) {
   }
 }
 
+/**
+ * Runs a command and then repaints the marks that say what is on. Every way in
+ * - the ribbon, the classic bar, a menu, a key - comes through here, so a
+ * control never keeps a mark the app has moved on from (the reading mode was
+ * the one that did: Continuous stayed marked whatever was picked).
+ */
 async function run(command: Command) {
+  try {
+    return await runCommand(command);
+  } finally {
+    updateRibbon();
+  }
+}
+
+async function runCommand(command: Command) {
   closeMenu();
   if (!supports(command)) return;
   if (isModalOpen() && !['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'].includes(command)) return;
@@ -3583,6 +3597,9 @@ function setLayout(useRibbon: boolean, remember: boolean) {
       updateRibbon();
       viewer.layout();
     });
+    // the ribbon draws its buttons afresh on every tab and every relabel, so it
+    // is told how to mark them each time rather than being marked once
+    ribbon.setPainter(updateRibbon);
     ribbon.el.addEventListener('click', (e) => {
       const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');
       if (button && !(button as HTMLButtonElement).disabled) chooseTool(button.dataset.tool as Tool);
@@ -4178,6 +4195,9 @@ viewer.addEventListener('pagechange', () => {
   textView.refresh();
   ruler.schedule();
 });
+// a file can come back in the view it was left in, and Read right to left turns
+// the two-page view on: the ribbon's mark follows whichever way it went
+viewer.addEventListener('modechange', () => updateRibbon());
 viewer.addEventListener('zoom', () => {
   $('#zoom-label').textContent = `${Math.round(viewer.scale * 100)}%`;
   if (editor.text.active) editor.text.layout();
