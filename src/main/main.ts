@@ -1264,6 +1264,23 @@ function registerIpc() {
   // `paper` is the sheet size InkLeaf laid the pages out on (several pages
   // per sheet, booklets, a chosen paper), so the dialog starts on that paper
   // the printers this machine really has, so the window can list them
+  // --- the page clipboard ------------------------------------------------------
+  // Pages copied out of a document, kept here rather than in the window: the
+  // window is rebuilt on a reload and a second window has its own copy of the
+  // renderer, while the pages belong to the app. It is a clipboard, so it lives
+  // as long as the app does and no longer.
+  let pageClipboard: { data: Uint8Array; count: number; name: string } | null = null;
+  ipcMain.handle('pages:copy', (_event, data: Uint8Array, count: number) => {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data ?? []);
+    if (!bytes.length) return { ok: false };
+    pageClipboard = { data: bytes, count: Math.max(1, Math.round(Number(count) || 1)), name: 'Copied pages.pdf' };
+    return { ok: true };
+  });
+  ipcMain.handle('pages:clipboard', () => (pageClipboard ? { count: pageClipboard.count } : null));
+  ipcMain.handle('pages:paste', () => (pageClipboard
+    ? { data: pageClipboard.data, name: pageClipboard.name, count: pageClipboard.count }
+    : null));
+
   // A printer that records the job instead of printing it, for the tests. It
   // answers the same questions a real one does - which printers there are and
   // what reached the printer - so a job can be read back without paper. Only
