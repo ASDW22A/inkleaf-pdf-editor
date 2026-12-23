@@ -166,7 +166,9 @@ if (asked) {
   check('the document is still unsaved after Cancel', dirty !== false);
 }
 note('page errors', JSON.stringify(errors.slice(0, 3)));
-await app.close();
+// A window with a modal open can keep Playwright's close waiting for ever,
+// so the test's exit must not depend on it.
+await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 fs.renameSync(hidden, face);
 
 console.log(failures ? `${failures} check(s) failed` : 'all checks passed');

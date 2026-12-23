@@ -96,6 +96,8 @@ if (asked) {
 }
 note('page errors', JSON.stringify(errors.slice(0, 3)));
 check('no page errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
-await app.close();
+// A window with a modal open can keep Playwright's close waiting for ever,
+// so the test's exit must not depend on it.
+await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 console.log(failures ? `${failures} check(s) failed` : 'all checks passed');
 process.exit(failures ? 1 : 0);
