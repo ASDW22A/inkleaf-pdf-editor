@@ -151,6 +151,12 @@ export interface AppInfo {
   needsAgreement: boolean;
   /** Installed from the Microsoft Store. */
   store?: boolean;
+  /**
+   * A document was handed to this window at launch (a double-click, a path on
+   * the command line, the OS handoff), so the home screen is not what the
+   * person asked for and must not be painted in front of it.
+   */
+  pendingFiles?: boolean;
 }
 
 export type UpdateState =
