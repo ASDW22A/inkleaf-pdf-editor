@@ -208,13 +208,13 @@ const TABS: Tab[] = [
         row: [
           { label: msg('Delete'), icon: 'trash-2', command: 'delete-pages' },
           { label: msg('Extract'), icon: 'file-output', command: 'extract' },
-          // Foxit's Reverse, Rearrange, Move, Duplicate, Replace, Swap and
-          // Interleaving have no InkLeaf PDF counterpart
-          { label: msg('Reverse'), icon: 'arrow-left-right', gap: true },
+          // Foxit's Reverse, Move and Swap: the page order itself
+          { label: msg('Reverse'), icon: 'arrow-left-right', command: 'reverse-pages', tip: msg('Puts the pages in the opposite order.') },
+          // Foxit's Rearrange, Replace and Interleaving have no InkLeaf PDF counterpart
           { label: msg('Rearrange'), icon: 'layout-grid', gap: true },
-          { label: msg('Move'), icon: 'move', gap: true },
+          { label: msg('Move'), icon: 'move', command: 'move-pages', tip: msg('Moves the pages you choose to another place.') },
           { label: msg('Replace'), icon: 'replace', gap: true },
-          { label: msg('Swap'), icon: 'arrow-left-right', gap: true },
+          { label: msg('Swap'), icon: 'arrow-left-right', command: 'swap-pages', tip: msg('Puts two pages in each other’s places.') },
           { label: msg('Interleaving'), icon: 'layers', gap: true },
         ],
       },
@@ -237,7 +237,7 @@ const TABS: Tab[] = [
           { label: msg('Uncrop'), icon: 'maximize-2', command: 'uncrop-all' },
           // Foxit's Resize and Flatten: Flatten bakes every mark that is still
           // an annotation into the page itself (see flattenDoc in app.ts)
-          { label: msg('Resize'), icon: 'scaling', gap: true },
+          { label: msg('Resize'), icon: 'scaling', command: 'resize-pages', tip: msg('Gives the pages a new size, scaling what is on them to fit.') },
           { label: msg('Flatten'), icon: 'layers', command: 'flatten' },
         ],
       },

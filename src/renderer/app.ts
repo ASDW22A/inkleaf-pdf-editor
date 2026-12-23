@@ -1886,6 +1886,24 @@ async function deletePages(ids: string[]) {
   toast(ids.length === 1 ? (isMobile() ? t('Deleted page {page}. Tap Undo to bring it back.', { page: first }) : t('Deleted page {page}. Press Ctrl+Z to undo.', { page: first })) : t('{count, plural, one {Deleted # page.} other {Deleted # pages.}}', { count: ids.length }));
 }
 
+/**
+ * Reverses the page order: the pages picked, or the whole document when none
+ * are picked, which is what Foxit's Reverse does.
+ */
+function reversePages() {
+  if (!doc) return;
+  const picked = thumbs.selectedPages();
+  const ids = picked.length ? picked : doc.pages.map((p) => p.id);
+  if (ids.length < 2) {
+    toast(t('A PDF needs at least two pages to reverse.'), 'info');
+    return;
+  }
+  doc.reversePages(ids);
+  toast(picked.length
+    ? t('{count, plural, one {Reversed # page.} other {Reversed # pages.}}', { count: ids.length })
+    : t('Reversed the page order.'));
+}
+
 /** Copies pages, as a PDF, onto the app's own page clipboard. */
 async function copyPages(ids: string[]) {
   if (!doc || !ids.length) return;
@@ -2216,6 +2234,19 @@ async function run(command: Command) {
     case 'rotate-left': return doc!.rotatePages(thumbs.chosenPages(), -90);
     case 'rotate-right': return doc!.rotatePages(thumbs.chosenPages(), 90);
     case 'delete-pages': return deletePages(thumbs.chosenPages());
+    case 'reverse-pages': return reversePages();
+    case 'move-pages': return tool(t('Couldn’t move those pages'), async () => {
+      const { movePagesDialog } = await import('./page-arrange');
+      await movePagesDialog(doc!, toolHost, thumbs.chosenPages());
+    });
+    case 'swap-pages': return tool(t('Couldn’t swap those pages'), async () => {
+      const { swapPagesDialog } = await import('./page-arrange');
+      await swapPagesDialog(doc!, toolHost, thumbs.chosenPages());
+    });
+    case 'resize-pages': return tool(t('Couldn’t resize those pages'), async () => {
+      const { resizePagesDialog } = await import('./resize-pages');
+      await resizePagesDialog(doc!, toolHost, thumbs.chosenPages());
+    });
     case 'copy-pages': return copyPages(thumbs.chosenPages());
     case 'underline-text': return markSelectedWords('underline');
     case 'strike-text': return markSelectedWords('strike');
@@ -3443,6 +3474,9 @@ function updateRibbon() {
     if (command === 'undo') disabled = !doc?.canUndo;
     if (command === 'redo') disabled = !doc?.canRedo;
     if (command === 'uncrop-all') disabled = !doc?.pages.some((p) => p.crop);
+    // an order change needs something to change: two pages, in a document
+    // with at least two of them
+    if (command === 'reverse-pages' || command === 'move-pages' || command === 'swap-pages') disabled = disabled || (doc?.pages.length ?? 0) < 2;
     if (FORM_DATA.has(command)) disabled = !xfaOf(doc);
     b.disabled = disabled;
     const on = command === `mode-${viewer.mode}` || (command === 'reading-rtl' && viewer.rtl) || command === `theme-${currentTheme}`

@@ -866,7 +866,7 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
     const page = await doc.sources.get(ref.src)!.pdf.getPage(ref.index + 1);
     const { width, height } = doc.displaySize(ref);
     const scale = Math.min(320 / width, 400 / height);
-    const viewport = pageViewport(page, scale, doc.displayRotation(ref), ref.crop);
+    const viewport = pageViewport(page, scale, doc.displayRotation(ref), ref.crop, ref.resize);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.floor(viewport.width));
     canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -901,7 +901,7 @@ export async function watermarkDialog(doc: EditorDoc, layer: WatermarkLayer, cur
 
     const scale = width / picture.width;
     const page = await doc.sources.get(ref.src)!.pdf.getPage(ref.index + 1);
-    const viewport = pageViewport(page, scale, doc.displayRotation(ref), ref.crop);
+    const viewport = pageViewport(page, scale, doc.displayRotation(ref), ref.crop, ref.resize);
     const transform = viewport.transform as Transform;
     if (marks.behind.length) drawAnnots(ctx, transform, marks.behind, doc.images);
     ctx.drawImage(picture.canvas, 0, 0);

@@ -54,6 +54,46 @@ export interface Protection {
 
 export const NO_DECOR: Decor = { watermark: null, background: null, numbers: null, header: null, footer: null };
 
+/** How a page's marks move when the page is given a new size: the scale, and the shift that centres them. */
+interface Fit {
+  fit: number;
+  dx: number;
+  dy: number;
+}
+
+/** A box, moved and scaled into the page's new space. */
+function movedBox<T extends Box>(box: T, m: Fit): T {
+  return { ...box, x: box.x * m.fit + m.dx, y: box.y * m.fit + m.dy, w: box.w * m.fit, h: box.h * m.fit };
+}
+
+/**
+ * A mark, moved into the space of the page it is on after that page was given
+ * a new size. What the page shows is scaled and centred, so its marks are too,
+ * which keeps them on the words and in the places they were put on.
+ */
+function movedMark(annot: Annot, m: Fit): Annot {
+  const along = (value: number, axis: 'x' | 'y') => value * m.fit + (axis === 'x' ? m.dx : m.dy);
+  const moved: Record<string, unknown> = { ...annot };
+  for (const key of ['x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2'] as const) {
+    const value = (annot as unknown as Record<string, number | undefined>)[key];
+    if (typeof value !== 'number') continue;
+    moved[key] = key === 'x' || key === 'x1' || key === 'x2' ? along(value, 'x')
+      : key === 'y' || key === 'y1' || key === 'y2' ? along(value, 'y')
+        : value * m.fit;
+  }
+  const poly = (annot as { points?: [number, number][] }).points;
+  if (poly) moved.points = poly.map(([px, py]) => [along(px, 'x'), along(py, 'y')]);
+  const lines = (annot as { lines?: Box[] }).lines;
+  if (lines) moved.lines = lines.map((box) => movedBox(box, m));
+  const cover = (annot as { cover?: Box }).cover;
+  if (cover) moved.cover = movedBox(cover, m);
+  const native = (annot as { native?: Box }).native;
+  if (native) moved.native = movedBox(native, m);
+  const tip = (annot as { tip?: [number, number] }).tip;
+  if (tip) moved.tip = [along(tip[0], 'x'), along(tip[1], 'y')];
+  return moved as unknown as Annot;
+}
+
 function shallowEqual(a: object, b: object): boolean {
   const ka = Object.keys(a), kb = Object.keys(b);
   if (ka.length !== kb.length) return false;
@@ -552,8 +592,14 @@ export class EditorDoc extends EventTarget {
     return (((this.info(page).rotate + page.rotation) % 360) + 360) % 360;
   }
 
-  /** The visible part of the page in user space: its crop, or the whole page. */
+  /** The visible part of the page in user space: its crop, its resize, or the whole page. */
   viewBox(page: PageRef): Box {
+    if (page.resize) {
+      // a resized page is the size it was given, in the page's own unrotated
+      // space: a portrait A4 page turned on its side takes the landscape box
+      const sideways = this.displayRotation(page) % 180 !== 0;
+      return sideways ? { x: 0, y: 0, w: page.resize.h, h: page.resize.w } : { x: 0, y: 0, w: page.resize.w, h: page.resize.h };
+    }
     if (page.crop) return page.crop;
     const [x0, y0, x1, y1] = this.info(page).view;
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -806,6 +852,81 @@ export class EditorDoc extends EventTarget {
     this.state.pages = pages;
     this.emit({ kind: 'pages' });
     this.commit();
+  }
+
+  /**
+   * Reverses the order of the pages given, leaving every other page where it
+   * is: the first of them ends up last of them, in the same places.
+   */
+  reversePages(ids: string[]) {
+    const chosen = new Set(ids);
+    const at = this.state.pages.map((p, i) => (chosen.has(p.id) ? i : -1)).filter((i) => i >= 0);
+    if (at.length < 2) return;
+    const flipped = at.map((i) => this.state.pages[i]).reverse();
+    const pages = [...this.state.pages];
+    at.forEach((place, k) => (pages[place] = flipped[k]));
+    if (pages.every((p, i) => p === this.state.pages[i])) return;
+    this.state.pages = pages;
+    this.emit({ kind: 'pages' });
+    this.commit();
+  }
+
+  /** Puts two pages in each other's places. */
+  swapPages(a: string, b: string) {
+    const first = this.pageIndex(a), second = this.pageIndex(b);
+    if (first < 0 || second < 0 || first === second) return;
+    const pages = [...this.state.pages];
+    [pages[first], pages[second]] = [pages[second], pages[first]];
+    this.state.pages = pages;
+    this.emit({ kind: 'pages' });
+    this.commit();
+  }
+
+  /**
+   * Gives pages the size they were asked for (in points, as shown). What is on
+   * each page is scaled to fit and centred when the file is saved, so the
+   * saved page really is that size; a page's crop makes way for it, since the
+   * resize is the page's new box.
+   */
+  resizePages(entries: { pageId: string; width: number; height: number }[]) {
+    const wanted = new Map(entries.map((e) => [e.pageId, e]));
+    const resized = new Set<string>();
+    const pages = this.state.pages.map((p) => {
+      const entry = wanted.get(p.id);
+      if (!entry || !(entry.width > 3) || !(entry.height > 3)) return p;
+      if (p.resize && p.resize.w === entry.width && p.resize.h === entry.height && !p.crop) return p;
+      const { crop: _, ...rest } = p;
+      resized.add(p.id);
+      return { ...rest, resize: { w: entry.width, h: entry.height } };
+    });
+    if (!resized.size) return;
+    this.state.pages = pages;
+    // the marks already on those pages move with what is on them: they are
+    // kept in the page's own space, so the space itself is what changes
+    const annots = { ...this.state.annots };
+    for (const page of pages) {
+      if (!resized.has(page.id)) continue;
+      const list = annots[page.id] ?? [];
+      const fit = this.resizeFit(page);
+      if (fit && list.length) annots[page.id] = list.map((a) => movedMark(a, fit));
+    }
+    this.state.annots = annots;
+    this.emit({ kind: 'pages' });
+    this.emit({ kind: 'annots', pageIds: [...resized] });
+    this.commit();
+  }
+
+  /** How a page's marks move when the page is given a new size. */
+  private resizeFit(page: PageRef): Fit | null {
+    const size = page.resize;
+    if (!size) return null;
+    const [x0, y0, x1, y1] = this.info(page).view;
+    const w = x1 - x0, h = y1 - y0;
+    if (!(w > 0) || !(h > 0)) return null;
+    const sideways = this.displayRotation(page) % 180 !== 0;
+    const box = sideways ? { w: size.h, h: size.w } : { w: size.w, h: size.h };
+    const fit = Math.min(box.w / w, box.h / h);
+    return { fit, dx: (box.w - w * fit) / 2 - x0 * fit, dy: (box.h - h * fit) / 2 - y0 * fit };
   }
 
   // --- assets -----------------------------------------------------------------

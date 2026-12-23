@@ -403,7 +403,7 @@ export async function headerFooterDialog(doc: EditorDoc, current = 0): Promise<v
     // drawn at twice the size it is shown at: a page squeezed into the panel
     // loses the thin strokes Arabic is written with
     const ratio = Math.max(2, window.devicePixelRatio || 1);
-    const viewport = pageViewport(page, (width / display.width) * ratio, doc.displayRotation(ref), ref.crop);
+    const viewport = pageViewport(page, (width / display.width) * ratio, doc.displayRotation(ref), ref.crop, ref.resize);
     // drawn off the page first and copied in, so nothing about how the canvas
     // is being shown can reach the drawing
     const picture = document.createElement('canvas');

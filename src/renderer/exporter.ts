@@ -946,6 +946,9 @@ function readableOptions(field: PDFDropdown | PDFOptionList) {
 /** Draws rotation, crop and marks onto one output page. */
 async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer: Writer) {
   page.setRotation(degrees(doc.displayRotation(ref)));
+  // a page given a new size moves the marks the file itself brought with it
+  // first, while they are still the only marks on the page
+  scaleFileAnnots(page, ref, doc);
   if (ref.crop) {
     page.setCropBox(ref.crop.x, ref.crop.y, ref.crop.w, ref.crop.h);
     // trim boxes beyond the crop would make some viewers show the old edges
@@ -994,6 +997,92 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
   replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id));
   replaceMarkup(page, kept.filter((a): a is MarkupAnnot => a.type === 'markup'));
   removeFromPage(page, doc.deletedOthersOn(ref.id));
+  applyResize(page, ref, before, doc);
+}
+
+/** A number written into a content stream: short, and never in exponent form. */
+const plain = (value: number) => String(Math.round(value * 10000) / 10000);
+
+/**
+ * Where a resized page's content goes: the page's own box, the size it was
+ * given (in the page's own unrotated space), how much the content is scaled by
+ * to fit, and how far it is moved to sit in the middle.
+ */
+function resizeFit(ref: PageRef, doc: EditorDoc): { box: { w: number; h: number }; fit: number; dx: number; dy: number } | null {
+  const size = ref.resize;
+  if (!size) return null;
+  const [x0, y0, x1, y1] = doc.info(ref).view;
+  const source = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  if (!(source.w > 0) || !(source.h > 0)) return null;
+  // the size chosen is the size seen, so a page shown on its side takes that
+  // box the other way round
+  const sideways = doc.displayRotation(ref) % 180 !== 0;
+  const box = sideways ? { w: size.h, h: size.w } : { w: size.w, h: size.h };
+  const fit = Math.min(box.w / source.w, box.h / source.h);
+  return { box, fit, dx: (box.w - source.w * fit) / 2 - source.x * fit, dy: (box.h - source.h * fit) / 2 - source.y * fit };
+}
+
+/**
+ * Resize: the page is written at the size it was given, and the drawing the
+ * file itself brought is scaled to fit it and centred. The page's own
+ * annotations (its comments, links, fields and the marks on its words) are
+ * moved by the same numbers, so a reader sees what the screen showed. What the
+ * editor draws on the page is left alone: those marks are already placed in
+ * the page's new space (document.ts moves them when the size is chosen).
+ */
+function applyResize(page: PDFPage, ref: PageRef, before: Set<string>, doc: EditorDoc) {
+  const fit = resizeFit(ref, doc);
+  if (!fit) return;
+  const ctx = page.doc.context;
+  const contents = page.node.normalizedEntries().Contents;
+  if (contents) {
+    // the streams the file itself had, and only those: q <fit> ... cm before
+    // them, Q after them
+    let lastOwn = -1;
+    for (let i = 0; i < contents.size(); i++) if (before.has(contents.get(i).toString())) lastOwn = i;
+    if (lastOwn >= 0) {
+      const wrap = (text: string) => ctx.register(ctx.flateStream(new TextEncoder().encode(text)));
+      contents.insert(lastOwn + 1, wrap('Q\n'));
+      contents.insert(0, wrap(`q ${plain(fit.fit)} 0 0 ${plain(fit.fit)} ${plain(fit.dx)} ${plain(fit.dy)} cm\n`));
+    }
+  }
+  page.setMediaBox(0, 0, fit.box.w, fit.box.h);
+  page.setCropBox(0, 0, fit.box.w, fit.box.h);
+  // boxes beyond the new page would make some viewers show the old edges
+  for (const key of ['TrimBox', 'BleedBox', 'ArtBox']) page.node.delete(PDFName.of(key));
+}
+
+/** Moves and scales the annotations a page came with, by the same numbers as its drawing. */
+function scaleFileAnnots(page: PDFPage, ref: PageRef, doc: EditorDoc) {
+  const fit = resizeFit(ref, doc);
+  if (!fit) return;
+  scaleAnnots(page, fit.fit, fit.dx, fit.dy);
+}
+
+/** Moves and scales every annotation on a page by the same numbers as its drawing. */
+function scaleAnnots(page: PDFPage, fit: number, tx: number, ty: number) {
+  const annots = page.node.Annots();
+  if (!annots) return;
+  for (let i = 0; i < annots.size(); i++) {
+    const annot = annots.lookupMaybe(i, PDFDict);
+    if (!annot) continue;
+    scalePairs(annot.lookupMaybe(PDFName.of('Rect'), PDFArray), fit, tx, ty);
+    scalePairs(annot.lookupMaybe(PDFName.of('QuadPoints'), PDFArray), fit, tx, ty);
+    scalePairs(annot.lookupMaybe(PDFName.of('Vertices'), PDFArray), fit, tx, ty);
+    const ink = annot.lookupMaybe(PDFName.of('InkList'), PDFArray);
+    if (ink) for (let k = 0; k < ink.size(); k++) scalePairs(ink.lookupMaybe(k, PDFArray), fit, tx, ty);
+  }
+}
+
+/** Scales and moves a flat [x y x y ...] array, the way a page's boxes are written. */
+function scalePairs(list: PDFArray | undefined, fit: number, tx: number, ty: number) {
+  if (!list) return;
+  for (let i = 0; i + 1 < list.size(); i += 2) {
+    const x = list.lookup(i), y = list.lookup(i + 1);
+    if (!(x instanceof PDFNumber) || !(y instanceof PDFNumber)) continue;
+    list.set(i, PDFNumber.of(Math.round((x.asNumber() * fit + tx) * 10000) / 10000));
+    list.set(i + 1, PDFNumber.of(Math.round((y.asNumber() * fit + ty) * 10000) / 10000));
+  }
 }
 
 /**

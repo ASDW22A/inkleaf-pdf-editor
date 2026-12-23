@@ -325,7 +325,7 @@ export class PageView {
   }
 
   async renderPreview(key: string, cssViewport: PageViewport, withForms: boolean, bake: Bake, seeThrough = false) {
-    const vp = pageViewport(this.pdfPage!, cssViewport.scale * PREVIEW_RATIO, cssViewport.rotation, this.ref.crop);
+    const vp = pageViewport(this.pdfPage!, cssViewport.scale * PREVIEW_RATIO, cssViewport.rotation, this.ref.crop, this.ref.resize);
     const canvas = blankCanvas('page-preview');
     if (!(await this.renderInto(canvas, vp, withForms, bake, seeThrough))) return;
     this.el.replaceChild(canvas, this.preview);
@@ -334,7 +334,7 @@ export class PageView {
   }
 
   async renderSharp(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake, seeThrough = false): Promise<boolean> {
-    const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop);
+    const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop, this.ref.resize);
     const canvas = blankCanvas('page-base');
     if (!(await this.renderInto(canvas, vp, withForms, bake, seeThrough))) {
       release(canvas);
@@ -353,7 +353,7 @@ export class PageView {
    * the moment it is.
    */
   async renderKept(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake, baked: readonly Annot[], seeThrough = false): Promise<KeptRender | null> {
-    const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop);
+    const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop, this.ref.resize);
     const canvas = blankCanvas('page-base');
     if (!(await this.renderInto(canvas, vp, withForms, bake, seeThrough))) {
       release(canvas);
@@ -424,7 +424,8 @@ export class PageView {
     const page = this.pdfPage;
     if (!page) return;
     const crop = this.ref.crop;
-    const key = `${viewport.scale.toFixed(4)}:${viewport.rotation}:${crop ? `${crop.x},${crop.y},${crop.w},${crop.h}` : ''}`;
+    const resize = this.ref.resize;
+    const key = `${viewport.scale.toFixed(4)}:${viewport.rotation}:${crop ? `${crop.x},${crop.y},${crop.w},${crop.h}` : ''}:${resize ? `${resize.w},${resize.h}` : ''}`;
     if (this.textKey === key && this.textPage === page) return;
     this.clearText();
     this.textKey = key;
@@ -652,7 +653,7 @@ export class Viewer extends EventTarget {
         view = new PageView(ref);
         this.views.set(ref.id, view);
         this.observer.observe(view.el);
-      } else if (view.ref.rotation !== ref.rotation || view.ref.crop !== ref.crop) {
+      } else if (view.ref.rotation !== ref.rotation || view.ref.crop !== ref.crop || view.ref.resize !== ref.resize) {
         view.renderedKey = '';
         view.previewKey = '';
         view.viewport = null;
@@ -1084,7 +1085,7 @@ export class Viewer extends EventTarget {
     // a source swapped out (OCR), or a display copy put in its place, means
     // the page object is stale, and so is everything drawn from it
     if (view.pdfPage && view.pdfDoc === pdf) {
-      view.viewport = pageViewport(view.pdfPage, this.scale, rotation, view.ref.crop);
+      view.viewport = pageViewport(view.pdfPage, this.scale, rotation, view.ref.crop, view.ref.resize);
       return view.viewport;
     }
     view.renderedKey = '';
@@ -1092,7 +1093,7 @@ export class Viewer extends EventTarget {
     return pdf.getPage(view.ref.index + 1).then((page) => {
       view.pdfPage = page;
       view.pdfDoc = pdf;
-      view.viewport = pageViewport(page, this.scale, rotation, view.ref.crop);
+      view.viewport = pageViewport(page, this.scale, rotation, view.ref.crop, view.ref.resize);
       return view.viewport;
     });
   }

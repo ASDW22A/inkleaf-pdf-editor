@@ -67,14 +67,50 @@ export async function readPageInfo(pdf: PDFDocumentProxy): Promise<PageInfo[]> {
  * doesn't export its viewport class, so a crop borrows the constructor from
  * an ordinary viewport.
  */
-export function pageViewport(page: PDFPageProxy, scale: number, rotation: number, crop?: { x: number; y: number; w: number; h: number } | null): PageViewport {
+/**
+ * The viewport a page is drawn with: its own box, its crop, or the size a
+ * Resize gave it. A resized page draws what is on it scaled to fit that size
+ * and centred in it. That is done by drawing a larger area at a larger scale:
+ * the content keeps its place inside the page, the page shows the size it was
+ * given, and everything laid over the page (its words, its marks) comes from
+ * this one viewport, so it moves with the content.
+ */
+export function pageViewport(
+  page: PDFPageProxy,
+  scale: number,
+  rotation: number,
+  crop?: { x: number; y: number; w: number; h: number } | null,
+  resize?: { w: number; h: number } | null,
+): PageViewport {
   const vp = page.getViewport({ scale, rotation });
-  if (!crop) return vp;
+  if (!crop && !resize) return vp;
   const Viewport = vp.constructor as new (options: object) => PageViewport;
+  const [x0, y0, x1, y1] = page.view as [number, number, number, number];
+  const source = crop ?? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  const userUnit = (page as unknown as { userUnit?: number }).userUnit ?? 1;
+  if (!resize) {
+    return new Viewport({
+      viewBox: [source.x, source.y, source.x + source.w, source.y + source.h],
+      userUnit,
+      scale,
+      rotation,
+      offsetX: 0,
+      offsetY: 0,
+      dontFlip: false,
+    });
+  }
+  // the size chosen is the size seen, so a page shown on its side takes that
+  // box the other way round
+  const sideways = rotation % 180 !== 0;
+  const target = sideways ? { w: resize.h, h: resize.w } : { w: resize.w, h: resize.h };
+  const fit = Math.min(target.w / source.w, target.h / source.h);
+  const offX = (target.w - source.w * fit) / 2;
+  const offY = (target.h - source.h * fit) / 2;
+  const box = { x: source.x - offX / fit, y: source.y - offY / fit, w: target.w / fit, h: target.h / fit };
   return new Viewport({
-    viewBox: [crop.x, crop.y, crop.x + crop.w, crop.y + crop.h],
-    userUnit: (page as unknown as { userUnit?: number }).userUnit ?? 1,
-    scale,
+    viewBox: [box.x, box.y, box.x + box.w, box.y + box.h],
+    userUnit,
+    scale: scale * fit,
     rotation,
     offsetX: 0,
     offsetY: 0,
