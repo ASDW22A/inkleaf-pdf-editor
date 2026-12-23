@@ -185,6 +185,10 @@ jobs:
         timeout-minutes: 12
         run: npm run test:undrawable-text
 
+      - name: Ctrl+C and Ctrl+V copy a page in the strip
+        timeout-minutes: 12
+        run: npm run test:page-keys
+
       - name: The upstream sync fails loudly instead of passing quietly
         run: npm run test:upstream-sync
       - name: The watermark window, with a signature as the mark

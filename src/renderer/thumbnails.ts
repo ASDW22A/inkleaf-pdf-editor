@@ -168,6 +168,17 @@ export class Thumbnails extends EventTarget {
         this.dispatchEvent(new CustomEvent('delete', { detail: this.targets(id) }));
         return;
       }
+      // Copy and paste mean a page here, because the strip has the focus and
+      // the pages are what it holds. Everywhere else the same keys mean the
+      // selected text or object, which is why this is caught on the thumbnail
+      // and not for the whole window.
+      const command = e.ctrlKey || e.metaKey;
+      if (command && !e.altKey && !e.shiftKey && (e.key === 'c' || e.key === 'C' || e.key === 'v' || e.key === 'V')) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.dispatchEvent(new CustomEvent(e.key.toLowerCase() === 'c' ? 'copy-pages' : 'paste-pages', { detail: this.targets(id) }));
+        return;
+      }
       this.onKey(id, e);
     });
     el.addEventListener('dragstart', (e) => {
