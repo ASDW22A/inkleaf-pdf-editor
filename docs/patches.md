@@ -1,3 +1,39 @@
+## Editing a line keeps what sits over it - unversioned
+
+- **Behaviour:** editing a line of the page's own text now leaves the comments,
+  links, form fields and other apps' stamps that sit over it exactly as they
+  were, on screen and in the saved file. Before, the box the save puts round the
+  old words went in as a redaction box, and a redaction box takes out every
+  annotation it touches: editing one line silently deleted the link on it, the
+  comment over it and the form field beside it, with no warning - gone from the
+  file while still on screen. They are kept where they are rather than
+  re-anchored: the edit changes the words, and moving somebody else's annotation
+  to follow text that reflowed is a guess about what they meant. A redaction box
+  still takes them with it, since what sits under one must not survive in the
+  file at all.
+- **Adaptation:** `RedactJob` grew `eraseAnnots` (`src/renderer/core.ts`), the
+  boxes that take annotations out with them; `redactionJobs` fills it with
+  redaction boxes only, while an edit's cover and the Edit object tool's delete
+  boxes go on in `rects`, which clear the page's own drawing. The core's
+  `redact_page_edits` takes them as its fourth list and hands that one to
+  `remove_annotations` instead of `rects`; `redact_page` passes its boxes to
+  both, so the plain redaction path is unchanged. `notesClearOfRedactions` now
+  drops comments only for a redaction box, not for an edit's cover or for a
+  replaced picture's.
+- **Tests prove:** `tests/text-edit-keeps-annotations.mjs` (21 checks in the
+  app: a fixture with a link, a comment and a form field over one line; the edit
+  really is a `replace` mark whose cover reaches all three; the saved file still
+  has the link with its URI, the comment with its text, and the field with its
+  name and value still listed in the form, while the old words are gone and the
+  new ones are there; and a redaction box over the same line still takes all
+  three with it). In the core,
+  `a_text_edit_takes_out_the_line_and_leaves_the_annotations_over_it` and
+  `a_redaction_box_still_takes_the_annotations_it_covers_with_it` in
+  `core/src/redact_doc.rs`. On the unfixed tree the app test fails its four
+  "still in the saved file" checks with `{"annots":[],"fields":[]}`.
+- **Not done:** a link whose anchor text is edited keeps its box where the text
+  was; it does not follow the new words. Nothing is re-anchored, and the edit is
+  never refused.
 
 ## The feel of selecting and dragging - unversioned
 
