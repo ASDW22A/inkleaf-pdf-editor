@@ -400,6 +400,14 @@ class Writer {
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
+    if (a.border && a.border.width > 0) {
+      const pad = a.size * TEXT_PAD;
+      const [x, y] = frameToUser(a, -pad, height + pad);
+      page.drawRectangle({
+        x, y, width: width + pad * 2, height: height + pad * 2,
+        borderColor: color(a.border.color), borderWidth: a.border.width, opacity, rotate: degrees(a.angle),
+      });
+    }
     const missing = new Set<FontScript>();
     // True when a run's codes would not give its letters back. Each run is
     // judged on its own: a line that mixes directions is written run by run in
@@ -651,6 +659,17 @@ class Writer {
       const pad = a.size * TEXT_PAD;
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
+    }
+
+    // A Text box's frame: the same box the background fills, stroked into the
+    // page itself, so the border is part of the file and prints with it.
+    if (a.border && a.border.width > 0) {
+      const pad = a.size * TEXT_PAD;
+      const [x, y] = frameToUser(a, -pad, height + pad);
+      page.drawRectangle({
+        x, y, width: width + pad * 2, height: height + pad * 2,
+        borderColor: color(a.border.color), borderWidth: a.border.width, opacity, rotate: degrees(a.angle),
+      });
     }
 
     // Bold a face doesn't have is imitated the usual way, by outlining the

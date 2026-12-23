@@ -16,6 +16,8 @@ export const TIPS: Record<string, { key?: string; text: string }> = {
   hand: { key: 'H', text: msg('Drag the page around. Hold Space to do this with any tool.') },
   'edit-text': { key: 'E', text: msg('Click a line in the PDF and retype it. The old words are removed from the file when you save.') },
   text: { key: 'T', text: msg('Click anywhere on the page and type.') },
+  typewriter: { text: msg('Click anywhere and type. The words stay where you put them, with nothing drawn round them.') },
+  textbox: { text: msg('Drag a box, then type inside it. The words wrap to the box, and a line goes round it.') },
   pen: { key: 'P', text: msg('Draw freehand, like with a pen.') },
   highlight: { key: 'M', text: msg('Drag across text to highlight it.') },
   rect: { key: 'R', text: msg('Drag to draw a rectangle. Click Shapes to pick an ellipse, line, arrow, cloud, polygon or callout instead.') },
