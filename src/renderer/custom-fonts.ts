@@ -10,6 +10,8 @@
 import { msg } from '../shared/i18n';
 import type { Font as FontkitFont } from '@pdf-lib/fontkit';
 import { logCaught } from './debug-log';
+import { hasUnicodeCmap, withCmap } from './font-cmap';
+import { glyphMapForPdf } from './font-cmap-pdf';
 
 export interface Face {
   key: string;
@@ -213,6 +215,7 @@ export async function documentFont(
   fetchFile: () => Promise<Uint8Array>,
   check: { text: string; width: number; size: number },
   style: { bold: boolean; italic: boolean },
+  file?: () => Uint8Array | undefined,
 ): Promise<DocumentFont> {
   const key = `doc:${srcId}:${stripSubset(postscriptName)}`;
   let family = families.get(key);
@@ -237,6 +240,17 @@ export async function documentFont(
   }
   // the same face object the rest of the app picks (pickFace hands back this
   // one), so what is loaded here is what an edit is drawn with
+  // A subset has no cmap: fontkit can open it but cannot read it as letters,
+  // so every edit fell back to a standard font. The file knows the map - its
+  // own /ToUnicode and /CIDToGIDMap - so it is written back into the program
+  // before anything reads it.
+  if (!hasUnicodeCmap(bytes)) {
+    const source = file?.();
+    if (source?.length) {
+      const map = await glyphMapForPdf(source, postscriptName).catch(() => new Map<number, number>());
+      if (map.size) bytes = withCmap(bytes, map);
+    }
+  }
   const face = family.faces[0];
   face.load = async () => bytes;
   await loadFace(family, face);
