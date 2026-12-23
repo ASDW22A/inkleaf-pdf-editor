@@ -121,7 +121,7 @@ export type MenuCommand =
   | 'watermark' | 'background' | 'remove-watermark' | 'remove-background'
   | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'crop-drag' | 'uncrop-page' | 'uncrop-all' | 'form-builder' | 'link'
   | 'combine-files' | 'object-filter-all' | 'object-filter-text' | 'object-filter-image' | 'object-filter-shape' | 'object-filter-shading'
-  | 'toggle-ribbon' | 'mode-continuous' | 'mode-spread' | 'mode-single' | 'reading-rtl' | 'check-updates' | 'default-app' | 'secure-share' | 'receive-code' | 'receive-file' | 'show-comments' | 'show-bookmarks' | 'show-fields' | 'show-a11y'
+  | 'toggle-ribbon' | 'mode-continuous' | 'mode-spread' | 'mode-single' | 'reading-rtl' | 'read-mode' | 'text-viewer' | 'ruler' | 'snapshot' | 'add-bookmark' | 'check-updates' | 'default-app' | 'secure-share' | 'receive-code' | 'receive-file' | 'show-comments' | 'show-bookmarks' | 'show-fields' | 'show-a11y'
   | 'toggle-autosave' | 'open-backups' | 'open-github' | 'open-discord' | 'open-reddit' | 'report-problem' | 'donate' | 'get-started'
   | 'convert-to-pdf' | 'convert-from-pdf' | 'web-to-pdf' | 'scan-to-pdf' | 'repair' | 'pdf-to-pdfa'
   | 'ai-summarize' | 'ai-translate' | 'ai-ask' | 'ai-settings' | 'all-tools' | 'unlock' | 'language' | 'terms' | 'privacy'
@@ -327,6 +327,8 @@ export interface InkleafApi {
   /** Writes this printer's settings back, so they are there next time. */
   savePrinterSettings?(name: string, settings: Record<string, unknown>): Promise<{ ok: boolean }>;
   printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
+  /** Puts a picture, as PNG bytes, on the system clipboard (Snapshot): the size it took, or null. */
+  copyImage?(data: Uint8Array): Promise<{ width: number; height: number } | null>;
   /** Puts pages, as a PDF, on the app's own page clipboard. */
   copyPages?(data: Uint8Array, count: number): Promise<{ ok: boolean }>;
   /** What the page clipboard holds, or null when it is empty. */

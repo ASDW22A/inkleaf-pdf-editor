@@ -79,8 +79,9 @@ const TABS: Tab[] = [
         row: [
           { label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' },
           { label: msg('Select'), icon: 'mouse-pointer-2', tool: 'select', key: 'V' },
-          // Foxit's Snapshot (copy a piece of the page as a picture)
-          { label: msg('Snapshot'), icon: 'camera', gap: true },
+          // Foxit's Snapshot: drag a box over the page and that piece goes to
+          // the clipboard as a picture
+          { label: msg('Snapshot'), icon: 'camera', command: 'snapshot' },
         ],
       },
       {
@@ -90,8 +91,9 @@ const TABS: Tab[] = [
           { label: msg('Cut'), icon: 'scissors', command: 'cut', key: 'Ctrl+X' },
           { label: msg('Copy'), icon: 'copy', command: 'copy', key: 'Ctrl+C' },
           { label: msg('Duplicate'), icon: 'layers', command: 'duplicate', key: 'Ctrl+D' },
-          // Foxit's Bookmark (add the current view as a bookmark)
-          { label: msg('Bookmark'), icon: 'bookmark', gap: true },
+          // Foxit's Bookmark: the page you are on, where you are on it, added
+          // to the file's own outline
+          { label: msg('Bookmark'), icon: 'bookmark', command: 'add-bookmark' },
         ],
       },
       {
@@ -400,10 +402,10 @@ const TABS: Tab[] = [
         // something you toggle while reading, so it sits with the reading tools
         label: msg('Reading'),
         row: [
-          { label: msg('Read Mode'), icon: 'book-open', gap: true },
+          { label: msg('Read Mode'), icon: 'book-open', command: 'read-mode' },
           { label: msg('Reverse'), icon: 'arrow-right-left', command: 'reading-rtl' },
-          { label: msg('Text Viewer'), icon: 'file-text', gap: true },
-          { label: msg('Ruler'), icon: 'ruler', gap: true },
+          { label: msg('Text Viewer'), icon: 'file-text', command: 'text-viewer' },
+          { label: msg('Ruler'), icon: 'ruler', command: 'ruler' },
         ],
       },
       {

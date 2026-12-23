@@ -54,6 +54,10 @@ import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } 
 import { setupRail } from './rail';
 import { isPinned, itemOf, openCustomize, renderQat, togglePinned, type QatItem } from './qat';
 import { createRibbon, type Ribbon } from './ribbon';
+import { ReadMode } from './read-mode';
+import { Ruler } from './ruler';
+import { Snapshot } from './snapshot';
+import { TextView } from './text-view';
 import { confirmDialog, h, hydrateIcons, icon, imageFileToDataUrl, localizeStatic, isModalOpen, liveStatus, modal, pickImage, richText, toast, toastHook } from './ui';
 import { EnhancedView, NEUTRAL, enhancePanel, enhancedCopy, isNeutral, type Enhance } from './enhance';
 import { Viewer } from './viewer';
@@ -288,6 +292,19 @@ let userName = '';
 const comments = new CommentsPanel($('#comments'), editor, viewer, getDoc, () => userName);
 const bookmarks = new OutlinePanel($('#bookmarks'), viewer, getDoc, { busy: withBusy, progress });
 new NotePopup(editor, viewer, getDoc);
+
+// The View tab's reading tools and the Home tab's Snapshot. Each is its own
+// small module; this is what ties it to the window, the document and the
+// ribbon: Read Mode gives the page the screen, Text Viewer puts the page's
+// words beside it, Ruler measures the page, and Snapshot copies a piece of it.
+const readMode = new ReadMode($('#app'), () => {
+  updateRibbon();
+  requestAnimationFrame(() => viewer.layout());
+});
+const textView = new TextView(getDoc, viewer, () => updateRibbon());
+$('#workspace').append(textView.el);
+const ruler = new Ruler(viewer, $('#viewport'));
+const snapshot = new Snapshot(viewer, $('#viewport'), () => updateRibbon());
 
 // a font finishing loading changes how text measures and looks
 onFontsChanged(() => {
@@ -705,6 +722,9 @@ function updateChrome() {
   updatePager();
   renderTabs();
   updateRibbon();
+  // the panel that reads the page follows the document, and the ruler the page
+  textView.refresh();
+  ruler.schedule();
   reportDocumentState();
   engine?.notify();
 }
@@ -2424,6 +2444,14 @@ async function run(command: Command) {
     case 'donate': return api.openExternal(DONATE_URL || REPO_URL);
     case 'show-comments': return showSide('comments');
     case 'show-bookmarks': return showSide('bookmarks');
+    case 'add-bookmark':
+      // the page you are on, where you are on it: the panel is where it lands
+      showSide('bookmarks');
+      return void bookmarks.addHere();
+    case 'read-mode': return readMode.toggle();
+    case 'text-viewer': return textView.toggle();
+    case 'ruler': return ruler.toggle();
+    case 'snapshot': return snapshot.toggle();
     case 'show-fields': return showSide('fields');
     case 'show-a11y': return showSide('a11y');
     case 'check-updates': return api.checkForUpdates();
@@ -3480,6 +3508,9 @@ function updateRibbon() {
     if (FORM_DATA.has(command)) disabled = !xfaOf(doc);
     b.disabled = disabled;
     const on = command === `mode-${viewer.mode}` || (command === 'reading-rtl' && viewer.rtl) || command === `theme-${currentTheme}`
+      || (command === 'read-mode' && readMode.active)
+      || (command === 'text-viewer' && textView.open)
+      || (command === 'ruler' && ruler.shown)
       || (command === 'toggle-sidebar' && !$('#app').classList.contains('sidebar-hidden'))
       || (command === 'toggle-inspector' && !$('#app').classList.contains('inspector-hidden'))
       || (command.startsWith('object-filter-') && !!doc && editor.tool === 'object' && command === `object-filter-${editor.objectFilter}`);
@@ -3835,6 +3866,8 @@ function updateToolButtons() {
 
 /** A tool button, from the rail or the ribbon. */
 function chooseTool(tool: Tool) {
+  // Snapshot is a one-shot tool of its own: picking a tool leaves it
+  if (snapshot.active) snapshot.set(false);
   if (tool === 'sign') void startSign();
   else if (tool === 'image') void startImage();
   else editor.setTool(tool);
@@ -3980,10 +4013,23 @@ pageInput.addEventListener('change', () => {
 });
 pageInput.addEventListener('keydown', (e) => e.key === 'Enter' && pageInput.blur());
 
-viewer.addEventListener('pagechange', updatePager);
+viewer.addEventListener('pagechange', () => {
+  updatePager();
+  // the text panel and the ruler both show the page you are on
+  textView.refresh();
+  ruler.schedule();
+});
 viewer.addEventListener('zoom', () => {
   $('#zoom-label').textContent = `${Math.round(viewer.scale * 100)}%`;
   if (editor.text.active) editor.text.layout();
+  ruler.schedule();
+});
+
+// Read Mode gives the screen to the page; Esc gives it back, without asking.
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !readMode.active || isModalOpen()) return;
+  e.preventDefault();
+  readMode.set(false);
 });
 
 // --- keyboard shortcuts ---------------------------------------------------------------------
