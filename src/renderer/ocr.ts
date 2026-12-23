@@ -16,6 +16,8 @@ import type { PageRef } from './types';
 import { h, icon, modal } from './ui';
 import { BUILT_IN_OCR, LANGUAGES as ALL_LANGUAGES, languageLabel, languageName } from '../shared/languages';
 import { logCaught } from './debug-log';
+import { textLayerPdf, type Layer, type LayerLine } from './ocr-layer';
+import { loadScriptFace } from './script-fonts';
 
 /** Every language text recognition can read, by its Tesseract code. */
 const LANGUAGES = ALL_LANGUAGES.filter((l) => l.ocr).map((l) => ({ code: l.ocr!, name: languageName(l.name), native: l.native, label: languageLabel(l) }));
@@ -124,6 +126,46 @@ async function ask(doc: EditorDoc, currentPageId: string | null): Promise<Choice
   return { langs, pages };
 }
 
+/** Tesseract's blocks, as the lines and words the text layer is written from. */
+interface FoundWord { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }
+interface FoundLine { words?: FoundWord[]; baseline?: { y0: number }; bbox: { y1: number } }
+interface FoundBlock { paragraphs?: { lines?: FoundLine[] }[] }
+
+function layerLines(blocks: readonly FoundBlock[] | null | undefined): LayerLine[] {
+  const lines: LayerLine[] = [];
+  for (const block of blocks ?? []) {
+    for (const para of block.paragraphs ?? []) {
+      for (const line of para.lines ?? []) {
+        const words = (line.words ?? []).map((w) => ({ text: w.text, ...w.bbox }));
+        // a line without a baseline of its own sits on the bottom of its box
+        if (words.length) lines.push({ words, baseline: line.baseline?.y0 ?? line.bbox.y1 });
+      }
+    }
+  }
+  return lines;
+}
+
+/** The faces the text layer is written with: the app's own, one per script. */
+const faces = new Map<boolean, Promise<Uint8Array>>();
+
+function faceBytes(arabic: boolean): Promise<Uint8Array> {
+  const script = arabic ? 'arabic' : 'latin';
+  let bytes = faces.get(arabic);
+  if (!bytes) {
+    bytes = (async () => {
+      const face = await loadScriptFace(script, false, false);
+      if (face && !face.unusable) return face.bytes ?? face.load();
+      // a face that cannot go into a file still leaves the layer to be written:
+      // the symbol font has these letters too
+      const fallback = await loadScriptFace('symbols', false, false);
+      if (!fallback || fallback.unusable) throw new Error(`no font for ${script}`);
+      return fallback.bytes ?? fallback.load();
+    })();
+    faces.set(arabic, bytes);
+  }
+  return bytes;
+}
+
 /** Draws a page upright, as you see it, for reading. */
 async function picture(doc: EditorDoc, ref: PageRef): Promise<HTMLCanvasElement> {
   const page = await doc.sources.get(ref.src)!.pdf.getPage(ref.index + 1);
@@ -189,7 +231,7 @@ export async function recognise(doc: EditorDoc, currentPageId: string | null, pr
     try {
       if (failed) throw failed.reason;
       await Promise.all(workers.map((w) => w.setParameters({ user_defined_dpi: String(DPI) })));
-      const found: (Uint8Array | null)[] = new Array(total).fill(null);
+      const found: (Layer | null)[] = new Array(total).fill(null);
       let words = 0;
       let next = 0;
       reading();
@@ -197,23 +239,28 @@ export async function recognise(doc: EditorDoc, currentPageId: string | null, pr
         while (next < total) {
           const i = next++;
           const canvas = await picture(doc, choice.pages[i]);
-          const { data } = await worker.recognize(canvas, { pdfTextOnly: true, pdfTitle: doc.name }, { pdf: true, text: true });
+          const width = canvas.width;
+          const height = canvas.height;
+          // the words and where they sit, rather than Tesseract's own PDF: its
+          // text layer comes back upside down for a line written right to left
+          const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
           canvas.width = canvas.height = 0;
           done++;
           reading();
           const text = data.text ?? '';
           words += text.split(/\s+/).filter(Boolean).length;
-          if (text.trim() && data.pdf) found[i] = new Uint8Array(data.pdf as ArrayLike<number>);
+          const lines = layerLines(data.blocks);
+          if (text.trim() && lines.length) found[i] = { width, height, lines };
         }
       }));
 
       // results per source file, in page order, so each file is rebuilt once
-      const layers = new Map<string, { ref: PageRef; pdf: Uint8Array }[]>();
+      const layers = new Map<string, { ref: PageRef; layer: Layer }[]>();
       choice.pages.forEach((ref, i) => {
-        const pdf = found[i];
-        if (!pdf) return;
+        const layer = found[i];
+        if (!layer) return;
         const list = layers.get(ref.src) ?? [];
-        list.push({ ref, pdf });
+        list.push({ ref, layer });
         layers.set(ref.src, list);
       });
 
@@ -223,8 +270,8 @@ export async function recognise(doc: EditorDoc, currentPageId: string | null, pr
       for (const [srcId, list] of layers) {
         const source = doc.sources.get(srcId)!;
         const out = await PDFDocument.load(source.bytes, { updateMetadata: false, parseSpeed: PDF_LIB_STEP });
-        for (const { ref, pdf } of list) {
-          const [layer] = await out.embedPdf(pdf, [0]);
+        for (const { ref, layer } of list) {
+          const [overlay] = await out.embedPdf(await textLayerPdf(layer, { face: faceBytes }), [0]);
           const page = out.getPage(ref.index);
           const [x0, y0, x1, y1] = source.pages[ref.index].view;
           const rotation = doc.displayRotation(ref);
@@ -235,7 +282,7 @@ export async function recognise(doc: EditorDoc, currentPageId: string | null, pr
           // the page's own coordinates
           const origin: Record<number, [number, number]> = { 0: [x0, y0], 90: [x1, y0], 180: [x1, y1], 270: [x0, y1] };
           const [x, y] = origin[rotation] ?? [x0, y0];
-          page.drawPage(layer, { x, y, width, height, rotate: degrees(rotation) });
+          page.drawPage(overlay, { x, y, width, height, rotate: degrees(rotation) });
           pages++;
         }
         await doc.replaceSource(srcId, await out.save({ useObjectStreams: true, objectsPerTick: PDF_LIB_STEP }));

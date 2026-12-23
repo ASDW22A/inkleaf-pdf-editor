@@ -93,6 +93,7 @@
     "test:scan-routes": "node scripts/build.mjs && xvfb-run -a node tests/scan-dialog-routes.mjs",
     "test:layout-narrow": "node scripts/build.mjs && xvfb-run -a node tests/layout-narrow.mjs",
     "test:arabic-textlayer": "node scripts/build.mjs && xvfb-run -a node tests/arabic-textlayer.mjs",
+    "test:ocr-arabic": "node --experimental-strip-types tests/ocr-arabic-layer.mjs",
     "test:two-windows": "node scripts/build.mjs && xvfb-run -a node tests/two-windows-same-file.mjs",
     "test:reopen": "node scripts/build.mjs && xvfb-run -a node tests/reopen-last-file.mjs",
     "test:replace-picture": "node scripts/build.mjs && xvfb-run -a node tests/replace-picture.mjs",
