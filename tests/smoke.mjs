@@ -3314,16 +3314,29 @@ async function desktopTest() {
   check('on the page it was on', page, String(await win.evaluate(() => window.__inkleaf.getDoc().pageIndex(window.__inkleaf.viewer.currentPageId))));
 
   // 4. File Explorer's verbs: one start per file, gathered back up
+  // The combine list is part of every combine now: the files, their order, and a
+  // Combine button that starts it. Answering it is what a person does next.
+  const answerCombine = async (expected = []) => {
+    const opened = await win.waitForSelector('.modal-backdrop', { timeout: 20000 }).then(() => true, () => false);
+    if (!opened) return false;
+    const said = await win.locator('.modal').innerText();
+    for (const name of expected) if (!said.includes(name)) return false;
+    await win.click('.modal button:has-text("Combine")');
+    return true;
+  };
   const pagesOf = (file) => Number(execFileSync('python3', ['-c', 'import pypdf,sys;print(len(pypdf.PdfReader(sys.argv[1]).pages))', file]).toString().trim());
   const count = await tabNames(win).then((n) => n.length);
   await Promise.all([
     secondStart(profile, ['--merge', path.join(fixtures, 'table.pdf')], env),
     secondStart(profile, ['--merge', path.join(fixtures, 'sample.pdf')], env),
   ]);
-  check('"Combine" makes one new PDF from the files picked', await waitForTab(win, 'Combined.pdf', 20000));
-  const combinedPages = await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'Combined.pdf')?.pages.length);
+  check('the combine list opens with the files picked', await answerCombine(['sample.pdf', 'table.pdf']));
+  // the list names the document after its first row, which is what the Save
+  // dialog in the Explorer flow starts with too: one rule for both paths
+  check('"Combine" makes one new PDF from the files picked', await waitForTab(win, 'sample+1.pdf', 20000));
+  const combinedPages = await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'sample+1.pdf')?.pages.length);
   check('with every page, in name order', combinedPages === pagesOf(path.join(fixtures, 'sample.pdf')) + pagesOf(path.join(fixtures, 'table.pdf'))
-    && await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'Combined.pdf').dirty), String(combinedPages));
+    && await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'sample+1.pdf').dirty), String(combinedPages));
   // pictures dropped on the icon (or "Make a PDF" on them) become one PDF
   const pic = (name, colour) => {
     const file = path.join(home, name);
@@ -3331,8 +3344,9 @@ async function desktopTest() {
     return file;
   };
   await secondStart(profile, [pic('page-2.png', [200, 30, 30]), pic('page-10.png', [30, 30, 200])], env);
-  check('several pictures at once become one PDF', await waitForTab(win, 'Pictures.pdf', 20000));
-  check('one page each', await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'Pictures.pdf')?.pages.length) === 2);
+  check('the list opens for pictures too', await answerCombine(['page-2.png', 'page-10.png']));
+  check('several pictures at once become one PDF', await waitForTab(win, 'page-2+1.pdf', 20000));
+  check('one page each', await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'page-2+1.pdf')?.pages.length) === 2);
   check('nothing else opened alongside', (await tabNames(win)).length === count + 2, (await tabNames(win)).join(', '));
   // "Print with Inkleaf" opens the print preview
   await secondStart(profile, ['--print', path.join(fixtures, 'form.pdf')], env);
@@ -3509,6 +3523,7 @@ async function ribbonTest() {
   await win.keyboard.press('Escape');
   await stubDialog(app, 'showOpenDialog', [path.join(fixtures, 'sample.pdf'), path.join(fixtures, 'form.pdf')]);
   await win.evaluate(() => { void window.__inkleaf.run('combine-files'); });
+  await answerCombine(['sample.pdf', 'form.pdf']);
   await win.waitForFunction(() => window.__inkleaf.tabCount() === 2, null, { timeout: 15000 }).catch(() => {});
   check('combine files makes one PDF of them', (await win.evaluate(() => window.__inkleaf.getDoc().pages.length)) === 4);
 
