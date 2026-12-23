@@ -2,6 +2,8 @@
 
 Most files here are made by `tests/make_fixtures.py`. The ones below aren't.
 
+- `scan-400.pdf`: a 400 dpi scan of a 4x6 print, stored as a JPEG the way a scanner stores one, so every compression level really does cut it down (300 dpi, 200, 150). `tests/fixtures-src/scan-400.py` writes it (`python3 tests/fixtures-src/scan-400.py`), for `tests/compress-ladder.mjs`. It is the counterweight to `scan.pdf`, which is stored losslessly at 200 dpi and is already smaller than any JPEG of it: no level may touch that one, and the ladder test holds each to its own truth.
+
 - `arabic-fold.pdf`: one Arabic line whose own text layer says what it shows
   (إيجار with U+0625, شقة with U+0634), an English line and a drawing, for the
   replace-and-save test. `tests/fixtures-src/arabic-fold.mjs` writes it
