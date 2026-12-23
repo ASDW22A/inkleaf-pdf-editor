@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -92,10 +93,14 @@ const file = await fixture(path.join(out, 'four.pdf'));
   const after = await pageCount(win);
   check('the document grows by two pages', after === before + 2, `${before} then ${after}`);
 
-  // what is on the page, read from the canvas' own text: the copy sits after
-  // the page it was pasted on, so the order is 1, 2, 1, 2, 3, 4
-  const labels = await win.evaluate(() => [...document.querySelectorAll('.thumb')].map((t) => t.getAttribute('data-page-id')));
-  check('the pages are all there', labels.length === after, `${labels.length}`);
+  // what each page says, read back from the saved file rather than the count:
+  // the copy sits after the page it was pasted on, so the order is 1, 2, 1, 2, 3, 4
+  const bytes = await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes));
+  const saved = path.join(out, 'after-paste.pdf');
+  fs.writeFileSync(saved, Buffer.from(bytes));
+  const said = execFileSync('pdftotext', ['-layout', saved, '-'], { encoding: 'utf8' })
+    .split('\f').map((p) => p.trim().split('\n')[0].trim()).filter(Boolean);
+  check('the pasted pages are the copied ones, in place', said.join('|') === 'Page 1|Page 2|Page 1|Page 2|Page 3|Page 4', said.join('|'));
   check('no page errors', errors.length === 0, errors.join(', '));
   await app.close().catch(() => {});
 }
