@@ -1956,6 +1956,12 @@ async function pastePages(at: number) {
 }
 
 thumbs.addEventListener('delete', (e) => deletePages((e as CustomEvent<string[]>).detail));
+// The strip's own keys: Ctrl+C and Ctrl+V on a focused thumbnail copy and
+// paste pages. Thumbnails.ts catches them before the window's shortcut
+// handler sees them, so text and object copy keep their usual meaning
+// everywhere else.
+thumbs.addEventListener('copy-pages', () => void run('copy-pages'));
+thumbs.addEventListener('paste-pages', () => void run('paste-pages'));
 thumbs.addEventListener('insert-files', async (e) => {
   const { files, index } = (e as CustomEvent<{ files: File[]; index: number }>).detail;
   if (!doc) return;
@@ -1988,8 +1994,8 @@ $('#thumbs').addEventListener('contextmenu', (e) => {
       { label: t('Blank page'), icon: 'file-plus-2', command: 'insert-blank', action: () => run('insert-blank') },
       { label: t('Page from another file…'), icon: 'file-plus', command: 'insert-pdf', action: () => run('insert-pdf') },
     ] },
-    { label: several ? t('Copy {count} pages', { count }) : t('Copy page'), icon: 'copy', command: 'copy-pages', disabled: noPage, action: () => run('copy-pages') },
-    { label: t('Paste page'), icon: 'clipboard-paste', command: 'paste-pages', disabled: noPage, action: () => run('paste-pages') },
+    { label: several ? t('Copy {count} pages', { count }) : t('Copy page'), icon: 'copy', hint: displayShortcut('Mod+C', isMac), command: 'copy-pages', disabled: noPage, action: () => run('copy-pages') },
+    { label: t('Paste page'), icon: 'clipboard-paste', hint: displayShortcut('Mod+V', isMac), command: 'paste-pages', disabled: noPage, action: () => run('paste-pages') },
     'separator',
     { label: several ? t('Delete {count} selected pages', { count }) : t('Delete page'), icon: 'trash-2', command: 'delete-pages', action: () => run('delete-pages') },
     { label: t('Extract pages…'), icon: 'file-output', command: 'extract', action: () => run('extract') },

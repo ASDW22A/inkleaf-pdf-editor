@@ -70,6 +70,7 @@
     "test:close-dialog": "node scripts/build.mjs && xvfb-run -a node tests/close-dialog.mjs",
     "test:missing-face": "node scripts/build.mjs && xvfb-run -a node tests/missing-face.mjs",
     "test:undrawable-text": "node scripts/build.mjs && xvfb-run -a node tests/undrawable-text.mjs",
+    "test:page-keys": "node scripts/build.mjs && xvfb-run -a node tests/page-keys.mjs",
     "test:comments": "esbuild tests/comments-panel.mjs --bundle --platform=node --format=esm --log-level=error --outfile=.test-build/comments-panel.mjs && node .test-build/comments-panel.mjs",
     "test:ai-first": "node scripts/build.mjs && xvfb-run -a node tests/ai-first-run.mjs",
     "test:translate-wrap": "node scripts/build.mjs && xvfb-run -a node tests/translate-wrap.mjs",
