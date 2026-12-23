@@ -83,6 +83,9 @@ check('Escape closes the list', (await rows().count()) === 0);
 check('and opens nothing', (await tabs()) === before, `${await tabs()} tabs, was ${before}`);
 
 check('nothing went wrong in the page', errors.length === 0, errors.join(' | '));
-await app.close();
+// bounded: Playwright's close waits on a window that can still be holding a
+// dialog, and a bare await there hangs the whole job (it did, in CI, for twelve
+// minutes after every check had already passed)
+await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll combine-list checks passed.');
 process.exit(failures ? 1 : 0);
