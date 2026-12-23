@@ -27,6 +27,17 @@ const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-test-'));
 const shots = process.env.INKLEAF_SHOTS;
 
 let failures = 0;
+// The combine list is part of every combine now: the files, their order, and a
+// Combine button that starts it. Answering it is what a person does next.
+async function answerCombine(win, expected = []) {
+  const opened = await win.waitForSelector('.modal-backdrop', { timeout: 20000 }).then(() => true, () => false);
+  if (!opened) return false;
+  const said = await win.locator('.modal').innerText();
+  for (const name of expected) if (!said.includes(name)) return false;
+  await win.click('.modal button:has-text("Combine")');
+  return true;
+}
+
 function check(label, ok, extra = '') {
   console.log(`${ok ? '  ✓' : '  ✗'} ${label}${!ok && extra ? `\n      ${extra}` : ''}`);
   if (!ok) failures++;
@@ -3314,23 +3325,13 @@ async function desktopTest() {
   check('on the page it was on', page, String(await win.evaluate(() => window.__inkleaf.getDoc().pageIndex(window.__inkleaf.viewer.currentPageId))));
 
   // 4. File Explorer's verbs: one start per file, gathered back up
-  // The combine list is part of every combine now: the files, their order, and a
-  // Combine button that starts it. Answering it is what a person does next.
-  const answerCombine = async (expected = []) => {
-    const opened = await win.waitForSelector('.modal-backdrop', { timeout: 20000 }).then(() => true, () => false);
-    if (!opened) return false;
-    const said = await win.locator('.modal').innerText();
-    for (const name of expected) if (!said.includes(name)) return false;
-    await win.click('.modal button:has-text("Combine")');
-    return true;
-  };
   const pagesOf = (file) => Number(execFileSync('python3', ['-c', 'import pypdf,sys;print(len(pypdf.PdfReader(sys.argv[1]).pages))', file]).toString().trim());
   const count = await tabNames(win).then((n) => n.length);
   await Promise.all([
     secondStart(profile, ['--merge', path.join(fixtures, 'table.pdf')], env),
     secondStart(profile, ['--merge', path.join(fixtures, 'sample.pdf')], env),
   ]);
-  check('the combine list opens with the files picked', await answerCombine(['sample.pdf', 'table.pdf']));
+  check('the combine list opens with the files picked', await answerCombine(win, ['sample.pdf', 'table.pdf']));
   // the list names the document after its first row, which is what the Save
   // dialog in the Explorer flow starts with too: one rule for both paths
   check('"Combine" makes one new PDF from the files picked', await waitForTab(win, 'sample+1.pdf', 20000));
@@ -3344,7 +3345,7 @@ async function desktopTest() {
     return file;
   };
   await secondStart(profile, [pic('page-2.png', [200, 30, 30]), pic('page-10.png', [30, 30, 200])], env);
-  check('the list opens for pictures too', await answerCombine(['page-2.png', 'page-10.png']));
+  check('the list opens for pictures too', await answerCombine(win, ['page-2.png', 'page-10.png']));
   check('several pictures at once become one PDF', await waitForTab(win, 'page-2+1.pdf', 20000));
   check('one page each', await win.evaluate(() => window.__inkleaf.allDocs().find((d) => d.name === 'page-2+1.pdf')?.pages.length) === 2);
   check('nothing else opened alongside', (await tabNames(win)).length === count + 2, (await tabNames(win)).join(', '));
@@ -3523,7 +3524,7 @@ async function ribbonTest() {
   await win.keyboard.press('Escape');
   await stubDialog(app, 'showOpenDialog', [path.join(fixtures, 'sample.pdf'), path.join(fixtures, 'form.pdf')]);
   await win.evaluate(() => { void window.__inkleaf.run('combine-files'); });
-  await answerCombine(['sample.pdf', 'form.pdf']);
+  await answerCombine(win, ['sample.pdf', 'form.pdf']);
   await win.waitForFunction(() => window.__inkleaf.tabCount() === 2, null, { timeout: 15000 }).catch(() => {});
   check('combine files makes one PDF of them', (await win.evaluate(() => window.__inkleaf.getDoc().pages.length)) === 4);
 
