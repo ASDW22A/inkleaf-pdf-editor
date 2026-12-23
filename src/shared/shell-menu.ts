@@ -64,7 +64,7 @@ export function suggestedName(verb: ShellVerb, files: string[]): string {
 
 // --- what Inkleaf was started with ---------------------------------------------------------------
 
-export type LaunchIntent = 'open' | ShellVerb | 'print' | 'compress';
+export type LaunchIntent = 'open' | ShellVerb | 'merge' | 'print' | 'compress';
 
 export interface ShellLaunch {
   /** Started at sign-in: no window, just the tray icon. */
@@ -77,8 +77,10 @@ export interface ShellLaunch {
 }
 
 const INTENTS: Record<string, LaunchIntent> = {
-  // --merge is what the first version of the menu used for the same thing
-  '--merge': 'combine',
+  // --merge is what the first version of the menu used: an older install can
+  // still have that key until the app rewrites the menu, and it keeps the
+  // behaviour it had (one combined document, opened, not saved)
+  '--merge': 'merge',
   '--combine': 'combine',
   '--convert': 'convert',
   '--print': 'print',

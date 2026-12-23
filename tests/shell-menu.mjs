@@ -67,7 +67,7 @@ const isFile = (f) => !f.endsWith('.missing') && !/[\\/]$/.test(f) && f !== 'C:\
 const launch = (args) => parseShellLaunch(args, 1, isFile);
 const one = launch(['Inkleaf.exe', '--combine', 'C:\\scans\\page one.pdf']);
 check('a flag and a file', one.intent === 'combine' && one.files.length === 1, JSON.stringify(one));
-check('--merge still means Combine', launch(['Inkleaf.exe', '--merge', 'a.pdf']).intent === 'combine');
+check('--merge is its own intent, and still a combine', launch(['Inkleaf.exe', '--merge', 'a.pdf']).intent === 'merge');
 check('--convert is its own intent', launch(['Inkleaf.exe', '--convert', 'a.docx']).intent === 'convert');
 check('nothing at all is a plain start', launch(['Inkleaf.exe']).intent === 'open');
 check('Chromium switches are ignored', launch(['Inkleaf.exe', '--allow-file-access-from-files', 'a.pdf']).files.length === 1);

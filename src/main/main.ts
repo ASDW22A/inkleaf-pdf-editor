@@ -19,7 +19,7 @@ function mainMark(name: string) {
 }
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DesktopSettings, OpenedFile, RecentFile, SessionState, ShellJobRequest, ThemeSetting } from '../shared/api';
+import type { CombineRequest, DesktopSettings, OpenedFile, RecentFile, SessionState, ShellJobRequest, ThemeSetting } from '../shared/api';
 import type { WindowCommand } from '../shared/commands';
 import { buildMenu } from './menu';
 import { catalog, loadLocale } from './locale';
@@ -155,6 +155,8 @@ interface WindowContext {
   pendingFiles: OpenedFile[];
   /** A right-click menu job, held like pendingFiles until the page is listening. */
   pendingJobs: ShellJobRequest[];
+  /** Combine requests, held like pendingFiles until the page is listening. */
+  pendingCombines: CombineRequest[];
   /** Menu commands to run once the page is listening ("Open a PDF…" from the taskbar). */
   pendingMenu: string[];
   /** Quiet lines to say once the page is listening (last session's file is gone, say). */
@@ -330,6 +332,7 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
     ready: false,
     pendingFiles: fileToOpen ? [fileToOpen] : [],
     pendingJobs: [],
+    pendingCombines: [],
     pendingMenu: [],
     pendingNotices: waitingNotices.splice(0),
     onDisk: new Map<string, string>(),
@@ -680,9 +683,33 @@ async function convertFiles(paths: string[]) {
 // File Explorer starts Inkleaf once per selected file; these gather each lot
 // back up. The wait is a quiet gap, not a fixed window: a hundred files take a
 // while to start, and a fixed one would cut the selection in two.
+/** "Combine into one PDF" from the menu: the PDF is made and saved where the dialog says. */
 const combining = new Batcher(600, (files) => void shellJob('combine', files), 8000);
 const converting = new Batcher(600, (files) => void convertFiles(files), 8000);
-const pictures = new Batcher(600, (files) => (files.length > 1 ? void shellJob('combine', files) : files.forEach((f) => void openFromSystem(f))));
+// The app's own two gestures keep the behaviour they had: one combined document,
+// opened and unsaved, so it can be looked at before it is kept. --merge is what an
+// older install's menu key still passes, and several pictures dropped on the icon
+// mean the same thing.
+const opening = new Batcher(900, (files) => void combine(files));
+const pictures = new Batcher(600, (files) => (files.length > 1 ? void combine(files) : files.forEach((f) => void openFromSystem(f))));
+
+/** Makes one new PDF out of several files (PDFs, pictures, documents), in name order, and opens it. */
+async function combine(paths: string[]) {
+  const files: OpenedFile[] = [];
+  for (const p of byName(paths)) {
+    try {
+      files.push({ path: null, name: path.basename(p), data: await readBytes(p) });
+    } catch (err) {
+      dialog.showErrorBox(t('Couldn’t open file'), `${p}\n\n${(err as Error).message}`);
+    }
+  }
+  if (!files.length) return;
+  const allPictures = paths.every(isImage);
+  const request: CombineRequest = { name: allPictures ? t('Pictures.pdf') : t('Combined.pdf'), files };
+  const ctx = targetWindow();
+  if (ctx.ready) ctx.win.webContents.send('combine-files', request);
+  else ctx.pendingCombines.push(request);
+}
 
 /** Files handed to Inkleaf that it has no way to open: said once, by name. */
 function reportUnopenable(paths: string[]) {
@@ -701,6 +728,10 @@ async function handleLaunch(launch: Launch, firstStart: boolean) {
   const { intent, files } = launch;
   if (intent === 'combine') {
     if (files.length) combining.add(files);
+    return;
+  }
+  if (intent === 'merge') {
+    if (files.length) opening.add(files);
     return;
   }
   if (intent === 'convert') {
@@ -1750,6 +1781,7 @@ function registerIpc() {
     ctx.ready = true;
     for (const file of ctx.pendingFiles.splice(0)) ctx.win.webContents.send('open-file', file);
     for (const request of ctx.pendingJobs.splice(0)) ctx.win.webContents.send('shell-job', request);
+    for (const request of ctx.pendingCombines.splice(0)) ctx.win.webContents.send('combine-files', request);
     for (const command of ctx.pendingMenu.splice(0)) ctx.win.webContents.send('menu', command);
     for (const notice of ctx.pendingNotices.splice(0)) ctx.win.webContents.send('app:notice', notice);
   });
