@@ -2,8 +2,12 @@
 # Windows-only rule.
 #
 # It never touches main. The merge lands on the `upstream-sync` branch and a
-# single rolling pull request, so CI decides before anything ships, and a bad
-# upstream change cannot land silently.
+# single rolling pull request, so CI decides before anything ships.
+#
+# A conflict is loud and leaves something to look at: the run fails, and the
+# pull request is still opened with everything upstream changed that applied
+# cleanly, the conflicted paths named as boxes to tick. A sync that brought
+# nothing must never be green.
 name: Upstream sync
 
 on:
@@ -18,6 +22,7 @@ permissions:
 
 env:
   UPSTREAM_REPO: priyanshdas/inkleaf
+  UPSTREAM_URL: https://github.com/priyanshdas/inkleaf.git
   UPSTREAM_BRANCH: main
   SYNC_BRANCH: upstream-sync
   # Paths that must never come back from upstream: this fork ships Windows
@@ -41,32 +46,39 @@ jobs:
 
       - name: Merge upstream, minus the excluded paths
         id: merge
+        env:
+          UPSTREAM_SYNC_CONFLICTS_FILE: ${{ runner.temp }}/conflicts.txt
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git remote add upstream "$UPSTREAM_URL"
           git fetch --no-tags upstream "$UPSTREAM_BRANCH"
           upstream_sha=$(git rev-parse "upstream/${UPSTREAM_BRANCH}")
           echo "upstream=${upstream_sha}" >> "$GITHUB_OUTPUT"
           echo "$EXCLUDE" > "$RUNNER_TEMP/exclude.txt"
+          : > "$RUNNER_TEMP/conflicts.txt"
           # the version upstream is on, so the pull request says what is coming
           git show "upstream/${UPSTREAM_BRANCH}:package.json" > "$RUNNER_TEMP/upstream-package.json"
           echo "version=$(jq -r .version "$RUNNER_TEMP/upstream-package.json")" >> "$GITHUB_OUTPUT"
           echo "was=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
           # Everything that can go wrong happens in this script, which the tests
-          # run against throwaway repositories. A conflict that needs a person
-          # fails this step: a sync that brought nothing must never be green.
-          if scripts/upstream-sync.sh "$upstream_sha" "$RUNNER_TEMP/exclude.txt" "$SYNC_BRANCH"; then
-            if git rev-parse --verify --quiet "$SYNC_BRANCH" > /dev/null; then
-              echo "changed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "changed=false" >> "$GITHUB_OUTPUT"
-            fi
+          # run against throwaway repositories. It exits 0 for a whole merge,
+          # 1 for a run that left nothing behind, and 2 for a part-merge whose
+          # branch and conflicts file are the pull request's payload. This step
+          # never fails on its own: the last step decides, so a conflict still
+          # pushes and opens the pull request before the run goes red.
+          status=0
+          scripts/upstream-sync.sh "$upstream_sha" "$RUNNER_TEMP/exclude.txt" "$SYNC_BRANCH" || status=$?
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          # the branch counts only when it carries a commit main does not have:
+          # a branch left pointing at main is not a sync to push
+          if [ "$(git rev-list --count "main..${SYNC_BRANCH}" 2>/dev/null || echo 0)" -gt 0 ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 1
           fi
+          echo "conflicts=$(grep -c . "$RUNNER_TEMP/conflicts.txt" || true)" >> "$GITHUB_OUTPUT"
 
       - name: Push the sync branch
         if: steps.merge.outputs.changed == 'true'
@@ -78,21 +90,42 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           UPSTREAM_VERSION: ${{ steps.merge.outputs.version }}
           OUR_VERSION: ${{ steps.merge.outputs.was }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
         run: |
           set -euo pipefail
-          {
-            printf 'Merges upstream `%s` into this fork.\n\n' "$UPSTREAM_REPO"
-            printf 'Version: upstream is on `%s`, this fork was on `%s`. ' "$UPSTREAM_VERSION" "$OUR_VERSION"
-            printf 'Merging it takes this fork to the upstream version, and the `v<version>-fork4` release that starts the Windows installer build is cut on main once this lands.\n\n'
-            printf 'Paths kept out of this fork (Windows only):\n\n```\n%s```\n\n' "$EXCLUDE"
-            printf 'Merge this only when every check is green. '
-            printf 'File-level exclusions cannot strip a job out of `ci.yml` or `release.yml`: '
-            printf 'if upstream added a Linux, Android or Flatpak job there, it shows up in the diff and needs trimming by hand.\n'
-          } > body.md
+          scripts/upstream-sync-pr.sh "$RUNNER_TEMP/exclude.txt" "$RUNNER_TEMP/conflicts.txt" "$UPSTREAM_VERSION" "$OUR_VERSION" > body.md
+          if [ "${CONFLICTS:-0}" -gt 0 ]; then
+            title="chore: upstream sync - ${CONFLICTS} path(s) need a hand"
+          else
+            title="chore: upstream sync"
+          fi
           existing=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // ""')
           if [ -n "$existing" ]; then
-            gh pr edit "$existing" --body-file body.md
+            gh pr edit "$existing" --title "$title" --body-file body.md
+            # a conflicted sync is a draft: it cannot be merged until a person
+            # has been through the paths in the body
+            is_draft=$(gh pr view "$existing" --json isDraft --jq .isDraft)
+            if [ "${CONFLICTS:-0}" -gt 0 ] && [ "$is_draft" != "true" ]; then
+              gh pr ready "$existing" --undo
+            elif [ "${CONFLICTS:-0}" -eq 0 ] && [ "$is_draft" = "true" ]; then
+              gh pr ready "$existing"
+            fi
             echo "Refreshed PR #$existing"
+          elif [ "${CONFLICTS:-0}" -gt 0 ]; then
+            gh pr create --draft --base main --head "$SYNC_BRANCH" --title "$title" --body-file body.md
           else
-            gh pr create --base main --head "$SYNC_BRANCH" --title "chore: upstream sync" --body-file body.md
+            gh pr create --base main --head "$SYNC_BRANCH" --title "$title" --body-file body.md
           fi
+
+      - name: Fail when the sync did not finish
+        if: steps.merge.outputs.status != '0'
+        env:
+          STATUS: ${{ steps.merge.outputs.status }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          if [ "${CONFLICTS:-0}" -gt 0 ]; then
+            echo "::error::${CONFLICTS} path(s) upstream changed conflict with this fork. What applied cleanly is on the ${SYNC_BRANCH} branch and in the open pull request; the conflicted paths keep this fork's version and are listed there to finish by hand."
+          else
+            echo "::error::The upstream sync failed (exit ${STATUS}) and nothing was merged. See the log above for what stopped it."
+          fi
+          exit 1
