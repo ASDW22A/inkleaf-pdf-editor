@@ -258,10 +258,11 @@ const TABS: Tab[] = [
         label: msg('Mark up'),
         row: [
           { label: msg('Highlight'), icon: 'highlighter', tool: 'highlight', key: 'M' },
-          // Foxit's underline, strikeout and squiggly text markup
-          { label: msg('Underline'), icon: 'underline', gap: true },
-          { label: msg('Strike'), icon: 'strikethrough', gap: true },
-          { label: msg('Squiggly'), icon: 'tilde', gap: true },
+          // Foxit's underline, strikeout and squiggly text markup: a line under
+          // the selected words, through them, or a wavy one under them
+          { label: msg('Underline'), icon: 'underline', command: 'underline-text' },
+          { label: msg('Strike'), icon: 'strikethrough', command: 'strike-text' },
+          { label: msg('Squiggly'), icon: 'tilde', command: 'squiggly-text' },
         ],
       },
       {
