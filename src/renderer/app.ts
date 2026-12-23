@@ -2504,7 +2504,7 @@ async function run(command: Command) {
 // --- the bigger tools --------------------------------------------------------------------
 
 /** Every file as a PDF: PDFs as they are, pictures and documents converted first. */
-async function toPdfs(files: { name: string; data: Uint8Array }[]) {
+async function toPdfs(files: { name: string; data?: Uint8Array }[]) {
   const { convertToPdf } = await import('./to-pdf');
   const pdfs: { name: string; data: Uint8Array }[] = [];
   const notes = new Set<string>();
@@ -2572,10 +2572,20 @@ async function readFileAt(file: string): Promise<Uint8Array> {
  */
 async function whenNoModal(): Promise<void> {
   let waited = 0;
+  let told = false;
   while (isModalOpen()) {
     await new Promise((r) => setTimeout(r, 200));
     waited += 200;
-    if (waited % 30_000 === 0) console.warn('a right-click job is waiting for an open dialog to close');
+    // a dialog the app is waiting on stays in front of the work, and the work
+    // is the person's own right-click: say why nothing has happened yet
+    if (!told && waited >= 10_000) {
+      told = true;
+      // name the dialog: "something is in the way" is not a thing a person can act on
+      const open = document.querySelector('.modal .modal-title, .modal h2')?.textContent?.trim();
+      toast(open
+        ? t('Close “{title}” and the PDF will be made.', { title: open })
+        : t('Close the dialog on screen and the PDF will be made.'), 'info', 8000);
+    }
   }
 }
 
