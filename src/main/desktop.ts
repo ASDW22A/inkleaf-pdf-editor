@@ -475,18 +475,33 @@ function updateJumpList() {
 
 // --- settings --------------------------------------------------------------------------------
 
+/** Whether the section is in the registry right now, not only switched on. */
+async function explorerMenuWritten(): Promise<boolean> {
+  if (!explorerMenuSupported()) return false;
+  try {
+    await run('reg', ['query', 'HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.pdf\\shell\\Inkleaf']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function desktopState(): Promise<DesktopSettingsState> {
   const settings = desktopSettings();
   const login = await loginState().catch(() => ({ on: settings.startAtLogin, blocked: false }));
+  const explorerMenu = explorerMenuSupported();
   return {
     ...settings,
     // what the system will actually do, which can differ after a change in Task Manager
     startAtLogin: login.on,
     startupBlocked: login.blocked,
+    // switched on and not there is the one state worth saying out loud: the
+    // registry write was refused, or it has not happened yet
+    explorerMenuWritten: explorerMenu && settings.explorerMenu ? await explorerMenuWritten() : false,
     supports: {
       startAtLogin: true,
       tray: true,
-      explorerMenu: explorerMenuSupported(),
+      explorerMenu,
     },
     platform: process.platform,
     downloads: downloadsFolder(),

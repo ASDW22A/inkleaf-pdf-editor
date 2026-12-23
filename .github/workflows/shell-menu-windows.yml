@@ -1,0 +1,165 @@
+# The right-click menu, on the one system it exists on.
+#
+# The check this exists for is the upgrade: a machine that has been running an
+# older Inkleaf has Combine, Print, Compress and Make a PDF at the top level of
+# its menu, and the new build has to leave a single Inkleaf section and none of
+# those behind. Nobody would do that by hand more than once.
+#
+# The old entries are seeded directly (that is exactly what 3.5.0 wrote), the
+# new installer is installed over them, and the app is launched once so the
+# writing happens the way it really happens. If a window cannot start on the
+# runner, the same writer is run from the built module instead, and the run
+# says so: the registry is still proven, only the launch is not.
+
+name: The right-click menu on Windows
+
+on:
+  pull_request:
+    paths:
+      - 'src/shared/shell-menu.ts'
+      - 'src/main/desktop.ts'
+      - 'src/main/main.ts'
+      - 'build/installer.nsh'
+      - 'build/**'
+      - '.github/workflows/shell-menu-windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: shell-menu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Build the installer under test
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Seed the menu an older build leaves behind
+        shell: pwsh
+        run: |
+          $reg = @'
+          Windows Registry Editor Version 5.00
+
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf.Combine]
+          "MUIVerb"="Combine into one PDF with InkLeaf PDF"
+          "MultiSelectModel"="Player"
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf.Combine\command]
+          @="\"C:\\old\\Inkleaf.exe\" --merge \"%1\""
+
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf.Print]
+          "MUIVerb"="Print with InkLeaf PDF"
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf.Print\command]
+          @="\"C:\\old\\Inkleaf.exe\" --print \"%1\""
+
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf.Compress]
+          "MUIVerb"="Compress with InkLeaf PDF"
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf.Compress\command]
+          @="\"C:\\old\\Inkleaf.exe\" --compress \"%1\""
+
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\image\shell\Inkleaf.MakePdf]
+          "MUIVerb"="Make a PDF with InkLeaf PDF"
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\image\shell\Inkleaf.MakePdf\command]
+          @="\"C:\\old\\Inkleaf.exe\" --combine \"%1\""
+
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.docx\shell\Inkleaf.MakePdf]
+          "MUIVerb"="Make a PDF with InkLeaf PDF"
+          [HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.docx\shell\Inkleaf.MakePdf\command]
+          @="\"C:\\old\\Inkleaf.exe\" --combine \"%1\""
+          '@
+          $path = Join-Path $env:RUNNER_TEMP 'old-menu.reg'
+          # .reg files are UTF-16 with a byte-order mark
+          [System.IO.File]::WriteAllText($path, $reg, [System.Text.UnicodeEncoding]::new($false, $true))
+          reg import $path
+          if ($LASTEXITCODE -ne 0) { throw 'could not seed the old menu' }
+          "seeded: $((Get-ChildItem 'HKCU:\Software\Classes\SystemFileAssociations\.pdf\shell').PSChildName -join ', ')"
+
+      - name: Install the new build over it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter '*Setup*.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'no installer was built' }
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Inkleaf.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'the installer did not put Inkleaf.exe anywhere under Programs' }
+          "installed: $($exe.FullName)"
+
+      - name: Launch it once, so the menu is written the way it really is
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Inkleaf.exe' | Select-Object -First 1
+          $proc = Start-Process -FilePath $exe.FullName -ArgumentList '--hidden' -PassThru
+          # the menu is written three seconds after the window is up
+          Start-Sleep -Seconds 25
+          $written = Test-Path 'HKCU:\Software\Classes\Inkleaf\ContextMenus\Pdf\shell\1Combine'
+          if ($written) {
+            "the app wrote the menu itself"
+          } else {
+            Write-Host '::warning::the app did not write the menu itself on this runner; running the same writer from the built module instead'
+          }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          if (-not $written) {
+            $env:EXE = $exe.FullName
+            npx esbuild src/shared/shell-menu.ts --bundle --format=cjs --platform=node --outfile=out/shell-menu.cjs
+            node -e "const { shellMenuReg } = require('./out/shell-menu.cjs'); const fs = require('fs'); fs.writeFileSync('out/menu.reg', '\ufeff' + shellMenuReg({ program: process.env.EXE, on: true, labels: { section: 'Inkleaf', convert: 'Convert to PDF', combine: 'Combine into one PDF' } }), 'utf16le');"
+            if ($LASTEXITCODE -ne 0) { throw 'the writer could not be run' }
+            reg import out/menu.reg
+            if ($LASTEXITCODE -ne 0) { throw 'the writer produced a .reg that Windows refused' }
+          }
+
+      - name: The old entries are gone and the section is there
+        shell: pwsh
+        run: |
+          $fail = 0
+          function Assert($what, $ok, $detail) {
+            if ($ok) { "  ok $what" } else { "::error::$what ($detail)"; $script:fail++ }
+          }
+
+          $pdf = (Get-ChildItem 'HKCU:\Software\Classes\SystemFileAssociations\.pdf\shell' -ErrorAction SilentlyContinue).PSChildName
+          Assert 'the PDF menu holds only Inkleaf' (($pdf -join ',') -eq 'Inkleaf') "found: $($pdf -join ', ')"
+          foreach ($old in @('Inkleaf.Combine', 'Inkleaf.Print', 'Inkleaf.Compress')) {
+            Assert "$old is gone" (-not ($pdf -contains $old)) "found: $($pdf -join ', ')"
+          }
+          foreach ($type in @('image', '.docx')) {
+            $kids = (Get-ChildItem "HKCU:\Software\Classes\SystemFileAssociations\$type\shell" -ErrorAction SilentlyContinue).PSChildName
+            Assert "$type holds only Inkleaf" (($kids -join ',') -eq 'Inkleaf') "found: $($kids -join ', ')"
+          }
+
+          Assert 'the section has Convert' (Test-Path 'HKCU:\Software\Classes\Inkleaf\ContextMenus\Documents\shell\1Convert\command') 'Documents\shell\1Convert\command is missing'
+          Assert 'the section has Combine' (Test-Path 'HKCU:\Software\Classes\Inkleaf\ContextMenus\Documents\shell\2Combine\command') 'Documents\shell\2Combine\command is missing'
+          Assert 'a PDF gets Combine only' ((Test-Path 'HKCU:\Software\Classes\Inkleaf\ContextMenus\Pdf\shell\1Combine\command') -and -not (Test-Path 'HKCU:\Software\Classes\Inkleaf\ContextMenus\Pdf\shell\1Convert')) 'the PDF definition is wrong'
+          $anchor = Get-ItemProperty 'HKCU:\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf'
+          Assert 'the PDF anchor points at the PDF items' ($anchor.ExtendedSubCommandsKey -eq 'Inkleaf\ContextMenus\Pdf') "points at: $($anchor.ExtendedSubCommandsKey)"
+          $cmd = (Get-ItemProperty 'HKCU:\Software\Classes\Inkleaf\ContextMenus\Documents\shell\2Combine\command').'(default)'
+          Assert 'Combine runs the app on the file it was given' ($cmd -like '*--combine*') "runs: $cmd"
+
+          if ($fail -gt 0) { throw "$fail check(s) failed" }
+
+      - name: Uninstalling takes every key with it
+        shell: pwsh
+        run: |
+          $uninstall = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Uninstall*.exe' | Select-Object -First 1
+          if (-not $uninstall) { throw 'no uninstaller was installed' }
+          Start-Process -FilePath $uninstall.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 10
+          $left = @()
+          foreach ($key in @('HKCU:\Software\Classes\Inkleaf\ContextMenus', 'HKCU:\Software\Classes\SystemFileAssociations\.pdf\shell\Inkleaf', 'HKCU:\Software\Classes\SystemFileAssociations\image\shell\Inkleaf')) {
+            if (Test-Path $key) { $left += $key }
+          }
+          if ($left.Count -gt 0) { throw "the uninstaller left: $($left -join ', ')" }
+          "the uninstaller removed every key it added"

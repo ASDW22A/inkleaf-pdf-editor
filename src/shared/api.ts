@@ -98,6 +98,11 @@ export interface DesktopSettings {
 export interface DesktopSettingsState extends DesktopSettings {
   /** Starting at sign-in was switched off in the system's own settings. */
   startupBlocked: boolean;
+  /**
+   * Whether the right-click menu is really in the registry right now, not just
+   * switched on: a refused write leaves the switch on and the menu missing.
+   */
+  explorerMenuWritten: boolean;
   supports: { startAtLogin: boolean; tray: boolean; explorerMenu: boolean };
   platform: string;
   downloads: string;

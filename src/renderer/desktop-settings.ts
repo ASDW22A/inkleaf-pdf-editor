@@ -7,7 +7,7 @@
 
 import { t } from '../shared/i18n';
 import type { DesktopSettings, DesktopSettingsState } from '../shared/api';
-import { h, modal, toast } from './ui';
+import { h, icon, modal, toast } from './ui';
 
 export async function desktopSettingsDialog(): Promise<void> {
   const api = window.inkleaf;
@@ -97,6 +97,11 @@ export async function desktopSettingsDialog(): Promise<void> {
       row('explorerMenu',
         t('Add InkLeaf PDF to the right-click menu'),
         t('An Inkleaf section on PDFs, pictures and documents: convert one to PDF, or combine several into one. Printing and compressing are in the app. On Windows 11 it’s under “Show more options”, and the section isn’t offered when more than 100 files are selected.')),
+      // switched on and not in the registry: say so here rather than leave
+      // someone right-clicking a file and finding nothing
+      ...(state.explorerMenu && !state.explorerMenuWritten
+        ? [h('p', { class: 'field-hint warn' }, icon('info'), t('Windows hasn’t taken the menu yet. InkLeaf PDF writes it when it starts; if it stays missing, restart File Explorer.'))]
+        : []),
     )] : []),
   );
   show();
