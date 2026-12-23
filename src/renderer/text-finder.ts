@@ -469,6 +469,8 @@ export function originalFamily(doc: EditorDoc, view: PageView, run: TextRun): Pr
           async () => (await core.fontFile(source.bytes, view.ref.index, run.fontName)).data,
           { text: run.str, width: run.width, size: run.size },
           { bold: run.bold, italic: run.italic },
+          // the file itself, for the character map a subset left out
+          () => source.bytes,
         ).catch(() => ({ family: null, reason: 'unreadable' as const }));
     familyLookups.set(run, pending);
   }

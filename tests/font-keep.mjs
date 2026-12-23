@@ -263,7 +263,11 @@ async function runCase(name, file, { text, y = 760, x = 72, size = 12, keep = 'o
   const got = faceName(edited.font);
   note('the edited line is drawn in', `${edited.font} at ${edited.size}`);
   const kept = own.includes(got);
-  const told = saved.warnings.some((w) => own.some((f) => w.includes(f)));
+  // the save names the font it left in the words a person reads - "Liberation
+  // Serif" - while the file itself calls it "LiberationSerif": the same font,
+  // so the comparison drops the spaces and the punctuation between words
+  const flat = (text) => text.replace(/[\s\-_.]/g, '').toLowerCase();
+  const told = saved.warnings.some((w) => own.some((f) => flat(w).includes(flat(f))));
   if (keep === 'any') { note('nothing to keep: the file had no program for this line', got); return { kept, told, got, own }; }
   if (keep === 'must') check(`the edited line keeps its font (${own.join(' / ')})`, kept, `it came out in ${edited.font}`);
   else check(`the edited line is in the file's own font, or the save named the font it left (${own.join(' / ')})`, kept || told, `it came out in ${edited.font}, and the save said ${JSON.stringify(saved.warnings)}`);
