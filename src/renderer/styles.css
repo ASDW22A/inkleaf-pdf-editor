@@ -4636,6 +4636,7 @@ html.mobile .wm-preview { position: static; }
   border: 1px dashed var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   pointer-events: none;
+}
 /* --- the page windows (page-arrange.ts) and attachments (attachments.ts) ---
    Foxit's Organize windows: a grid of pages you drag, a page swapped for a page
    out of another file, two documents woven together, and the files a PDF
