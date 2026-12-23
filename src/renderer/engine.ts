@@ -130,7 +130,7 @@ async function pageImage(index: number, width: number): Promise<string> {
   if (!doc || !ref) throw new Error('No such page');
   const page = await doc.sources.get(ref.src)!.pdf.getPage(ref.index + 1);
   const rotation = doc.displayRotation(ref);
-  const viewport = pageViewport(page, width / doc.displaySize(ref).width, rotation, ref.crop);
+  const viewport = pageViewport(page, width / doc.displaySize(ref).width, rotation, ref.crop, ref.resize);
   const canvas = document.createElement('canvas');
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);

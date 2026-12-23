@@ -378,6 +378,12 @@ export interface PageRef {
   rotation: number;
   /** Visible area, in the page's user space, when cropped in Inkleaf. */
   crop?: Box;
+  /**
+   * The size the page was given by Resize, in points as it is shown (after
+   * rotation). What is on the page is scaled to fit it and centred; the file
+   * gets that size as the page's own box when it is saved.
+   */
+  resize?: { w: number; h: number };
 }
 
 export type FormValue = string | boolean;
