@@ -813,6 +813,8 @@ class Writer {
           width: lw,
           height: lh,
           rotate: degrees(a.angle),
+          // only a see-through picture needs a graphics state of its own
+          ...(a.opacity !== undefined && a.opacity < 1 ? { opacity: a.opacity } : {}),
         });
         break;
       }

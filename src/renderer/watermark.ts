@@ -333,6 +333,7 @@ export function watermarkMarks(doc: EditorDoc, ref: PageRef, raw: Watermark | nu
       // the box is what the turned picture covers; this says what shape it is
       ratio: naturalWidth / naturalHeight,
       asset: picture.asset,
+      opacity: w.opacity,
     };
     ids.push(mark);
   };

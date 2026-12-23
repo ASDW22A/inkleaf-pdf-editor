@@ -320,6 +320,8 @@ function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
 
 function drawImage(ctx: CanvasRenderingContext2D, a: ImageAnnot, img: CanvasImageSource | undefined) {
   const { lw, lh } = imageLocalSize(a);
+  // a watermark's picture is drawn as see-through as its words are
+  if (a.opacity !== undefined && a.opacity < 1) ctx.globalAlpha *= a.opacity;
   ctx.translate(a.x + a.w / 2, a.y + a.h / 2);
   ctx.rotate(a.angle * RAD);
   ctx.scale(1, -1);

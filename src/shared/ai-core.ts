@@ -172,6 +172,13 @@ export function mockAnswer(request: AiRequest): string {
   // the not-found path: a question that says so is answered with the token, the
   // way a real model answers when the document has nothing to say
   if (question && /notfound/i.test(question[1])) return 'NOT_FOUND';
+  // asked a second time, held to the document: this model owns up and says the
+  // document does not answer it, which is what the panel must then show
+  const strict = request.prompt.includes('Do not use anything you know from elsewhere');
+  if (question && /general knowledge/i.test(question[1]) && strict) return 'NOT_FOUND';
+  // the model that ignores the document and answers from memory: the panel has
+  // to say the answer points at no page here, not show it as the file's own
+  if (question && /general knowledge/i.test(question[1])) return 'Paris is the capital of France, and the Eiffel Tower is 330 metres tall.';
   if (question && request.prompt.includes('<document name=')) {
     const sent = (request.prompt.match(/\[Page \d+\]/g) ?? []).length;
     return `You asked: ${question[1]}\n\n- The total is **18,450 rupees** (p. 1).\n- Pages sent: ${sent}.`;
