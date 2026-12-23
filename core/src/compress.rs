@@ -31,7 +31,13 @@ pub enum Level {
 }
 
 struct Settings {
-    /// Longest side an image may keep, in pixels.
+    /// The resolution a picture is cut down to, in dpi across the page it sits
+    /// on: a 400 dpi scan of an A4 page has 400 x 11.7 = 4677 pixels on its long
+    /// side, and that is what gets compared with this. Fixed pixel caps used to
+    /// stand here, which meant the same cap was 150 dpi on A4 and 250 dpi on a
+    /// postcard - the number in the dialog was not the number on the page.
+    target_dpi: f64,
+    /// Longest side an image may keep when the page it sits on is not known.
     max_side: u32,
     jpeg_quality: u8,
     /// Re-encode JPEGs that are already small enough, at the lower quality.
@@ -43,11 +49,11 @@ struct Settings {
 impl Level {
     fn settings(self) -> Settings {
         match self {
-            // 2338px is 200 dpi across an A4 page's long side, 1754px is 150,
-            // so each level is a step down from the one before it
-            Level::Light => Settings { max_side: 3000, jpeg_quality: 85, requality_jpegs: false, flate_photos_to_jpeg: false },
-            Level::Balanced => Settings { max_side: 2338, jpeg_quality: 80, requality_jpegs: true, flate_photos_to_jpeg: true },
-            Level::Strong => Settings { max_side: 1754, jpeg_quality: 70, requality_jpegs: true, flate_photos_to_jpeg: true },
+            // 300 dpi is where a scan stops getting better on a screen and on
+            // most printers, 200 is the usual compromise, 150 is small and soft
+            Level::Light => Settings { target_dpi: 300.0, max_side: 3000, jpeg_quality: 85, requality_jpegs: false, flate_photos_to_jpeg: false },
+            Level::Balanced => Settings { target_dpi: 200.0, max_side: 2338, jpeg_quality: 80, requality_jpegs: true, flate_photos_to_jpeg: true },
+            Level::Strong => Settings { target_dpi: 150.0, max_side: 1754, jpeg_quality: 70, requality_jpegs: true, flate_photos_to_jpeg: true },
         }
     }
 }
@@ -236,7 +242,7 @@ fn ascii_hex(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Tries to make one image stream smaller. Returns the replacement if it is.
-fn shrink_image(doc: &Document, stream: &Stream, s: &Settings) -> Option<Stream> {
+fn shrink_image(doc: &Document, stream: &Stream, s: &Settings, max_side: u32) -> Option<Stream> {
     let dict = &stream.dict;
     if !name_is(dict, b"Subtype", b"Image") {
         return None;
@@ -294,12 +300,12 @@ fn shrink_image(doc: &Document, stream: &Stream, s: &Settings) -> Option<Stream>
     };
 
     let longest = w.max(h) as u32;
-    let too_big = longest > s.max_side;
+    let too_big = longest > max_side;
     if was_jpeg && !too_big && !s.requality_jpegs {
         return None;
     }
     let (nw, nh, pixels) = if too_big {
-        let scale = s.max_side as f64 / longest as f64;
+        let scale = max_side as f64 / longest as f64;
         let nw = ((w as f64 * scale).round() as usize).max(1);
         let nh = ((h as f64 * scale).round() as usize).max(1);
         (nw, nh, downscale(&pixels, w, h, ch, nw, nh))
@@ -310,8 +316,16 @@ fn shrink_image(doc: &Document, stream: &Stream, s: &Settings) -> Option<Stream>
     // text keeps its edges better a little above the photo quality
     let quality = if !was_jpeg && !looks_like_photo(&pixels, ch) { s.jpeg_quality.max(80) } else { s.jpeg_quality };
     let jpeg = encode_jpeg(&pixels, nw, nh, ch, quality)?;
-    // a re-encode that comes out bigger isn't worth the quality loss
-    if jpeg.len() as f64 > stream.content.len() as f64 * 0.9 {
+    // A picture that really was made smaller in pixels has earned its
+    // re-encode on any gain at all. One that only changed quality has to be
+    // worth the loss, so that keeps the stricter rule: 10% or it is not worth
+    // softening the picture for. (Comparing a downscale against the same 10%
+    // is what threw away a whole level's work on a 300 dpi scan: the picture
+    // got smaller, the file barely did, and the level then reported the size
+    // of the level before it.)
+    let gained = jpeg.len() < stream.content.len();
+    let worth_it = if too_big { gained } else { jpeg.len() as f64 <= stream.content.len() as f64 * 0.9 };
+    if !worth_it {
         return None;
     }
 
@@ -385,6 +399,59 @@ fn merge_duplicates(doc: &mut Document) -> usize {
     count
 }
 
+/// A dictionary, following one reference if that is what it is.
+fn as_dict<'a>(doc: &'a Document, o: &'a Object) -> Option<&'a Dictionary> {
+    match o {
+        Object::Dictionary(d) => Some(d),
+        Object::Reference(id) => doc.get_object(*id).ok()?.as_dict().ok(),
+        _ => None,
+    }
+}
+
+/// A page's box in points, the crop box when it has one.
+fn page_box(doc: &Document, page: &Dictionary) -> Option<(f64, f64)> {
+    for key in [b"CropBox".as_slice(), b"MediaBox".as_slice()] {
+        // the box is usually written in place, but it may be a reference
+        let arr = match page.get(key) {
+            Ok(Object::Array(a)) => Some(a),
+            Ok(Object::Reference(id)) => doc.get_object(*id).ok().and_then(|o| o.as_array().ok()),
+            _ => None,
+        };
+        if let Some(a) = arr {
+            let nums: Vec<f64> = a
+                .iter()
+                .filter_map(|o| o.as_float().ok().map(f64::from).or_else(|| o.as_i64().ok().map(|i| i as f64)))
+                .collect();
+            if nums.len() == 4 {
+                let (w, h) = ((nums[2] - nums[0]).abs(), (nums[3] - nums[1]).abs());
+                if w > 0.0 && h > 0.0 {
+                    return Some((w, h));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The page each picture is shown on, as its long side in points. A picture used
+/// on several pages takes the first; one no page refers to is left out and keeps
+/// the fixed cap.
+fn page_long_sides(doc: &Document) -> HashMap<ObjectId, (f64, f64, f64)> {
+    let mut out: HashMap<ObjectId, (f64, f64, f64)> = HashMap::new();
+    for (_number, page_id) in doc.get_pages() {
+        let Some(page) = doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()) else { continue };
+        let Some((w, h)) = page_box(doc, page) else { continue };
+        let Some(res) = page.get(b"Resources").ok().and_then(|o| as_dict(doc, o)) else { continue };
+        let Some(xo) = res.get(b"XObject").ok().and_then(|o| as_dict(doc, o)) else { continue };
+        for (_name, obj) in xo.iter() {
+            if let Object::Reference(id) = obj {
+                out.entry(*id).or_insert((w.max(h), w, h));
+            }
+        }
+    }
+    out
+}
+
 pub fn compress(doc: &mut Document, level: Level) -> CompressReport {
     let s = level.settings();
     let mut report = CompressReport::default();
@@ -392,9 +459,15 @@ pub fn compress(doc: &mut Document, level: Level) -> CompressReport {
     // 1. images
     let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     let mut replacements: BTreeMap<ObjectId, Stream> = BTreeMap::new();
+    let page_sides = page_long_sides(doc);
     for id in &ids {
         if let Ok(Object::Stream(stream)) = doc.get_object(*id) {
-            if let Some(smaller) = shrink_image(doc, stream, &s) {
+            // the dpi means nothing without the page the picture is shown on
+            let max_side = match page_sides.get(id) {
+                Some(&(long_pt, _, _)) if long_pt > 0.0 => ((s.target_dpi * long_pt / 72.0).round() as u32).max(64),
+                _ => s.max_side,
+            };
+            if let Some(smaller) = shrink_image(doc, stream, &s, max_side) {
                 replacements.insert(*id, smaller);
             }
         }
@@ -527,7 +600,9 @@ mod tests {
         let scan = scanned_page();
         assert!(!looks_like_photo(&scan.decompressed_content().unwrap(), 3), "a page of text isn't a photo");
         for level in [Level::Light, Level::Balanced, Level::Strong] {
-            let smaller = shrink_image(&doc, &scan, &level.settings()).expect("a big lossless scan is shrunk at every level");
+            // no page here, so the fixed cap stands in for the dpi one
+            let settings = level.settings();
+            let smaller = shrink_image(&doc, &scan, &settings, settings.max_side).expect("a big lossless scan is shrunk at every level");
             assert!(name_is(&smaller.dict, b"Filter", b"DCTDecode"));
             assert!(smaller.content.len() * 2 < scan.content.len(), "{level:?}: {} vs {}", smaller.content.len(), scan.content.len());
         }
@@ -544,6 +619,7 @@ mod tests {
         dict.set("BitsPerComponent", Object::Integer(8));
         let mut logo = Stream::new(dict, vec![30u8; 400 * 300 * 3]);
         logo.compress().unwrap();
-        assert!(shrink_image(&doc, &logo, &Level::Balanced.settings()).is_none());
+        let settings = Level::Balanced.settings();
+        assert!(shrink_image(&doc, &logo, &settings, settings.max_side).is_none());
     }
 }
