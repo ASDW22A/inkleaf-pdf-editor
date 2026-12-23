@@ -196,6 +196,9 @@ jobs:
       - name: A right-click job waits for an open dialog to close
         timeout-minutes: 12
         run: npm run test:shellmenu-wait
+      - name: "The combine list: order, page starts, and Escape"
+        timeout-minutes: 12
+        run: npm run test:combineorder-app
 
       - name: The upstream sync fails loudly instead of passing quietly
         run: npm run test:upstream-sync

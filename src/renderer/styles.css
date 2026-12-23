@@ -4579,6 +4579,55 @@ html.mobile .wm-preview { position: static; }
 .ruler-h { box-shadow: 0 1px 0 var(--line); }
 .ruler-v { box-shadow: 1px 0 0 var(--line); }
 
+/* --- the combine list ------------------------------------------------------------------ */
+/* The files in the order they will be merged: a row per file, dragged or moved with its
+   own arrows, with what it will add on the right. The colours are the same tokens the
+   choice rows use, so it reads as part of the same dialog family. */
+.combine { display: flex; flex-direction: column; gap: 10px; }
+.combine-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 2px;
+}
+.combine-row {
+  display: grid;
+  grid-template-columns: 16px 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.combine-row.dragging { opacity: 0.5; }
+.combine-row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.combine-row.drop-after { box-shadow: 0 2px 0 var(--accent); }
+.combine-row-bad { border-color: var(--danger, #c0392b); }
+.combine-grip {
+  width: 10px;
+  height: 18px;
+  cursor: grab;
+  color: var(--ink-3);
+  /* three rows of dots: a handle, not a third arrow */
+  background-image: radial-gradient(currentColor 1px, transparent 1.1px);
+  background-size: 4px 4px;
+  background-position: 1px 2px;
+  opacity: 0.55;
+}
+.combine-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.combine-name { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combine-where { color: var(--ink-3); font-size: 12px; direction: ltr; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combine-pages { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.combine-buttons { display: flex; gap: 4px; }
+.combine-buttons .btn.small { padding: 3px 5px; }
+.combine-buttons .icon { width: 14px; height: 14px; }
+.combine-tools { display: flex; gap: 8px; align-items: center; }
+.combine-total { margin: 0; }
+.combine-note:empty { display: none; }
+
 /* --- Snapshot: the box dragged over the page --------------------------------------------------- */
 .snapshotting .page { cursor: crosshair; }
 .snapshot-box {
@@ -4587,6 +4636,7 @@ html.mobile .wm-preview { position: static; }
   border: 1px dashed var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   pointer-events: none;
+}
 /* --- the page windows (page-arrange.ts) and attachments (attachments.ts) ---
    Foxit's Organize windows: a grid of pages you drag, a page swapped for a page
    out of another file, two documents woven together, and the files a PDF

@@ -31,6 +31,8 @@
     "test:shellmenu": "esbuild tests/shell-menu.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/shell-menu.mjs && node node_modules/.test-build/shell-menu.mjs",
     "test:shellmenu-app": "node scripts/build.mjs && xvfb-run -a node tests/shell-menu-app.mjs",
     "test:shellmenu-wait": "node scripts/build.mjs && xvfb-run -a node tests/shell-menu-wait.mjs",
+    "test:combineorder": "esbuild tests/combine-order.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/combine-order.mjs && node node_modules/.test-build/combine-order.mjs",
+    "test:combineorder-app": "node scripts/build.mjs && xvfb-run -a node tests/combine-order-app.mjs",
     "test:updateflow": "esbuild tests/update-flow.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/update-flow.mjs && node node_modules/.test-build/update-flow.mjs",
     "test:prepare": "esbuild tests/prepare-to-send.mjs --bundle --platform=node --format=esm --external:./ui --external:./core --external:./exporter --log-level=error --outfile=node_modules/.test-build/prepare-to-send.mjs && node node_modules/.test-build/prepare-to-send.mjs",
     "test:safewrite": "esbuild tests/safe-write.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/safe-write.mjs && node node_modules/.test-build/safe-write.mjs",

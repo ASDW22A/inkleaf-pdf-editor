@@ -54,8 +54,12 @@ const methods = await win.evaluate(() => [...document.querySelectorAll('.modal .
 console.log('  methods:', JSON.stringify(methods));
 check('three methods are offered', methods.length === 3, JSON.stringify(methods));
 check('the first keeps the photos and says so', /Photos keep their pixels/.test(methods[0] ?? ''), methods[0] ?? '');
-check('the second says what it does to photos', /caps photos at about 150 dpi/.test(methods[1] ?? ''), methods[1] ?? '');
-check('the third says what it does to photos', /caps photos at about 96 dpi/.test(methods[2] ?? ''), methods[2] ?? '');
+// the numbers are the ones the core uses (Level::settings in
+// core/src/compress.rs): 200 dpi at quality 80, then 150 at 70. They were
+// asserted as 150 and 96, which is what the rows used to claim and what the
+// code had stopped doing.
+check('the second says what it does to photos', /caps photos at 200 dpi/.test(methods[1] ?? '') && /JPEG quality 80/.test(methods[1] ?? ''), methods[1] ?? '');
+check('the third says what it does to photos', /caps photos at 150 dpi/.test(methods[2] ?? '') && /JPEG quality 70/.test(methods[2] ?? ''), methods[2] ?? '');
 check('every one of them says fonts are not touched', methods.every((m) => /fonts are not touched/.test(m)), JSON.stringify(methods));
 check('and none of them claims the result cannot look worse', methods.every((m) => !/without losing quality|perfectly sharp|Best quality|looks the same on screen/i.test(m)), JSON.stringify(methods));
 

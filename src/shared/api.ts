@@ -305,6 +305,8 @@ export interface InkleafApi {
   saveCopy(data: Uint8Array, suggestedName: string, kind: CopyKind, beside?: string, guard?: string[]): Promise<string | null>;
   /** Picks pictures to turn into a PDF. */
   pickImages(): Promise<PickedFile[]>;
+  /** Picks PDFs, pictures and documents for a combine, all at once. */
+  pickCombine?(): Promise<PickedFile[]>;
   /** Picks documents, spreadsheets, slides, text or pictures to turn into PDFs. */
   pickConvertible(): Promise<PickedFile[]>;
   /** Picks an XML or XDP file with a form's data (XFA forms). */

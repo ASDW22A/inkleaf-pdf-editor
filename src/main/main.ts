@@ -1226,6 +1226,25 @@ function registerIpc() {
     }
   });
 
+  /**
+   * The files a combine can be built from: PDFs, pictures and the documents
+   * Inkleaf turns into PDFs, picked in one dialog. Paths come back too, so a
+   * file added twice is recognised rather than listed twice.
+   */
+  ipcMain.handle('file:pick-combine', async (event) => {
+    const ctx = contextFor(event.sender);
+    const result = await dialog.showOpenDialog(ctx.win, {
+      title: t('Add files to combine'),
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: t('PDFs, pictures and documents'), extensions: ['pdf', ...CONVERTIBLE.filter((e) => e !== 'pdf')] },
+        { name: t('All files'), extensions: ['*'] },
+      ],
+    });
+    if (result.canceled) return [];
+    return Promise.all(result.filePaths.map(async (p) => ({ name: path.basename(p), path: p, data: await readBytes(p) })));
+  });
+
   ipcMain.handle('file:pick-pdfs', async (event, title?: unknown) => {
     const ctx = contextFor(event.sender);
     const result = await dialog.showOpenDialog(ctx.win, {

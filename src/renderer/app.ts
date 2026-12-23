@@ -5,6 +5,7 @@ import type { Macro } from './macros';
 import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
 import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type ShellJobRequest, type UpdateState } from '../shared/api';
+import { combineListDialog } from './combine-order';
 import { baseOf } from '../shared/shell-menu';
 import { FindBar } from './find';
 import { SearchPanel } from './search-panel';
@@ -2541,15 +2542,22 @@ async function combinedDoc(pdfs: { name: string; data: Uint8Array }[], name: str
  * "Combine files into one PDF", or several pictures dropped on Inkleaf's icon).
  */
 async function combineFiles(request: CombineRequest) {
-  const { pdfs, notes } = await toPdfs(request.files);
+  // the list is where the job is defined: the files, their order, and what to
+  // add or take out before anything is merged
+  const listed = await combineListDialog({
+    files: request.files.map((f) => ({ name: f.name, data: f.data })),
+    pick: () => (api.pickCombine ? api.pickCombine() : Promise.resolve([])),
+  });
+  if (!listed) return;
+  const { pdfs, notes } = await toPdfs(listed.files);
   if (!pdfs.length) return;
   try {
-    const combined = await combinedDoc(pdfs, request.name);
+    const combined = await combinedDoc(pdfs, listed.name);
     if (!combined) return;
     // it only exists in Inkleaf so far: closing should offer to save it
     combined.markUnsaved();
     addTab(combined);
-    toast(t('{count, plural, one {# file} other {# files}} combined into “{name}”. Save it to keep it.', { count: pdfs.length, name: request.name }), 'info', 7000);
+    toast(t('{count, plural, one {# file} other {# files}} combined into “{name}”. Save it to keep it.', { count: pdfs.length, name: listed.name }), 'info', 7000);
   } catch (err) {
     showError(t('Couldn’t combine the files'), err);
   }
@@ -2607,10 +2615,12 @@ async function runShellJob(request: ShellJobRequest) {
   await whenNoModal();
   const inputs = request.files.map((f) => f.path);
   try {
-    const bytes = request.verb === 'convert' ? await convertForShell(request) : await combineForShell(request);
-    if (bytes) {
+    // the list can name the file as well as order it, so the combine path hands
+    // back the name it settled on rather than the one guessed from the files
+    const made = request.verb === 'convert' ? await convertForShell(request) : await combineForShell(request);
+    if (made) {
       // the dialog starts next to the files it was made from
-      const saved = await api.saveCopy(bytes, request.name, 'pdf', inputs[0], inputs);
+      const saved = await api.saveCopy(made.bytes, made.name, 'pdf', inputs[0], inputs);
       if (saved) toast(t('Saved “{name}”.', { name: baseOf(saved) }), 'success', 5000);
     }
   } catch (err) {
@@ -2622,27 +2632,34 @@ async function runShellJob(request: ShellJobRequest) {
   }
 }
 
-async function convertForShell(request: ShellJobRequest): Promise<Uint8Array | null> {
+async function convertForShell(request: ShellJobRequest): Promise<{ bytes: Uint8Array; name: string } | null> {
   const [file] = request.files;
   if (!file) return null;
   const { convertToPdf } = await import('./to-pdf');
   const data = await readFileAt(file.path);
   const result = await withBusy(t('Converting “{name}”…', { name: file.name }), () => convertToPdf({ name: file.name, data }, progress));
   if (result.notes.length) toast(result.notes.join(' '), 'info', 9000);
-  return result.bytes;
+  return { bytes: result.bytes, name: request.name };
 }
 
-async function combineForShell(request: ShellJobRequest): Promise<Uint8Array | null> {
+async function combineForShell(request: ShellJobRequest): Promise<{ bytes: Uint8Array; name: string } | null> {
   const files: { name: string; data: Uint8Array }[] = [];
   for (const file of request.files) files.push({ name: file.name, data: await readFileAt(file.path) });
-  const { pdfs, notes } = await toPdfs(files);
+  // the same list the app's own combine shows: the order is the person's to
+  // change here too, and the name it returns is the name of the saved file
+  const listed = await combineListDialog({
+    files,
+    pick: () => (api.pickCombine ? api.pickCombine() : Promise.resolve([])),
+  });
+  if (!listed) return null;
+  const { pdfs, notes } = await toPdfs(listed.files);
   if (!pdfs.length) return null;
-  const combined = await combinedDoc(pdfs, request.name);
+  const combined = await combinedDoc(pdfs, listed.name);
   if (!combined) return null;
   const { exportPdf } = await import('./exporter');
   const bytes = (await withBusy(t('Making the PDF…'), async () => exportPdf(combined, undefined, { requireCleanUp: true }))).bytes;
   if (notes.size) toast([...notes].join(' '), 'info', 9000);
-  return bytes;
+  return { bytes, name: listed.name };
 }
 
 async function convertFiles(files: { name: string; data: Uint8Array }[]) {

@@ -20,6 +20,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -64,6 +68,12 @@ async function saved(name, ms = 60000) {
 // --- Combine: two PDFs and a picture, plus a file it cannot use -------------------------------
 {
   const { app, win, errors } = await launch(['--combine', fixture('photo.pdf'), fixture('scan.pdf'), fixture('ocr-arabic-line.png'), zip]);
+  // the list is where the job is defined now: the files in merge order, with a
+  // Combine button that starts it
+  await win.waitForSelector('.modal', { timeout: 30000 });
+  const listed = await win.locator('.modal').innerText();
+  check('the combine list opens with the files in it', /photo\.pdf/.test(listed) && /scan\.pdf/.test(listed), listed.slice(0, 200));
+  await win.click('.modal button:has-text("Combine")');
   // in name order the picture comes first, so the PDF is named after it
   const expected = 'ocr-arabic-line+2.pdf';
   let file = null;
@@ -82,7 +92,7 @@ async function saved(name, ms = 60000) {
     check('and no tab was opened for it', await win.locator('.tab').count() === 0);
   }
   check('nothing went wrong in the page', errors.length === 0, errors.join(' | '));
-  await app.close();
+  await closeApp(app);
 }
 
 // --- Convert: one Word file becomes its own name as a PDF --------------------------------------
@@ -97,7 +107,7 @@ async function saved(name, ms = 60000) {
   }
   check('and opens no tab', await win.locator('.tab').count() === 0);
   check('nothing went wrong in the page', errors.length === 0, errors.join(' | '));
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll right-click checks passed.');
