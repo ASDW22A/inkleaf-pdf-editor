@@ -908,17 +908,16 @@ async function ocrAndCompressTest() {
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
 
-  ({ app, win, errors } = await launch(path.join(fixtures, 'photo.pdf')));
+  ({ app, win, errors } = await launch(path.join(fixtures, 'photo.pdf'), { env: { INKLEAF_SAVE_COPY_TO: out } }));
   await waitForPages(win);
   await win.evaluate(() => { void window.__inkleaf.run('compress'); });
   await modalButton(win, 'Compress');
-  await win.waitForSelector('.modal .result-sizes', { timeout: 60000 });
-  await modalButton(win, 'Open in a new tab');
-  await win.waitForFunction(() => window.__inkleaf.tabCount() === 2, null, { timeout: 30000 });
-  const sizes = await win.evaluate(() => {
-    const doc = window.__inkleaf.getDoc();
-    return doc.sources.get(doc.mainSource).bytes.length;
-  });
+  // Compress asks where the copy goes; this launch answers with a folder, so
+  // the copy is the file that lands there
+  const copyPath = path.join(out, 'photo (compressed).pdf');
+  await win.waitForFunction(() => !document.querySelector('.modal'), null, { timeout: 60000 });
+  for (let i = 0; i < 60 && !fs.existsSync(copyPath); i++) await win.waitForTimeout(250);
+  const sizes = fs.existsSync(copyPath) ? fs.statSync(copyPath).size : 0;
   const original = fs.statSync(path.join(fixtures, 'photo.pdf')).size;
   check('compress makes the photo PDF much smaller', sizes * 4 < original, `${original} → ${sizes}`);
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
