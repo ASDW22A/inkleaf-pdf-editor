@@ -92,7 +92,12 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   };
 
   const estimateLine = h('p', { class: 'field-hint estimate' }, t('Working out the size…'));
+  // set when none of the three settings can take anything out: the window then
+  // says so once, in one sentence, instead of printing the same number three
+  // times with no explanation
+  let nothingToTakeOut = false;
   const showEstimate = async () => {
+    if (nothingToTakeOut) return;
     try {
       // the number is the real one: the compression is run on a copy of the
       // export and the result is measured, so the window never promises a size
@@ -127,13 +132,20 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
   // measured one after another so the three compressions do not fight for the
   // same core while the window is open; each row fills in as its own lands
   const measureAll = async () => {
+    let helps = false;
     for (const which of ['light', 'balanced', 'strong'] as CompressLevel[]) {
       try {
         const { report } = await estimateFor(which);
         fillRow(which, report);
+        if (report.before - report.after >= 1024) helps = true;
       } catch {
         failRow(which);
+        helps = true;
       }
+    }
+    if (!helps) {
+      nothingToTakeOut = true;
+      estimateLine.textContent = t('This file is already as small as it can be: none of the three settings makes it smaller.');
     }
   };
 
