@@ -5,6 +5,7 @@ import type { Macro } from './macros';
 import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
 import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type ShellJobRequest, type UpdateState } from '../shared/api';
+import { combineListDialog } from './combine-order';
 import { baseOf } from '../shared/shell-menu';
 import { FindBar } from './find';
 import { SearchPanel } from './search-panel';
@@ -2541,15 +2542,22 @@ async function combinedDoc(pdfs: { name: string; data: Uint8Array }[], name: str
  * "Combine files into one PDF", or several pictures dropped on Inkleaf's icon).
  */
 async function combineFiles(request: CombineRequest) {
-  const { pdfs, notes } = await toPdfs(request.files);
+  // the list is where the job is defined: the files, their order, and what to
+  // add or take out before anything is merged
+  const listed = await combineListDialog({
+    files: request.files.map((f) => ({ name: f.name, data: f.data })),
+    pick: () => (api.pickCombine ? api.pickCombine() : Promise.resolve([])),
+  });
+  if (!listed) return;
+  const { pdfs, notes } = await toPdfs(listed.files);
   if (!pdfs.length) return;
   try {
-    const combined = await combinedDoc(pdfs, request.name);
+    const combined = await combinedDoc(pdfs, listed.name);
     if (!combined) return;
     // it only exists in Inkleaf so far: closing should offer to save it
     combined.markUnsaved();
     addTab(combined);
-    toast(t('{count, plural, one {# file} other {# files}} combined into “{name}”. Save it to keep it.', { count: pdfs.length, name: request.name }), 'info', 7000);
+    toast(t('{count, plural, one {# file} other {# files}} combined into “{name}”. Save it to keep it.', { count: pdfs.length, name: listed.name }), 'info', 7000);
   } catch (err) {
     showError(t('Couldn’t combine the files'), err);
   }
