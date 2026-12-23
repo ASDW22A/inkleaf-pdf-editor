@@ -311,9 +311,14 @@ function encodable(font: PDFFont, text: string): boolean {
   } catch {
     return false;
   }
-  const fk = (font as unknown as { embedder?: { font?: { characterSet?: Set<number> } } }).embedder?.font;
+  // fontkit lists a font's characters as an Array; an earlier fontkit, and
+  // pdf-lib's own embedders, give a Set. Reading only one of the two shapes
+  // threw inside a save that was meant to stop and ask.
+  const fk = (font as unknown as { embedder?: { font?: { characterSet?: Set<number> | number[] } } }).embedder?.font;
   if (!fk?.characterSet) return true;
-  return [...text].every((ch) => /\s/.test(ch) || fk.characterSet!.has(ch.codePointAt(0)!));
+  const set = fk.characterSet;
+  const has = Array.isArray(set) ? (cp: number) => set.includes(cp) : (cp: number) => (set as Set<number>).has(cp);
+  return [...text].every((ch) => /\s/.test(ch) || has(ch.codePointAt(0)!));
 }
 
 /** Everything that needs per-file caching while one PDF is being written. */
@@ -435,7 +440,11 @@ class Writer {
         if (run.face?.bytes) {
           const fakeBold = a.bold && !run.face.bold;
           const fakeItalic = a.italic && !run.face.italic;
-          got = (await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic })).letters;
+          const drawn = await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
+          got = drawn.letters;
+          // a box on the page under letters the file claims to hold is the
+          // same harm as a missing face, so it stops the save too
+          if (drawn.boxes) unreadable = true;
         } else if (run.text.trim()) {
           if (run.pending) missing.add(run.pending);
           const font = await this.standardFont({ ...a, text: run.text });
@@ -486,7 +495,7 @@ class Writer {
    */
   private async drawShapedRun(page: PDFPage, run: TextRun, font: PDFFont, o: {
     x: number; y: number; size: number; angle: number; ink: RGB; opacity: number; fakeBold: boolean; fakeItalic: boolean;
-  }): Promise<{ codes: number; letters: string[] }> {
+  }): Promise<{ codes: number; letters: string[]; boxes: number }> {
     const embedder = (font as unknown as { embedder: ShapedEmbedder }).embedder;
     const fk = embedder.font;
     const shaped = shape(fk, run.text, run.rtl);
@@ -498,6 +507,9 @@ class Writer {
     let codes = 0;
     // what the text map will say this run's codes stand for
     const letters: string[] = [];
+    // glyphs drawn as .notdef: the font has no shape for that letter, so the
+    // page shows a box while the text layer says the letter was written
+    let boxes = 0;
     const ops: PDFOperator[] = [];
     const shapes: PDFOperator[] = [];
     const num = (n: number) => Math.round(n * 1000) / 1000;
@@ -514,6 +526,7 @@ class Writer {
     shaped.glyphs.forEach((glyph, i) => {
       const p = shaped.positions[i];
       const id = glyph.id;
+      if (id === 0) boxes++;
       if (!embedder.used.has(id)) embedder.used.set(id, glyph);
       const at = pen + p.xOffset * s;
       pen += p.xAdvance * s;
@@ -564,7 +577,7 @@ class Writer {
       ...shapes,
       popGraphicsState(),
     );
-    return { codes, letters };
+    return { codes, letters, boxes };
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {

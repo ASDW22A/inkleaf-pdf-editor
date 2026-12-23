@@ -177,6 +177,14 @@ jobs:
         timeout-minutes: 12
         run: npm run test:close-dialog
 
+      - name: A save with no font for the words stops and asks
+        timeout-minutes: 12
+        run: npm run test:missing-face
+
+      - name: A letter no font can draw stops and asks
+        timeout-minutes: 12
+        run: npm run test:undrawable-text
+
       - name: The upstream sync fails loudly instead of passing quietly
         run: npm run test:upstream-sync
       - name: The watermark window, with a signature as the mark
