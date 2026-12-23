@@ -144,9 +144,69 @@ function checksum(b: Uint8Array): number {
  * copied byte for byte, so the glyphs, the metrics and the name table stay as
  * the file wrote them.
  */
-export function withCmap(sfnt: Uint8Array, pairs: Map<number, number>): Uint8Array {
+
+/**
+ * A minimal `name` table. A subset written by some producers carries none, and
+ * fontkit (and so pdf-lib, which names the font it embeds) throws on the missing
+ * table rather than answering, which takes the whole font down with it.
+ */
+function nameTable(family: string, postscript: string): Uint8Array {
+  const entries: [number, string][] = [
+    [1, family],
+    [2, 'Regular'],
+    [4, family],
+    [6, postscript],
+  ];
+  const encoded = entries.map(([id, text]) => {
+    const bytes = new Uint8Array(text.length * 2);
+    for (let i = 0; i < text.length; i++) setU16(bytes, i * 2, text.charCodeAt(i));
+    return { id, bytes };
+  });
+  const header = 6 + encoded.length * 12;
+  let size = header;
+  for (const e of encoded) size += e.bytes.length;
+  const out = new Uint8Array(size);
+  setU16(out, 0, 0);
+  setU16(out, 2, encoded.length);
+  setU16(out, 4, header);
+  let at = header;
+  encoded.forEach((e, i) => {
+    const rec = 6 + i * 12;
+    setU16(out, rec, 3); // Windows
+    setU16(out, rec + 2, 1); // Unicode BMP
+    setU16(out, rec + 4, 0x409); // English (US)
+    setU16(out, rec + 6, e.id);
+    setU16(out, rec + 8, e.bytes.length);
+    setU16(out, rec + 10, at - header);
+    out.set(e.bytes, at);
+    at += e.bytes.length;
+  });
+  return out;
+}
+
+/** A minimal `post` table (version 3: no glyph names), which some readers insist on. */
+function postTable(): Uint8Array {
+  const out = new Uint8Array(32);
+  setU32(out, 0, 0x00030000);
+  setU32(out, 4, 0);
+  setU16(out, 8, 0xff9c);
+  setU16(out, 10, 50);
+  return out;
+}
+
+export function withCmap(sfnt: Uint8Array, pairs: Map<number, number>, names?: { family: string; postscript: string }): Uint8Array {
   const existing = tables(sfnt);
   const kept = existing.filter((t) => t.tag !== 'cmap');
+  // a subset can arrive with no name or post table at all; both are cheap to
+  // write and their absence is what makes a reader throw on the font
+  if (names && !kept.some((t) => t.tag === 'name')) {
+    const data = nameTable(names.family, names.postscript);
+    kept.push({ tag: 'name', offset: 0, length: data.length, data } as never);
+  }
+  if (!kept.some((t) => t.tag === 'post')) {
+    const data = postTable();
+    kept.push({ tag: 'post', offset: 0, length: data.length, data } as never);
+  }
   const cmap = cmapTable(pairs);
   const count = kept.length + 1;
   const directory = 12 + count * 16;
@@ -154,7 +214,7 @@ export function withCmap(sfnt: Uint8Array, pairs: Map<number, number>): Uint8Arr
   let cursor = directory;
   const placed: { tag: string; data: Uint8Array }[] = [];
   for (const t of kept) {
-    const data = sfnt.subarray(t.offset, t.offset + t.length);
+    const data = (t as { data?: Uint8Array }).data ?? sfnt.subarray(t.offset, t.offset + t.length);
     placed.push({ tag: t.tag, data });
     cursor += data.length + ((4 - (data.length % 4)) % 4);
   }

@@ -248,7 +248,7 @@ export async function documentFont(
     const source = file?.();
     if (source?.length) {
       const map = await glyphMapForPdf(source, postscriptName).catch(() => new Map<number, number>());
-      if (map.size) bytes = withCmap(bytes, map);
+      if (map.size) bytes = withCmap(bytes, map, { family: prettyName(postscriptName), postscript: stripSubset(postscriptName).replace(/-\d+$/, '') });
     }
   }
   const face = family.faces[0];
