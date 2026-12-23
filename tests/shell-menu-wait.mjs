@@ -22,6 +22,10 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const electronPath = createRequire(import.meta.url)('electron');
 let failures = 0;
@@ -89,6 +93,6 @@ if (fs.existsSync(file)) {
 }
 check('nothing went wrong in the page', errors.length === 0, errors.join(' | '));
 
-await app.close();
+await closeApp(app);
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll waiting checks passed.');
 process.exit(failures ? 1 : 0);
