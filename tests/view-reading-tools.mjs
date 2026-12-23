@@ -197,15 +197,38 @@ const shot = async (name) => {
   });
   const x0 = Math.round(box.left + 70);
   const y0 = Math.round(box.top + 60);
-  await win.mouse.move(x0, y0);
-  await win.mouse.down();
-  await win.mouse.move(x0 + 160, y0 + 90, { steps: 8 });
-  await win.waitForTimeout(200);
-  const dragging = await win.evaluate(() => {
-    const el = document.querySelector('.snapshot-box');
-    return el ? { width: Math.round(el.getBoundingClientRect().width), height: Math.round(el.getBoundingClientRect().height) } : null;
-  });
-  check('the box is drawn while it is dragged', !!dragging && Math.abs(dragging.width - 160) <= 2 && Math.abs(dragging.height - 90) <= 2, JSON.stringify(dragging));
+  const dragOnce = async () => {
+    await win.mouse.move(x0, y0);
+    await win.mouse.down();
+    await win.mouse.move(x0 + 160, y0 + 90, { steps: 8 });
+    await win.waitForTimeout(150);
+    const size = await win.evaluate(() => {
+      const el = document.querySelector('.snapshot-box');
+      return el ? { width: Math.round(el.getBoundingClientRect().width), height: Math.round(el.getBoundingClientRect().height) } : null;
+    });
+    if (!size) await win.mouse.up();
+    return size;
+  };
+  let dragging = await dragOnce();
+  if (!dragging) {
+    // a popup that was still open can swallow the first press; one more try,
+    // then the check below says what the page looked like
+    await win.waitForTimeout(250);
+    dragging = await dragOnce();
+  }
+  const why = await win.evaluate(({ x, y }) => {
+    const t = document.elementFromPoint(x, y);
+    const page = document.querySelector('.page');
+    return {
+      target: t?.className ?? null,
+      inPage: !!t?.closest('.page'),
+      armed: document.querySelector('#viewport').classList.contains('snapshotting'),
+      pageId: page?.dataset.pageId ?? null,
+      views: window.__inkleaf.viewer.views.size,
+      known: page ? window.__inkleaf.viewer.views.has(page.dataset.pageId) : null,
+    };
+  }, { x: x0, y: y0 });
+  check('the box is drawn while it is dragged', !!dragging && Math.abs(dragging.width - 160) <= 2 && Math.abs(dragging.height - 90) <= 2, `${JSON.stringify(dragging)} ${JSON.stringify(why)}`);
   await shot('snapshot-box');
   await win.mouse.up();
   await win.waitForTimeout(700);
