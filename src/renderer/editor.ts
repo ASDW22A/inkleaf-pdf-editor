@@ -8,6 +8,7 @@ import { annotBounds, clockwiseDegrees, dragHandle, dragPictureFrame, dragPictur
 import { linkLook, turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
+import type { FontDropReason } from './custom-fonts';
 import { blockHasOtherStyles, blockLinesRunOff, breakLines, INK_ASCENT, INK_DESCENT, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, LinkBorder, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
@@ -101,6 +102,15 @@ export interface Selection {
  * boxes, lists and buttons (pdf.js draws those itself, in .xfaLayer).
  */
 const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, select, button)';
+
+/**
+ * True when the file has a font for the line but it can't be used for the
+ * edit (no readable character map, no glyph for a letter typed). The one
+ * reason that isn't a loss is 'missing': the file never carried a font
+ * program for the line, so a standard font is all it ever had.
+ */
+const lostFont = (reason: FontDropReason | null | undefined) =>
+  reason === 'unreadable' || reason === 'not-unicode' || reason === 'coverage' || reason === 'width';
 
 /**
  * A drag that changes the document waits for a frame between two updates: one
@@ -2194,16 +2204,25 @@ export class Editor extends EventTarget {
       // Usually it's already loaded from hovering; don't keep the click
       // waiting long if it isn't.
       const lookup = originalFamily(doc, view, run);
-      const family = await within(lookup, 700, null);
+      const found = await within(lookup, 700, null);
       if (!EDIT_TEXT_TOOLS.has(this.tool) || this.text.active) return;
-      if (family) annot.family = family.key;
+      if (found?.family) annot.family = found.family.key;
+      else if (lostFont(found?.reason)) annot.unkeptFont = run.fontName;
       doc.addAnnot(pageId, annot);
       // the caret goes where he clicked, not the whole line selected
       this.text.start(view, annot, { isNew: true, caretAt: { x: ux, y: uy } });
-      if (!family) {
+      if (!found?.family) {
         // arrived late: switch over if the user is still in that box
         void lookup.then((late) => {
-          if (late && this.text.isEditing(annot.id)) this.text.restyle({ family: late.key });
+          if (late.family) {
+            if (this.text.isEditing(annot.id)) this.text.restyle({ family: late.family.key });
+            return;
+          }
+          // the font is there and can't be reused: say so on the mark, so the
+          // save names the font it leaves behind
+          if (!lostFont(late.reason)) return;
+          const live = doc.annots(pageId).find((a) => a.id === annot.id);
+          if (live && live.type === 'replace') doc.updateAnnot(pageId, { ...live, unkeptFont: run.fontName });
         });
       }
     });

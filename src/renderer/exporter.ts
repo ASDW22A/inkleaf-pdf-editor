@@ -355,6 +355,14 @@ class Writer {
     if (style.family) {
       const family = getFamily(style.family);
       this.warnings.add(t('Some text couldn’t use {font} (it doesn’t have every letter typed), so it was saved in a standard font.', { font: family?.name ?? t('its chosen font') }));
+    } else {
+      // the line's own font is in the file but couldn't be reused (a subset
+      // with no character map, a letter the subset lacks): name it, so the
+      // save never swaps a font without saying so
+      const unkept = (style as TextStyle & { unkeptFont?: string }).unkeptFont;
+      if (unkept) {
+        this.warnings.add(t('An edited line kept in {font} couldn’t be written in that font, so it was saved in a standard one.', { font: unkept.replace(/^[A-Z]{6}\+/, '') }));
+      }
     }
     return { font: await this.standardFont(style), fakeBold: false, fakeItalic: false };
   }
