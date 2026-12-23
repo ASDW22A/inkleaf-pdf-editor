@@ -223,6 +223,17 @@ await win.evaluate(() => {
 await win.waitForTimeout(600);
 const sigRange = await win.evaluate(() => document.querySelector('.page-range-summary')?.textContent ?? '');
 check('the signature is asked for on pages 1 to 2', /1\s*-\s*2/.test(sigRange), JSON.stringify(sigRange));
+
+// the opacity and the turn are the words watermark's own controls: a signature
+// has to answer them too, and the saved page is where that is proved
+await win.evaluate(() => {
+  const turn = [...document.querySelectorAll('.wm-controls input[type="number"]')].find((i) => i.value === '0');
+  if (turn) { turn.value = '45'; turn.dispatchEvent(new Event('input', { bubbles: true })); }
+  const seeThrough = document.querySelector('.wm-opacity');
+  seeThrough.value = '35';
+  seeThrough.dispatchEvent(new Event('input', { bubbles: true }));
+});
+await win.waitForTimeout(700);
 await win.waitForTimeout(900);
 // the picture is the proof: the source chosen, the size, and the mark on the page
 await win.screenshot({ path: path.join(SHOTS, 'watermark-signature-ar.png') });
@@ -234,8 +245,11 @@ console.log('  signature decor:', JSON.stringify({
   picture: sigDecor.watermark?.picture?.name ?? null,
   scaleMode: sigDecor.watermark?.scaleMode,
   scale: sigDecor.watermark?.scale,
+  rotation: sigDecor.watermark?.rotation,
+  opacity: sigDecor.watermark?.opacity,
   range: sigDecor.watermark?.range,
 }));
+check('the signature keeps the opacity and the turn it was given', sigDecor.watermark?.opacity === 0.35 && sigDecor.watermark?.rotation === 45, JSON.stringify({ opacity: sigDecor.watermark?.opacity, rotation: sigDecor.watermark?.rotation }));
 check('the document holds the signature as its mark', !!sigDecor.watermark?.picture?.asset, JSON.stringify(sigDecor.watermark ?? null));
 
 const sigBytes = await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes));
@@ -252,6 +266,22 @@ check('the saved file has the signature on page 1', images['1'] === 1, JSON.stri
 check('and on page 2', images['2'] === 1, JSON.stringify(images));
 check('and not on page 3', !images['3'], JSON.stringify(images));
 check('and page 6 keeps the picture it already had', images['6'] === 1, JSON.stringify(images));
+
+// the picture's opacity, read back out of the saved page: the file has to hold
+// the graphics state, not only the window's slider
+const { PDFDocument, PDFName, PDFDict, PDFNumber } = await import('pdf-lib');
+const savedDoc = await PDFDocument.load(fs.readFileSync(sigFile));
+const alphas = savedDoc.getPages().map((page) => {
+  const state = page.node.Resources()?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+  const found = [];
+  if (state) for (const [, ref] of state.entries()) {
+    const ca = savedDoc.context.lookup(ref, PDFDict)?.lookupMaybe(PDFName.of('ca'), PDFNumber);
+    if (ca) found.push(Number(ca.asNumber().toFixed(2)));
+  }
+  return found;
+});
+check('the saved page draws the signature watermark see-through, at 35%', alphas[0].includes(0.35) && alphas[1].includes(0.35), JSON.stringify(alphas));
+check('and a page it does not mark has no such state', !alphas[2].includes(0.35), JSON.stringify(alphas));
 
 // the document carries marks this test never saved, so the window would ask
 // before closing, and CI waits out the whole step for a close that never comes.

@@ -61,6 +61,11 @@ const ask = async (win, question) => {
       middle: await strip('The total is 18,450 rupees. NOT_FOUND Thanks.'),
       inside: await strip('The NOT_FOUNDS list is on page 2.'),
       clean: await strip('The total is 18,450 rupees (p. 1).'),
+      // a model sets the token in emphasis, in quotes or in code marks; what it
+      // leaves behind is marks, and marks are not an answer
+      marked: await strip('**NOT_FOUND**'),
+      quoted: await strip('"NOT_FOUND"'),
+      code: await strip('`NOT_FOUND`'),
     };
   });
   check('the token alone means not found, with nothing left', cases.alone.notFound && cases.alone.text === '', JSON.stringify(cases.alone));
@@ -68,6 +73,9 @@ const ask = async (win, question) => {
   check('the same in the middle of an answer', cases.middle.notFound && cases.middle.text === 'The total is 18,450 rupees. Thanks.', JSON.stringify(cases.middle));
   check('a word that only starts with it is left alone', !cases.inside.notFound && cases.inside.text.includes('NOT_FOUNDS'), JSON.stringify(cases.inside));
   check('an answer without it is untouched', !cases.clean.notFound && cases.clean.text === 'The total is 18,450 rupees (p. 1).', JSON.stringify(cases.clean));
+  check('the token in emphasis is the not-found state, with no marks left', cases.marked.notFound && cases.marked.text === '', JSON.stringify(cases.marked));
+  check('and in quotes', cases.quoted.notFound && cases.quoted.text === '', JSON.stringify(cases.quoted));
+  check('and in code marks', cases.code.notFound && cases.code.text === '', JSON.stringify(cases.code));
 
   // --- the controls, on a real answer --------------------------------------------
   await ask(win, 'What is the total?');
@@ -77,10 +85,12 @@ const ask = async (win, question) => {
       answer: turn?.querySelector('.ask-answer')?.innerText?.slice(0, 80) ?? '',
       actions: [...(turn?.querySelectorAll('.ask-action') ?? [])].map((b) => b.textContent?.trim()),
       newChat: !!document.querySelector('.ask-new'),
+      unverified: !!turn?.querySelector('.ask-unverified'),
     };
   });
   check('an answer comes with Copy and Ask again', controls.actions.includes('Copy') && controls.actions.includes('Ask again'), JSON.stringify(controls.actions));
   check('and the panel offers New chat', controls.newChat, String(controls.newChat));
+  check('an answer that points at a page of the file is not marked as a guess', !controls.unverified, 'the unverified note was shown');
 
   await win.locator('.ask-action', { hasText: 'Copy' }).first().click();
   await win.waitForTimeout(300);
@@ -96,6 +106,34 @@ const ask = async (win, question) => {
   await win.waitForTimeout(300);
   const fresh = await win.evaluate(() => ({ turns: document.querySelectorAll('.ask-turn').length, chips: document.querySelectorAll('.ask-suggestions .chip').length }));
   check('New chat empties the transcript and brings the suggestions back', fresh.turns === 0 && fresh.chips === 3, JSON.stringify(fresh));
+
+  // --- an answer that points at no page of this document -----------------------------
+  // The system prompt asks for a page after every fact. A model that answers
+  // from general knowledge gives none, and the panel must say so rather than
+  // let the guess read as something the document says.
+  await win.locator('.ask-new').click();
+  await ask(win, 'general knowledge: how tall is the Eiffel Tower?');
+  const guessed = await win.evaluate(() => {
+    const turn = [...document.querySelectorAll('.ask-turn')].pop();
+    return {
+      text: turn?.querySelector('.ask-answer')?.innerText ?? '',
+      marked: !!turn?.querySelector('.ask-unverified'),
+      title: turn?.querySelector('.ask-unverified-title')?.innerText ?? '',
+      dir: turn?.querySelector('.ask-unverified') ? getComputedStyle(turn.querySelector('.ask-unverified')).direction : '',
+    };
+  });
+  // asked once more, held to the document, the model owns up: the panel says the
+  // document did not answer it, and the guess is not shown as the file's own
+  const afterRetry = await win.evaluate(() => {
+    const turn = [...document.querySelectorAll('.ask-turn')].pop();
+    return {
+      notFound: !!document.querySelector('.ask-not-found'),
+      text: turn?.querySelector('.ask-answer')?.innerText ?? '',
+      unverified: !!turn?.querySelector('.ask-unverified'),
+    };
+  });
+  check('a guess is asked again and then reported as not found', afterRetry.notFound, JSON.stringify(afterRetry));
+  check('and the guess is not left reading as the document', !/Eiffel/.test(afterRetry.text), afterRetry.text.slice(0, 80));
 
   // --- not found, in the panel ------------------------------------------------------
   await ask(win, 'notfound question');
@@ -122,6 +160,16 @@ const ask = async (win, question) => {
   check('the not-found block reads in Arabic', /لم أجد/.test(arabic.text), arabic.text.slice(0, 80));
   check('right to left', arabic.dir === 'rtl', arabic.dir);
   check('and the token stays out of the Arabic window', !arabic.leaked, 'NOT_FOUND was rendered');
+
+  await win.locator('.ask-new').click();
+  await ask(win, 'general knowledge: how tall is the Eiffel Tower?');
+  // asked again, held to the document, the model owns up in Arabic too
+  const arabicGuess = await win.evaluate(() => {
+    const note = document.querySelector('.ask-not-found');
+    return { text: note?.innerText ?? '', dir: note ? getComputedStyle(note).direction : '' };
+  });
+  check('the guess is reported as not found in Arabic too', /لم أجد/.test(arabicGuess.text), arabicGuess.text.slice(0, 80));
+  check('and reads right to left', arabicGuess.dir === 'rtl', arabicGuess.dir);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => {});
   await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
 }

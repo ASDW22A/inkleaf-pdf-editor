@@ -220,6 +220,12 @@ export interface ImageAnnot extends Base, Box {
   ratio?: number;
   asset: string;
   /**
+   * How see-through the picture is, from 0 to 1. A watermark's opacity comes
+   * here, and the page is drawn and saved with it; a picture placed any other
+   * way leaves it out and is drawn solid.
+   */
+  opacity?: number;
+  /**
    * Set when this is a picture the PDF itself drew, and the mark only stands
    * for where it should go: the box it was found at. The save moves the real
    * object's placement in the content stream and never draws this mark, so the

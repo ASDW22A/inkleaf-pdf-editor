@@ -31,6 +31,8 @@ interface Turn {
   error?: boolean;
   /** The document did not answer it: the model said so, and said nothing else. */
   notFound?: boolean;
+  /** The answer points at no page of this document, so it may not come from the file. */
+  ungrounded?: boolean;
 }
 
 /**
@@ -49,7 +51,28 @@ export function withoutToken(answer: string): { text: string; notFound: boolean 
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/^[\s.,;:!?—–-]+/, '')
     .trim();
+  // A model often sets the token in emphasis or in quotes, and what it leaves
+  // behind is marks, not words: "**NOT_FOUND**" leaves "****" and
+  // "\"NOT_FOUND\"" leaves two quotes. An answer with no letter or number
+  // left in it is the not-found state, not marks for the reader to see.
+  if (!/[\p{L}\p{N}]/u.test(text)) return { text: '', notFound: true };
   return { text, notFound: true };
+}
+
+/**
+ * The pages an answer points at, keeping only the ones this document has. The
+ * system prompt asks for one after every fact, so an answer with none of them
+ * is an answer the document did not give.
+ */
+export function citedPages(answer: string, pageCount: number): number[] {
+  const pages = new Set<number>();
+  for (const found of answer.matchAll(/\(pp?\.\s*\d+(?:\s*[-–,]\s*\d+)*\)/g)) {
+    for (const n of found[0].match(/\d+/g) ?? []) {
+      const page = Number(n);
+      if (page >= 1 && page <= pageCount) pages.add(page);
+    }
+  }
+  return [...pages];
 }
 
 // --- the document's text, cached until it's edited --------------------------------------------
@@ -177,7 +200,7 @@ const SYSTEM = 'You answer questions about one document, using only the document
   + `If the text doesn’t contain the answer, reply with exactly ${NOT_FOUND} and nothing else; never guess or use outside knowledge. `
   + 'Answer in the same language as the question. Be concise: a few sentences or a short list. Use simple Markdown only.';
 
-function promptFor(name: string, pages: string[], question: string, history: Turn[], budget: number): string {
+function promptFor(name: string, pages: string[], question: string, history: Turn[], budget: number, strict = false): string {
   const { text, whole } = excerpts(pages, `${question} ${history.at(-1)?.question ?? ''}`, budget);
   const earlier = history.filter((turn) => !turn.error).slice(-3)
     .map((turn) => `Q: ${turn.question}\nA: ${turn.answer.slice(0, 600)}`).join('\n\n');
@@ -187,6 +210,10 @@ function promptFor(name: string, pages: string[], question: string, history: Tur
     text,
     '</document>',
     earlier ? `\nEarlier in this conversation:\n${earlier}` : '',
+    // the second asking, after an answer that pointed at no page of this
+    // document: nothing but the document, or the token
+    strict ? '\nAnswer only from the text above. If it does not contain the answer, reply with exactly '
+      + `${NOT_FOUND} and nothing else. Do not use anything you know from elsewhere.` : '',
     `\nQuestion: ${question}`,
   ].filter(Boolean).join('\n');
 }
@@ -406,6 +433,14 @@ class AskPanel {
         }));
       }));
     }
+    // An answer that points at no page of this document is the model talking,
+    // not the file: it says so, in the same words as the empty answer, so a
+    // guess can never read as something the document says.
+    if (turn.ungrounded) {
+      target.append(h('div', { class: 'ask-unverified', dir: 'auto' },
+        h('p', { class: 'ask-unverified-title' }, t('Not found in this document.')),
+        h('p', { class: 'ask-unverified-hint' }, t('This answer points to no page of this file, so it may come from general knowledge rather than the document. Check it before you rely on it.'))));
+    }
   }
 
   async ask() {
@@ -449,6 +484,28 @@ class AskPanel {
       const stripped = withoutToken(final);
       turn.notFound = stripped.notFound && !stripped.text;
       turn.answer = stripped.notFound ? (stripped.text || t('Not found in this document.')) : final;
+      // the model is told to put a page after every fact; an answer with none
+      // of this document's pages in it is not the document's answer
+      turn.ungrounded = !turn.notFound && citedPages(turn.answer, doc.pages.length).length === 0;
+      // An answer that points at no page of this document may be the model's
+      // own knowledge. He cares more about a wrong answer than about the extra
+      // second, so it is asked once more, held to the document, before it is
+      // shown as a guess.
+      if (turn.ungrounded) {
+        const again = (await api().aiAsk(
+          { system: SYSTEM, prompt: promptFor(doc.name, pages, question, history, budget, true), maxTokens: 900 },
+          () => {},
+        )).trim();
+        const second = withoutToken(again);
+        if (second.notFound && !second.text) {
+          turn.notFound = true;
+          turn.ungrounded = false;
+          turn.answer = t('Not found in this document.');
+        } else if (second.text && citedPages(second.text, doc.pages.length).length > 0) {
+          turn.ungrounded = false;
+          turn.answer = second.text;
+        }
+      }
     } catch (err) {
       turn.error = true;
       turn.answer = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
