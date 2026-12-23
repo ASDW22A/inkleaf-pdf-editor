@@ -402,7 +402,18 @@ async function choosePages(
   const slider = h('input', { class: 'print-slider', type: 'range', min: '1', max: String(Math.max(1, total())), value: String(shown + 1), 'aria-label': t('Page') }) as HTMLInputElement;
   const counter = h('div', { class: 'print-counter' }, pageField, h('span', { class: 'print-of' }, '/', totalText));
   const pager = h('div', { class: 'print-pager' }, previous, counter, next);
-  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, progressLine, pager, slider, facts);
+  // How much of the pane the page fills. 100% is the page fitted to the pane,
+  // as it has always been drawn; the rest zoom around that.
+  let zoom = 100;
+  const zoomPick = h('select', { class: 'field-input print-zoom', 'aria-label': t('Zoom') },
+    ...[50, 75, 100, 125, 150, 200].map((z) => new Option(`${z}%`, String(z)))) as HTMLSelectElement;
+  zoomPick.value = '100';
+  zoomPick.addEventListener('change', () => {
+    zoom = Math.max(50, Math.min(200, Number(zoomPick.value) || 100));
+    void drawPage();
+  });
+  const zoomRow = h('label', { class: 'print-row print-zoom-row' }, h('span', { class: 'print-row-label' }, t('Zoom')), h('span', { class: 'print-row-controls' }, zoomPick));
+  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, progressLine, pager, slider, zoomRow, facts);
 
   /** The size the preview draws at: the page fitted to the pane, at twice the pixels. */
   const fitTo = (size: { w: number; h: number }) => {
@@ -410,7 +421,8 @@ async function choosePages(
     const maxW = Math.max(120, (box.width || 420) - 20);
     const maxH = Math.max(120, (box.height || 480) - 20);
     const scale = Math.min(maxW / size.w, maxH / size.h);
-    return { w: Math.max(60, Math.floor(size.w * scale)), h: Math.max(60, Math.floor(size.h * scale)) };
+    const byZoom = (zoom / 100);
+    return { w: Math.max(60, Math.floor(size.w * scale * byZoom)), h: Math.max(60, Math.floor(size.h * scale * byZoom)) };
   };
 
   const showProgress = () => {

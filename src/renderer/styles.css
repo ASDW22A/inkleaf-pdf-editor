@@ -2992,7 +2992,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-group > .print-heading { position: absolute; top: -6.5px; inset-inline-start: 7px; margin: 0; padding-inline: 4px; background: var(--panel); font-size: 11px; line-height: 13px; font-weight: 650; color: var(--ink-2); }
 /* the range control's own frame would be a box inside the group's box */
 .print-group .page-range { border: 0; padding: 0; gap: 3px; }
-.print-group .page-range-sample { display: none; }
+/* the sample stays: it is how a range like 1,5-9,12 is learned, and Foxit shows it */
 .print-group .page-range-choice, .print-group .page-range-check { font-size: 12px; line-height: 1.25; }
 .print-group .page-range-summary { font-size: 12px; margin: 1px 0 0; }
 .print-group .print-range { padding-block: 2px; }
