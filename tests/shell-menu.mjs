@@ -63,8 +63,8 @@ check('so is the old Make a PDF', reg.includes('[-HKEY_CURRENT_USER\\Software\\C
 check('every kind of file in the list is covered', shellTypes().length >= 18, String(shellTypes().length));
 
 // --- what the shell hands back -----------------------------------------------------------------
-const exists = (f) => !f.endsWith('.missing');
-const launch = (args) => parseShellLaunch(args, 1, exists);
+const isFile = (f) => !f.endsWith('.missing') && !/[\\/]$/.test(f) && f !== 'C:\\Program Files\\Inkleaf';
+const launch = (args) => parseShellLaunch(args, 1, isFile);
 const one = launch(['Inkleaf.exe', '--combine', 'C:\\scans\\page one.pdf']);
 check('a flag and a file', one.intent === 'combine' && one.files.length === 1, JSON.stringify(one));
 check('--merge still means Combine', launch(['Inkleaf.exe', '--merge', 'a.pdf']).intent === 'combine');
@@ -72,6 +72,9 @@ check('--convert is its own intent', launch(['Inkleaf.exe', '--convert', 'a.docx
 check('nothing at all is a plain start', launch(['Inkleaf.exe']).intent === 'open');
 check('Chromium switches are ignored', launch(['Inkleaf.exe', '--allow-file-access-from-files', 'a.pdf']).files.length === 1);
 check('a file that is not there is not a file', launch(['Inkleaf.exe', '--combine', 'gone.missing']).files.length === 0);
+// a development run puts the app's own folder in the arguments; a folder is not an input
+check('a folder is not a file to work on', launch(['Inkleaf.exe', '--convert', 'C:\\Program Files\\Inkleaf', 'letter.docx']).files.length === 1,
+  JSON.stringify(launch(['Inkleaf.exe', '--convert', 'C:\\Program Files\\Inkleaf', 'letter.docx']).files));
 check('the same file twice is one file', launch(['Inkleaf.exe', '--combine', 'a.pdf', 'a.pdf']).files.length === 1);
 const mixed = launch(['Inkleaf.exe', '--combine', 'a.pdf', 'notes.zip', 'صورة.jpg', '报告.docx']);
 check('a file of an unknown kind is kept, so it can be named', mixed.files.length === 4, JSON.stringify(mixed.files));

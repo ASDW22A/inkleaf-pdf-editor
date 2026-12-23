@@ -6,8 +6,8 @@
 // - staying in the tray when its last window is closed (if you want that)
 // - opening PDFs as soon as a browser has finished downloading them
 // - an Inkleaf section in File Explorer's right-click menu, with "Convert to
-//   PDF" and "Combine into one PDF" (Windows, installed copy), and "Print"
-//   and "Compress" on PDFs
+//   PDF" and "Combine into one PDF" (Windows, installed copy). Printing and
+//   compressing are only in the app
 // - recent files and "New window" on the taskbar button (Windows)
 //
 // Each is a setting (see desktopSettings below). The window shows them in
@@ -78,9 +78,18 @@ function run(file: string, args: string[], timeout = 15_000): Promise<string> {
 
 export type Launch = ShellLaunch;
 
+/** Whether the path is a file to work on; a folder is not one. */
+function isFile(file: string): boolean {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** Reads Inkleaf's own switches and the files to work on; Chromium's own switches are ignored. */
 export function parseLaunch(argv: string[], skip: number): Launch {
-  const launch = parseShellLaunch(argv, skip, existsSync);
+  const launch = parseShellLaunch(argv, skip, isFile);
   return { ...launch, files: launch.files.map((f) => path.resolve(f)) };
 }
 

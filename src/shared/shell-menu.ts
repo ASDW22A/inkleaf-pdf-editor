@@ -93,14 +93,17 @@ const INTENTS: Record<string, LaunchIntent> = {
  * a selection that contains a .zip is a selection that needs to be told which
  * file was left out, and dropping it here is what would make it silent.
  */
-export function parseShellLaunch(argv: string[], skip: number, exists: (file: string) => boolean): ShellLaunch {
+export function parseShellLaunch(argv: string[], skip: number, isFile: (file: string) => boolean): ShellLaunch {
   const launch: ShellLaunch = { hidden: false, newWindow: false, openDialog: false, intent: 'open', files: [] };
   for (const arg of argv.slice(skip)) {
     if (arg === '--hidden') launch.hidden = true;
     else if (arg === '--new-window') launch.newWindow = true;
     else if (arg === '--open') launch.openDialog = true;
     else if (INTENTS[arg]) launch.intent = INTENTS[arg];
-    else if (!arg.startsWith('-') && exists(arg) && !launch.files.includes(arg)) launch.files.push(arg);
+    // a folder is not a file to work on: in a development run the app's own
+    // directory sits in argv, and taking it for an input made "Convert to PDF"
+    // count two files and ask which one was meant
+    else if (!arg.startsWith('-') && isFile(arg) && !launch.files.includes(arg)) launch.files.push(arg);
   }
   return launch;
 }
