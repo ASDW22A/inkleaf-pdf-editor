@@ -4568,7 +4568,10 @@ async function start() {
   updateToolButtons();
   updatePanelButtons();
   updateChrome();
-  void renderWelcome();
+  // a window that was handed a file goes straight to it: painting the home
+  // screen first puts a second of "open a PDF" in front of the document the
+  // person already double-clicked
+  if (!info.pendingFiles) void renderWelcome();
   // in engine mode the phone app asks itself, on its own welcome screen
   if (info.needsAgreement && !api.engine) await askForAgreement();
   // the first time, offer the built-in AI (installed builds only: the

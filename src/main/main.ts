@@ -777,8 +777,11 @@ function registerIpc() {
   ipcMain.handle('app:agree-terms', async () => {
     await fs.writeFile(legalFile(), JSON.stringify({ agreed: TERMS_VERSION, at: new Date().toISOString() }));
   });
-  ipcMain.handle('app:info', () => ({
+  ipcMain.handle('app:info', (event) => ({
     needsAgreement: needsAgreement(),
+    // a window that was handed a document has it queued until the page says
+    // it is listening, and the home screen must not come up in the meantime
+    pendingFiles: (windows.get(event.sender.id)?.pendingFiles.length ?? 0) > 0,
     version: app.getVersion(),
     platform: process.platform,
     electron: process.versions.electron,
