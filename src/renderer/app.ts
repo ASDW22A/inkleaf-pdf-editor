@@ -2171,6 +2171,9 @@ async function run(command: Command) {
     case 'rotate-right': return doc!.rotatePages(thumbs.chosenPages(), 90);
     case 'delete-pages': return deletePages(thumbs.chosenPages());
     case 'copy-pages': return copyPages(thumbs.chosenPages());
+    case 'underline-text': return markSelectedWords('underline');
+    case 'strike-text': return markSelectedWords('strike');
+    case 'squiggly-text': return markSelectedWords('squiggly');
     case 'paste-pages': return pastePages(afterCurrentIndex());
 
     case 'prev-page':
@@ -3933,6 +3936,15 @@ window.addEventListener('keydown', (e) => {
   if (action.kind === 'tool') chooseTool(action.tool);
   else markWithStyle(action.style);
 });
+
+/** Underline, Strike and Squiggly: a line on the words that are selected now. */
+function markSelectedWords(kind: 'underline' | 'strike' | 'squiggly') {
+  if (!pageTextSelection()) {
+    toast(t('Select some words on the page first, then press the shortcut.'), 'info');
+    return;
+  }
+  if (!editor.markSelectedText(kind)) toast(t('Those words can’t be marked here.'), 'info');
+}
 
 /** A style shortcut: marks the selected words in its own colour, leaving the tools and their colours as they were. */
 function markWithStyle(style: StyleShortcut) {
