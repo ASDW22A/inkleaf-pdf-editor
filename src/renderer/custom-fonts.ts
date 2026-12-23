@@ -257,8 +257,16 @@ export async function documentFont(
   // a font program with no cmap (a subset whose glyphs are addressed by the
   // PDF's own codes, not by letters) can't be read as letters at all
   if (!face.fk) return { family: null, reason: 'unreadable' };
-  // the file knows its own proper name better than we can guess it
-  const own = (face.fk as unknown as { familyName?: string }).familyName;
+  // the file knows its own proper name better than we can guess it - when it
+  // carries one: a subset written by a producer that drops the name table has
+  // nothing to read there, and fontkit throws rather than answer, which used
+  // to take the whole font down with it
+  let own: string | undefined;
+  try {
+    own = (face.fk as unknown as { familyName?: string }).familyName;
+  } catch {
+    own = undefined;
+  }
   if (own) family.name = own;
 
   // everything from here reads the program as letters, which a subset with no
