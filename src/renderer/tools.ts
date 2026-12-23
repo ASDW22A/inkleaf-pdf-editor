@@ -64,9 +64,9 @@ export async function compressDialog(doc: EditorDoc, host: ToolHost, options: { 
     return line;
   };
   const level = choices<CompressLevel>('level', [
-    { value: 'light', title: t('Light'), detail: t('Repacks the file and removes what repeats. Photos keep their pixels; only a large lossless scan is stored as a high-quality JPEG. Text and fonts are not touched.'), trailing: rowFor('light') },
-    { value: 'balanced', title: t('Balanced'), detail: t('Repacks, then caps photos at about 150 dpi and JPEG quality 72. Photos lose some detail; text and fonts are not touched.'), trailing: rowFor('balanced') },
-    { value: 'strong', title: t('Smallest file'), detail: t('Repacks, then caps photos at about 96 dpi and JPEG quality 55. Photos look soft; text and fonts are not touched.'), trailing: rowFor('strong') },
+    { value: 'light', title: t('Light'), detail: t('Repacks the file and removes what repeats. Photos keep their pixels unless a scan is finer than 300 dpi across its page, which is cut back to 300. Text and fonts are not touched.'), trailing: rowFor('light') },
+    { value: 'balanced', title: t('Balanced'), detail: t('Repacks, then caps photos at 200 dpi across the page, at JPEG quality 80. Photos lose some detail; text and fonts are not touched.'), trailing: rowFor('balanced') },
+    { value: 'strong', title: t('Smallest file'), detail: t('Repacks, then caps photos at 150 dpi across the page, at JPEG quality 70. Photos look soft; text and fonts are not touched.'), trailing: rowFor('strong') },
   ], 'balanced');
 
   // the size is what the person came for, so it is worked out before the window
