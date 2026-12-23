@@ -454,6 +454,8 @@ const api: InkleafApi & {
   readSearchIndex: async () => null,
   writeSearchIndex: async () => undefined,
   pickPdfs: () => pick(['application/pdf'], true),
+  // any file the phone's picker can hand over, for attaching to the PDF
+  pickFiles: () => pick(['*/*'], true),
 
   async save(path, data) {
     if (!path.startsWith(`${LIBRARY}/`)) throw new Error('InkLeaf PDF can only save into its own library here.');

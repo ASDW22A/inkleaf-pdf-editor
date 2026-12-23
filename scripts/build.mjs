@@ -99,6 +99,8 @@ const iconNames = [
   'align-start-horizontal', 'align-center-horizontal', 'align-end-horizontal',
   'align-horizontal-distribute-center', 'align-vertical-distribute-center',
   'ruler', 'play', 'volume-2', 'wand-sparkles',
+  // the page windows: a page swapped for another, and a file carried inside the PDF
+  'replace', 'paperclip',
 ];
 
 function writeIcons() {

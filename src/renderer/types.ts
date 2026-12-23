@@ -502,6 +502,20 @@ export interface OutlineItem {
   children: OutlineItem[];
 }
 
+/**
+ * A file carried inside the PDF itself, in the catalog's own name tree
+ * (/Names /EmbeddedFiles). The bytes are part of the document, not of the
+ * folder it sits in: they travel with the PDF wherever it is sent.
+ */
+export interface Attachment {
+  /** The name a reader lists it under, and its key in the name tree. */
+  name: string;
+  /** The file itself. */
+  data: Uint8Array;
+  /** The description its file specification carries, when it had one. */
+  description?: string;
+}
+
 /** The undoable part of a document. */
 export interface Snapshot {
   pages: PageRef[];
@@ -523,6 +537,8 @@ export interface Snapshot {
    * save, so a screen reader and a search engine know what they are reading.
    */
   lang: string | null;
+  /** The files attached to the document, in the order a reader lists them. */
+  attachments: Attachment[];
 }
 
 export type Tool =

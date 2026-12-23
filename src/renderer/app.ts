@@ -2273,6 +2273,26 @@ async function run(command: Command) {
     case 'squiggly-text': return markSelectedWords('squiggly');
     case 'paste-pages': return pastePages(afterCurrentIndex());
 
+    // Foxit's three page windows, and the files a PDF carries
+    case 'rearrange-pages': return tool(t('Couldn’t rearrange the pages'), async () => {
+      const { rearrangePagesDialog } = await import('./page-arrange');
+      await rearrangePagesDialog(doc!);
+    });
+    case 'replace-page': return tool(t('Couldn’t replace the page'), async () => {
+      const { replacePageDialog } = await import('./page-arrange');
+      // the page's picture has to be drawn again: it is a different page now,
+      // in the same place and under the same id
+      if (await replacePageDialog(doc!, thumbs.chosenPages())) viewer.invalidate();
+    });
+    case 'interleave': return tool(t('Couldn’t interleave the two documents'), async () => {
+      const { interleaveDialog } = await import('./page-arrange');
+      await interleaveDialog(doc!);
+    });
+    case 'attachments': return tool(t('Couldn’t open the attachments'), async () => {
+      const { attachmentsDialog } = await import('./attachments');
+      await attachmentsDialog(doc!);
+    });
+
     case 'prev-page':
     case 'next-page': {
       const index = viewer.currentPageId ? doc!.pageIndex(viewer.currentPageId) : 0;
@@ -3492,6 +3512,16 @@ function setLayout(useRibbon: boolean, remember: boolean) {
   if (doc) requestAnimationFrame(() => viewer.layout());
 }
 
+/**
+ * Why a command that needs a document still cannot run on this one, in the
+ * words its button shows while it is greyed out. Empty when there is no reason
+ * beyond the document itself.
+ */
+function disabledReason(command: Command): string {
+  if (command === 'rearrange-pages' && doc && doc.pages.length < 2) return t('This document has one page, so there is nothing to rearrange.');
+  return '';
+}
+
 /** Greys out what needs a document, and shows which tool, mode and theme are on. */
 function updateRibbon() {
   if (!ribbon) return;
@@ -3506,6 +3536,14 @@ function updateRibbon() {
     // with at least two of them
     if (command === 'reverse-pages' || command === 'move-pages' || command === 'swap-pages') disabled = disabled || (doc?.pages.length ?? 0) < 2;
     if (FORM_DATA.has(command)) disabled = !xfaOf(doc);
+    // a greyed-out button whose reason is the document's own says so in its card
+    const why = disabled ? disabledReason(command) : '';
+    if (why) {
+      b.dataset.tip = why;
+      b.dataset.tipWhy = '1';
+    } else if (b.dataset.tipWhy) {
+      delete b.dataset.tipWhy;
+    }
     b.disabled = disabled;
     const on = command === `mode-${viewer.mode}` || (command === 'reading-rtl' && viewer.rtl) || command === `theme-${currentTheme}`
       || (command === 'read-mode' && readMode.active)

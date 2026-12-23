@@ -1152,6 +1152,20 @@ function registerIpc() {
     );
   });
 
+  // any file, for attaching to the PDF: a PDF can carry a file of any kind, so
+  // this dialog has no filter of its own
+  ipcMain.handle('file:pick-files', async (event, title?: unknown) => {
+    const ctx = contextFor(event.sender);
+    const result = await dialog.showOpenDialog(ctx.win, {
+      title: typeof title === 'string' && title.length < 120 ? title : t('Choose a file to attach'),
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (result.canceled) return [];
+    return Promise.all(
+      result.filePaths.map(async (p) => ({ name: path.basename(p), data: await readBytes(p) })),
+    );
+  });
+
   ipcMain.handle('file:save', async (event, target: string, data: Uint8Array, overwrite?: boolean) => {
     const ctx = contextFor(event.sender);
     const resolved = path.resolve(String(target));

@@ -1347,6 +1347,42 @@ function writeOutline(out: PDFDocument, items: readonly OutlineItem[], pageRefs:
   out.catalog.set(PDFName.of('Outlines'), rootRef);
 }
 
+/**
+ * Writes the files attached to the document into the catalog's name tree,
+ * where a reader's Attachments panel looks for them (/Names /EmbeddedFiles).
+ * The whole document only: a file made from some of the pages (Extract, Split)
+ * carries none, because an attached file belongs to the document it was
+ * attached to, not to the pages it happened to sit beside.
+ */
+function writeAttachments(out: PDFDocument, doc: EditorDoc) {
+  const ctx = out.context;
+  const files = doc.attachments;
+  const names = out.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+  if (!files.length) {
+    // a document with none says nothing, rather than carrying the last one's
+    names?.delete(PDFName.of('EmbeddedFiles'));
+    return;
+  }
+  const tree = names ?? ctx.obj({});
+  if (!names) out.catalog.set(PDFName.of('Names'), tree);
+  // the name tree lists its entries in one array: a name, its file, a name, its file
+  const entries: (PDFRef | PDFString)[] = [];
+  for (const file of files) {
+    const stream = ctx.flateStream(file.data, { Type: 'EmbeddedFile', Params: { Size: file.data.length } });
+    const spec = ctx.obj({
+      Type: 'Filespec',
+      // F is the name a reader shows; UF is the same name in Unicode, so a
+      // name in Arabic or Chinese survives the trip through a Latin-only reader
+      F: PDFString.of(file.name),
+      UF: PDFHexString.fromText(file.name),
+      EF: { F: ctx.register(stream) },
+      ...(file.description ? { Desc: PDFHexString.fromText(file.description) } : {}),
+    });
+    entries.push(PDFString.of(file.name), ctx.register(spec));
+  }
+  tree.set(PDFName.of('EmbeddedFiles'), ctx.obj({ Names: entries }));
+}
+
 /** Fields, bookmarks and links: things that need the finished page list of an output. */
 async function finishPages(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, writer: Writer) {
   await createFields(out, pages, doc, writer);
@@ -1685,6 +1721,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       }
       for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
       await finishPages(out, pages, doc, writer);
+      writeAttachments(out, doc);
       keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
       results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang));
       continue;

@@ -115,6 +115,7 @@ export type MenuCommand =
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'rotate-pages' | 'delete-pages' | 'copy-pages' | 'paste-pages' | 'underline-text' | 'strike-text' | 'squiggly-text'
   | 'reverse-pages' | 'move-pages' | 'swap-pages' | 'resize-pages'
+  | 'rearrange-pages' | 'replace-page' | 'interleave' | 'attachments'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
   | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
   | 'find' | 'search-folder' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'flatten' | 'macros' | 'protect' | 'ocr' | 'compare' | 'decor' | 'header-footer' | 'remove-decor'
@@ -238,6 +239,8 @@ export interface InkleafApi {
 
   /** Picks PDFs to merge in. Their paths stay private to the main process. */
   pickPdfs(title?: string): Promise<PickedFile[]>;
+  /** Picks any files to attach to the PDF; a PDF can carry a file of any kind. */
+  pickFiles(title?: string): Promise<PickedFile[]>;
   /** Asks for a folder and lists the PDFs in it, subfolders included. */
   pickFolder(): Promise<FolderPick | null>;
   /** A hold between a save's snapshot and its write. Present only in an unpackaged build. */

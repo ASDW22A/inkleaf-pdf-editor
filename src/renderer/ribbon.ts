@@ -156,8 +156,8 @@ const TABS: Tab[] = [
         row: [
           { label: msg('Image'), icon: 'image', tool: 'image' },
           { label: msg('Signature'), icon: 'signature', tool: 'sign' },
-          // Foxit's file attachments
-          { label: msg('Attachments'), icon: 'paperclip', gap: true },
+          // Foxit's file attachments: the files the PDF itself carries
+          { label: msg('Attachments'), icon: 'paperclip', command: 'attachments', tip: msg('Attach files to the PDF, and list the ones it already carries.') },
         ],
       },
       {
@@ -210,14 +210,14 @@ const TABS: Tab[] = [
         row: [
           { label: msg('Delete'), icon: 'trash-2', command: 'delete-pages' },
           { label: msg('Extract'), icon: 'file-output', command: 'extract' },
-          // Foxit's Reverse, Move and Swap: the page order itself
+          // Foxit's Reverse, Rearrange, Move, Replace, Swap and Interleaving:
+          // the page order itself, and the three windows that change it
           { label: msg('Reverse'), icon: 'arrow-left-right', command: 'reverse-pages', tip: msg('Puts the pages in the opposite order.') },
-          // Foxit's Rearrange, Replace and Interleaving have no InkLeaf PDF counterpart
-          { label: msg('Rearrange'), icon: 'layout-grid', gap: true },
+          { label: msg('Rearrange'), icon: 'layout-grid', command: 'rearrange-pages', tip: msg('Drag the pages into the order you want.') },
           { label: msg('Move'), icon: 'move', command: 'move-pages', tip: msg('Moves the pages you choose to another place.') },
-          { label: msg('Replace'), icon: 'replace', gap: true },
+          { label: msg('Replace'), icon: 'replace', command: 'replace-page', tip: msg('Swap one page for a page out of another PDF.') },
           { label: msg('Swap'), icon: 'arrow-left-right', command: 'swap-pages', tip: msg('Puts two pages in each other’s places.') },
-          { label: msg('Interleaving'), icon: 'layers', gap: true },
+          { label: msg('Interleaving'), icon: 'layers', command: 'interleave', tip: msg('Weave two PDFs into one, a page from each.') },
         ],
       },
       {
@@ -505,8 +505,9 @@ function button(b: Button, size: 'large' | 'small' | 'compact'): HTMLElement {
     'data-tool': b.tool,
     'aria-haspopup': b.menu ? 'menu' : undefined,
   }, icon(b.icon), h('span', { class: 'rb-label' }, t(b.label)), b.menu ? icon('chevron-down') : null);
-  // shortcuts can change while the ribbon is up
-  el.addEventListener('pointerenter', () => { el.dataset.tip = tooltip(b); });
+  // shortcuts can change while the ribbon is up; a button the page has greyed
+  // out for a reason of its own keeps that reason instead
+  el.addEventListener('pointerenter', () => { if (!el.dataset.tipWhy) el.dataset.tip = tooltip(b); });
   return el;
 }
 
