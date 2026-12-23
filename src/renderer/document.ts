@@ -8,7 +8,7 @@ import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
-import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import type { Annot, Attachment, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 import { logCaught } from './debug-log';
 import { measureText } from './fonts';
 
@@ -29,7 +29,7 @@ export interface Asset {
   height: number;
 }
 
-export type ChangeKind = 'pages' | 'annots' | 'forms' | 'xfa' | 'xfa-restored' | 'decor' | 'outline' | 'all';
+export type ChangeKind = 'pages' | 'annots' | 'forms' | 'xfa' | 'xfa-restored' | 'decor' | 'outline' | 'attachments' | 'all';
 
 export interface ChangeDetail {
   kind: ChangeKind;
@@ -123,7 +123,7 @@ export class EditorDoc extends EventTarget {
   /** How the original was locked, when the file itself was encrypted: what a copy keeps. */
   protection: Protection | null = null;
 
-  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null };
+  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [] };
   /** Changes outside the undo history (OCR adds a text layer to a source). */
   private sourceEdits = 0;
   private sourceEditsSaved = 0;
@@ -164,6 +164,10 @@ export class EditorDoc extends EventTarget {
     // the file's own language, so the properties panel shows what the file
     // says rather than a guess, and saving it again keeps it
     doc.state.lang = await languageOf(bytes);
+    // the files the PDF already carries, read from the file itself: the
+    // Attachments window lists what a reader would see, and a save writes them
+    // back, so attaching one and saving again doesn't quietly drop the rest
+    doc.state.attachments = await attachmentsIn(source.pdf);
     doc.resetHistory();
     return doc;
   }
@@ -559,6 +563,10 @@ export class EditorDoc extends EventTarget {
     return this.state.pages;
   }
 
+  get attachments(): readonly Attachment[] {
+    return this.state.attachments;
+  }
+
   get forms(): Readonly<Record<string, FormValue>> {
     return this.state.forms;
   }
@@ -793,18 +801,7 @@ export class EditorDoc extends EventTarget {
     const list = [...this.state.pages];
     list.splice(at, 0, ...created);
     this.state.pages = list;
-    if (notes?.size) {
-      const annots = { ...this.state.annots };
-      const adopted = new Set(this.adoptedNotes);
-      for (const page of created) {
-        const found = notes.get(page.index);
-        if (!found?.length) continue;
-        annots[page.id] = found.map((n) => ({ ...n, id: newId('note') }));
-        adopted.add(page.id);
-      }
-      this.state.annots = annots;
-      this.adoptedNotes = adopted;
-    }
+    this.adoptNotes(created, notes);
     this.emit({ kind: 'pages' });
     this.emit({ kind: 'annots', pageIds: created.map((p) => p.id) });
     this.commit();
@@ -840,6 +837,121 @@ export class EditorDoc extends EventTarget {
     this.state.pages = rest;
     this.emit({ kind: 'pages' });
     this.commit();
+  }
+
+  /**
+   * The comments a file already has, on pages that have just come in from it,
+   * become notes this app can read, edit and delete like any other. They are
+   * marked as adopted, which is what lets the exporter drop the file's own
+   * copy of them instead of writing both.
+   */
+  private adoptNotes(created: readonly PageRef[], notes?: Map<number, NoteAnnot[]>) {
+    if (!notes?.size) return;
+    const annots = { ...this.state.annots };
+    const adopted = new Set(this.adoptedNotes);
+    for (const page of created) {
+      const found = notes.get(page.index);
+      if (!found?.length) continue;
+      annots[page.id] = found.map((n) => ({ ...n, id: newId('note') }));
+      adopted.add(page.id);
+    }
+    this.state.annots = annots;
+    this.adoptedNotes = adopted;
+  }
+
+  /**
+   * Puts the same pages in a new order, in one undo step (the Rearrange
+   * window). An order that isn't the pages it has - one left out, one twice,
+   * one this document never had - is refused rather than applied to part of
+   * the document: half a rearrangement is worse than none.
+   */
+  reorderPages(order: readonly string[]): boolean {
+    const byId = new Map(this.state.pages.map((p) => [p.id, p]));
+    const pages: PageRef[] = [];
+    for (const id of order) {
+      const page = byId.get(id);
+      if (!page) return false;
+      pages.push(page);
+    }
+    if (pages.length !== this.state.pages.length) return false;
+    if (pages.every((p, i) => p === this.state.pages[i])) return false;
+    this.state.pages = pages;
+    this.emit({ kind: 'pages' });
+    this.commit();
+    return true;
+  }
+
+  /**
+   * Puts another file's page where one of this document's pages is: the same
+   * place, and the same page id, so a link or a bookmark that points at it
+   * still points at it. What was on the page belongs to the page that is
+   * replaced, so it goes with it - the marks drawn on it, and the comments the
+   * file had there; the comments of the page that comes in are adopted, the
+   * way an inserted page's are.
+   */
+  replacePage(pageId: string, src: string, index: number, notes?: NoteAnnot[]): boolean {
+    const at = this.pageIndex(pageId);
+    if (at < 0) return false;
+    const old = this.state.pages[at];
+    if (old.src === src && old.index === index) return false;
+    // the crop and the turn were this page's own, not the new one's
+    const { crop: _crop, ...rest } = old;
+    const pages = [...this.state.pages];
+    pages[at] = { ...rest, src, index, rotation: 0 };
+    this.state.pages = pages;
+    const annots = { ...this.state.annots };
+    if (notes?.length) {
+      annots[pageId] = notes.map((n) => ({ ...n, id: newId('note') }));
+      this.adoptedNotes.add(pageId);
+    } else delete annots[pageId];
+    this.state.annots = annots;
+    this.emit({ kind: 'pages' });
+    this.emit({ kind: 'annots', pageIds: [pageId] });
+    this.commit();
+    return true;
+  }
+
+  /**
+   * Interleaves another file's pages among this document's, one for one: this
+   * page, that page, this page, that page. Whichever document runs out first,
+   * the rest of the longer one follows in its own order. One undo step.
+   */
+  interleavePages(src: string, count: number, otherFirst: boolean, notes?: Map<number, NoteAnnot[]>): PageRef[] {
+    const theirs: PageRef[] = Array.from({ length: count }, (_, index) => ({ id: newId('p'), src, index, rotation: 0 }));
+    const mine = this.state.pages;
+    const list: PageRef[] = [];
+    for (let i = 0; i < Math.max(mine.length, theirs.length); i++) {
+      const pair = otherFirst ? [theirs[i], mine[i]] : [mine[i], theirs[i]];
+      for (const page of pair) if (page) list.push(page);
+    }
+    this.state.pages = list;
+    this.adoptNotes(theirs, notes);
+    this.emit({ kind: 'pages' });
+    this.emit({ kind: 'annots', pageIds: theirs.map((p) => p.id) });
+    this.commit();
+    return theirs;
+  }
+
+  /** The files attached to the document, as the Attachments window left them. */
+  setAttachments(list: Attachment[]) {
+    if (sameFiles(this.state.attachments, list)) return;
+    this.state.attachments = list;
+    this.emit({ kind: 'attachments' });
+    this.commit();
+  }
+
+  /**
+   * Forgets a file nothing points at any more: a page window that was
+   * cancelled after it had read the PDF it was going to take a page from.
+   */
+  dropSource(id: string) {
+    if (id === this.mainSource) return;
+    if (this.state.pages.some((p) => p.src === id)) return;
+    const source = this.sources.get(id);
+    if (!source) return;
+    scriptsOf(source.pdf)?.destroy();
+    void source.pdf.loadingTask.destroy();
+    this.sources.delete(id);
   }
 
   rotatePages(ids: string[], delta: number) {
@@ -956,6 +1068,7 @@ export class EditorDoc extends EventTarget {
 
   private static same(a: Snapshot, b: Snapshot): boolean {
     if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang) return false;
+    if (!sameFiles(a.attachments, b.attachments)) return false;
     if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
     if (ka.length !== kb.length) return false;
@@ -1149,6 +1262,40 @@ function sameBox(a: Box, b: Box): boolean {
 function samePlace(box: Box, at: { x: number; y: number; w: number; h: number }): boolean {
   const slack = 2;
   return Math.abs(box.x - at.x) <= slack && Math.abs(box.y - at.y) <= slack && Math.abs(box.w - at.w) <= slack && Math.abs(box.h - at.h) <= slack;
+}
+
+/** The same list of attached files, file by file: what a save would write. */
+function sameFiles(a: readonly Attachment[], b: readonly Attachment[]): boolean {
+  return a.length === b.length && a.every((f, i) => f === b[i]
+    || (f.name === b[i].name && f.data === b[i].data && f.description === b[i].description));
+}
+
+/**
+ * The files a PDF carries in its own name tree (/Names /EmbeddedFiles), read
+ * with the same reader that draws the pages. The bytes are read here, once,
+ * because a save writes the document again from what this app holds: a file
+ * attached to the PDF that this app only knew the name of would be a file the
+ * next save drops.
+ */
+async function attachmentsIn(pdf: PDFDocumentProxy): Promise<Attachment[]> {
+  const list: Attachment[] = [];
+  try {
+    const found = await pdf.getAttachments();
+    if (!found?.size) return list;
+    for (const [key, meta] of found) {
+      // pdf.js hands the bytes over with the list when it already had them
+      const data = meta.content ?? (await pdf.getAttachmentContent(key));
+      list.push({
+        name: meta.filename || key,
+        data: data instanceof Uint8Array ? data : new Uint8Array(0),
+        description: meta.description || undefined,
+      });
+    }
+  } catch (err) {
+    // a file whose attachments can't be read opens without them, rather than not opening
+    logCaught('document.ts attachmentsIn', err);
+  }
+  return list;
 }
 
 /** The language a file states in its catalog (ISO 639), or null. */

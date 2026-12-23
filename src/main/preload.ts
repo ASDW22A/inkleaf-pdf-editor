@@ -23,6 +23,7 @@ const api: InkleafApi = {
     }
   },
   pickPdfs: (title?: string) => ipcRenderer.invoke('file:pick-pdfs', title),
+  pickFiles: (title?: string) => ipcRenderer.invoke('file:pick-files', title),
   pickFolder: () => ipcRenderer.invoke('folder:list'),
   // a hold between a save's snapshot and its write, for tests only: absent from
   // a packaged build, because the main process registers no such channel there
