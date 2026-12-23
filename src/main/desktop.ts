@@ -5,8 +5,9 @@
 //   PDF you double-click opens straight away
 // - staying in the tray when its last window is closed (if you want that)
 // - opening PDFs as soon as a browser has finished downloading them
-// - "Combine", "Print" and "Compress" on PDFs, and "Make a PDF" on pictures
-//   and documents, in File Explorer's right-click menu (Windows installer)
+// - an Inkleaf section in File Explorer's right-click menu, with "Convert to
+//   PDF" and "Combine into one PDF" (Windows, installed copy), and "Print"
+//   and "Compress" on PDFs
 // - recent files and "New window" on the taskbar button (Windows)
 //
 // Each is a setting (see desktopSettings below). The window shows them in
@@ -20,7 +21,13 @@ import { existsSync, mkdirSync, rmSync, statSync, watch, writeFileSync, type FSW
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { CONVERTIBLE, type DesktopSettings, type DesktopSettingsState } from '../shared/api';
+import { type DesktopSettings, type DesktopSettingsState } from '../shared/api';
+import { parseShellLaunch, shellMenuReg, type ShellLaunch, type ShellMenuLabels } from '../shared/shell-menu';
+
+// main.ts gets these from here, and the menu's own rules live in shared so they
+// can be tested without Electron
+export { Batcher, byName, isImage } from '../shared/shell-menu';
+export type { LaunchIntent } from '../shared/shell-menu';
 
 export const DESKTOP_DEFAULTS: DesktopSettings = {
   startAtLogin: false,
@@ -69,61 +76,13 @@ function run(file: string, args: string[], timeout = 15_000): Promise<string> {
 
 // --- what Inkleaf was started with ---------------------------------------------------------------
 
-export type LaunchIntent = 'open' | 'merge' | 'combine' | 'print' | 'compress';
+export type Launch = ShellLaunch;
 
-export interface Launch {
-  /** Started at sign-in: no window, just the tray icon. */
-  hidden: boolean;
-  newWindow: boolean;
-  openDialog: boolean;
-  intent: LaunchIntent;
-  files: string[];
-}
-
-const INTENTS: Record<string, LaunchIntent> = { '--merge': 'merge', '--combine': 'combine', '--print': 'print', '--compress': 'compress' };
-
-/** Reads Inkleaf's own switches and the files to open; Chromium's own switches are ignored. */
+/** Reads Inkleaf's own switches and the files to work on; Chromium's own switches are ignored. */
 export function parseLaunch(argv: string[], skip: number): Launch {
-  const launch: Launch = { hidden: false, newWindow: false, openDialog: false, intent: 'open', files: [] };
-  for (const arg of argv.slice(skip)) {
-    if (arg === '--hidden') launch.hidden = true;
-    else if (arg === '--new-window') launch.newWindow = true;
-    else if (arg === '--open') launch.openDialog = true;
-    else if (INTENTS[arg]) launch.intent = INTENTS[arg];
-    else if (!arg.startsWith('-')) {
-      const ext = path.extname(arg).toLowerCase().slice(1);
-      if ((ext === 'pdf' || CONVERTIBLE.includes(ext)) && existsSync(arg)) launch.files.push(path.resolve(arg));
-    }
-  }
-  return launch;
+  const launch = parseShellLaunch(argv, skip, existsSync);
+  return { ...launch, files: launch.files.map((f) => path.resolve(f)) };
 }
-
-const IMAGE = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);
-export const isImage = (file: string) => IMAGE.has(path.extname(file).toLowerCase().slice(1));
-
-/**
- * File Explorer starts Inkleaf once for each file picked (for "Combine" with
- * five PDFs, five times in a row), so files that arrive close together are
- * gathered up and handled as one batch.
- */
-export class Batcher {
-  private files: string[] = [];
-  private timer: NodeJS.Timeout | null = null;
-  constructor(private readonly wait: number, private readonly done: (files: string[]) => void) {}
-  add(files: string[]) {
-    for (const f of files) if (!this.files.includes(f)) this.files.push(f);
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      const batch = this.files.splice(0);
-      if (batch.length) this.done(batch);
-    }, this.wait);
-  }
-}
-
-/** In name order, with numbers counted properly (page 2 before page 10). */
-export const byName = (files: string[]) =>
-  [...files].sort((a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' }));
 
 // --- starting at sign-in ---------------------------------------------------------------------
 
@@ -426,61 +385,36 @@ function stopWatchingDownloads() {
 
 // --- File Explorer's right-click menu (Windows, installed copy) ------------------------------------
 //
-// Written for this user only, in their language, and removed again when
-// switched off (and by the uninstaller). On Windows 11 these show under
-// "Show more options"; the shorter menu only takes apps packaged differently.
-// The Store version can't add to the menu: its registry is kept to itself.
-
-const VERB_ROOT = 'HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations';
-/** Kinds of file that "Make a PDF" appears on: pictures, and every document Inkleaf converts. */
-const MAKE_PDF_ON = ['image', ...CONVERTIBLE.filter((e) => !IMAGE.has(e)).map((e) => `.${e}`)];
+// An Inkleaf section on the file, with "Convert to PDF" and "Combine into one
+// PDF" in it and nothing else: printing and compressing are in the app, where
+// he wants them. Written for this user only, in their language, and removed
+// again when switched off (and by the uninstaller). On Windows 11 a section like this
+// shows under "Show more options"; the shorter menu only takes apps packaged
+// differently. The Store version can't add to the menu: its registry is kept to
+// itself, and the portable copy has no install to hang the menu on.
+//
+// The section's shape and the .reg file itself live in shared/shell-menu.ts.
 
 export const explorerMenuSupported = () => isWindows && app.isPackaged && !isPortable() && !isStore();
 
-function regFile(lines: string[]): Buffer {
-  // .reg files are UTF-16 with a byte-order mark
-  return Buffer.from(`\ufeffWindows Registry Editor Version 5.00\r\n\r\n${lines.join('\r\n')}\r\n`, 'utf16le');
-}
-
-const regString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-
-function verbLines(where: string, verb: string, label: string, flag: string): string[] {
-  const exe = program();
-  const key = `${VERB_ROOT}\\${where}\\shell\\Inkleaf.${verb}`;
-  return [
-    `[${key}]`,
-    `"MUIVerb"=${regString(label)}`,
-    `"Icon"=${regString(`"${exe}",0`)}`,
-    // one start per file, gathered back up by Inkleaf (see Batcher)
-    '"MultiSelectModel"="Player"',
-    '',
-    `[${key}\\command]`,
-    `@=${regString(`"${exe}" ${flag} "%1"`)}`,
-    '',
-  ];
-}
-
 function explorerMenuReg(on: boolean): Buffer {
-  const remove = [
-    ...['Combine', 'Print', 'Compress'].map((v) => `[-${VERB_ROOT}\\.pdf\\shell\\Inkleaf.${v}]`),
-    ...MAKE_PDF_ON.map((w) => `[-${VERB_ROOT}\\${w}\\shell\\Inkleaf.MakePdf]`),
-    '',
-  ];
-  if (!on) return regFile(remove);
-  return regFile([
-    ...remove,
-    ...verbLines('.pdf', 'Combine', t('Combine into one PDF with InkLeaf PDF'), '--merge'),
-    ...verbLines('.pdf', 'Print', t('Print with InkLeaf PDF'), '--print'),
-    ...verbLines('.pdf', 'Compress', t('Compress with InkLeaf PDF'), '--compress'),
-    ...MAKE_PDF_ON.flatMap((w) => verbLines(w, 'MakePdf', t('Make a PDF with InkLeaf PDF'), '--combine')),
-  ]);
+  const labels: ShellMenuLabels = {
+    section: 'Inkleaf',
+    convert: t('Convert to PDF'),
+    combine: t('Combine into one PDF'),
+  };
+  const text = shellMenuReg({ program: program(), on, labels });
+  // .reg files are UTF-16 with a byte-order mark
+  return Buffer.from(`\ufeff${text}`, 'utf16le');
 }
 
 /** Adds or removes the menu entries; only touches the registry when something changed. */
 async function syncExplorerMenu(on: boolean) {
   if (!explorerMenuSupported()) return;
   const content = explorerMenuReg(on);
-  const stamp = `${on ? 1 : 0}:${program()}:${content.length}:${content.toString('base64').slice(-64)}`;
+  // v2: the section replaced four top-level entries, so an install that has the
+  // old menu has to be rewritten even though the switch did not change
+  const stamp = `v2:${on ? 1 : 0}:${program()}:${content.length}:${content.toString('base64').slice(-64)}`;
   if (host.read().explorerMenuStamp === stamp) return;
   const file = path.join(os.tmpdir(), `inkleaf-menu-${process.pid}.reg`);
   try {

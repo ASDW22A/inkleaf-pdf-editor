@@ -54,10 +54,24 @@ export interface OpenedFile {
   then?: 'print' | 'compress';
 }
 
-/** Several files to make into one new PDF (File Explorer's "Combine" and "Make a PDF"). */
+/** Several files to make into one new PDF (the app's own "Combine files into one PDF"). */
 export interface CombineRequest {
   name: string;
   files: OpenedFile[];
+}
+
+/**
+ * One action from File Explorer's right-click menu: make a single PDF out of
+ * these files, then ask where to put it. The files arrive by path, because the
+ * page reads each one itself.
+ */
+export interface ShellJobRequest {
+  verb: 'convert' | 'combine';
+  files: { path: string; name: string }[];
+  /** Names of the files in the selection that cannot be turned into a PDF. */
+  skipped: string[];
+  /** What the Save dialog starts with. */
+  name: string;
 }
 
 /** One window's open files, so they can come back next time. */
@@ -280,9 +294,10 @@ export interface InkleafApi {
   /**
    * Save As for a derived file (compressed, protected, Word) that isn't the
    * open document. `beside` is a file to start the dialog next to, for a copy
-   * that belongs where the original is.
+   * that belongs where the original is. `guard` names files the copy must not
+   * replace: the ones a right-click job was made from.
    */
-  saveCopy(data: Uint8Array, suggestedName: string, kind: CopyKind, beside?: string): Promise<string | null>;
+  saveCopy(data: Uint8Array, suggestedName: string, kind: CopyKind, beside?: string, guard?: string[]): Promise<string | null>;
   /** Picks pictures to turn into a PDF. */
   pickImages(): Promise<PickedFile[]>;
   /** Picks documents, spreadsheets, slides, text or pictures to turn into PDFs. */
@@ -464,6 +479,8 @@ export interface InkleafApi {
   onOpenFile(handler: (file: OpenedFile) => void): void;
   /** Files to combine into one new PDF. */
   onCombine?(handler: (request: CombineRequest) => void): void;
+  /** A job from File Explorer's right-click menu: make one PDF, then save it. */
+  onShellJob?(handler: (request: ShellJobRequest) => void): void;
   /** Tells the app which files this window has open, for next time. */
   reportSession?(state: SessionState): void;
   getDesktopSettings?(): Promise<DesktopSettingsState>;

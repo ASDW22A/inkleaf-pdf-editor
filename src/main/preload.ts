@@ -45,7 +45,7 @@ const api: InkleafApi = {
   save: (path, data, overwrite) => ipcRenderer.invoke('file:save', path, data, !!overwrite),
   saveAs: (data, suggestedName) => ipcRenderer.invoke('file:save-as', data, suggestedName),
   saveMany: (files) => ipcRenderer.invoke('file:save-many', files),
-  saveCopy: (data, suggestedName, kind, beside) => ipcRenderer.invoke('file:save-copy', data, suggestedName, kind, beside),
+  saveCopy: (data, suggestedName, kind, beside, guard) => ipcRenderer.invoke('file:save-copy', data, suggestedName, kind, beside, guard),
   pickImages: () => ipcRenderer.invoke('file:pick-images'),
   pickConvertible: () => ipcRenderer.invoke('file:pick-convertible'),
   pickFormData: () => ipcRenderer.invoke('file:pick-form-data'),
@@ -165,6 +165,9 @@ const api: InkleafApi = {
   },
   onCombine: (handler) => {
     ipcRenderer.on('combine-files', (_event, request) => handler(request));
+  },
+  onShellJob: (handler) => {
+    ipcRenderer.on('shell-job', (_event, request) => handler(request));
   },
   reportSession: (state) => ipcRenderer.send('session:report', state),
   getDesktopSettings: () => ipcRenderer.invoke('desktop:get'),

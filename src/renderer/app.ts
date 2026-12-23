@@ -4,7 +4,8 @@ import { TextToolbar } from './text-toolbar';
 import type { Macro } from './macros';
 import { bootDone, bootPhase } from './boot-timing';
 import { onFontsChanged } from './custom-fonts';
-import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type UpdateState } from '../shared/api';
+import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type ShellJobRequest, type UpdateState } from '../shared/api';
+import { baseOf } from '../shared/shell-menu';
 import { FindBar } from './find';
 import { SearchPanel } from './search-panel';
 import { CommentsPanel, NotePopup } from './notes';
@@ -2502,18 +2503,12 @@ async function run(command: Command) {
 
 // --- the bigger tools --------------------------------------------------------------------
 
-/** Converts files to PDF and opens each as a new tab. */
-/**
- * Several files made into one new PDF, in the order given: PDFs as they
- * are, pictures and documents converted first (File Explorer's "Combine"
- * and "Make a PDF", or several pictures dropped on Inkleaf's icon).
- */
-async function combineFiles(request: CombineRequest) {
+/** Every file as a PDF: PDFs as they are, pictures and documents converted first. */
+async function toPdfs(files: { name: string; data: Uint8Array }[]) {
   const { convertToPdf } = await import('./to-pdf');
   const pdfs: { name: string; data: Uint8Array }[] = [];
   const notes = new Set<string>();
-  for (const file of request.files) {
-    // every file in a combine request carries its bytes
+  for (const file of files) {
     const data = file.data;
     if (!data) continue;
     if (/\.pdf$/i.test(file.name)) {
@@ -2528,14 +2523,28 @@ async function combineFiles(request: CombineRequest) {
       showError(t('Couldn’t convert “{name}”', { name: file.name }), err);
     }
   }
+  return { pdfs, notes };
+}
+
+/** All of them as one new document, in the order given. */
+async function combinedDoc(pdfs: { name: string; data: Uint8Array }[], name: string): Promise<EditorDoc | null> {
+  return withBusy(t('Combining {count, plural, one {# file} other {# files}}…', { count: pdfs.length }), async () => {
+    const first = await withUnlocked(pdfs[0].data, pdfs[0].name, async (bytes) => EditorDoc.open(bytes, name, null));
+    if (!first) return null;
+    if (pdfs.length > 1) await insertPdfFiles(first, pdfs.slice(1), first.pages.length);
+    return first;
+  });
+}
+
+/**
+ * Several files made into one new PDF, in the order given (the app's own
+ * "Combine files into one PDF", or several pictures dropped on Inkleaf's icon).
+ */
+async function combineFiles(request: CombineRequest) {
+  const { pdfs, notes } = await toPdfs(request.files);
   if (!pdfs.length) return;
   try {
-    const combined = await withBusy(t('Combining {count, plural, one {# file} other {# files}}…', { count: pdfs.length }), async () => {
-      const first = await withUnlocked(pdfs[0].data, pdfs[0].name, async (bytes) => EditorDoc.open(bytes, request.name, null));
-      if (!first) return null;
-      if (pdfs.length > 1) await insertPdfFiles(first, pdfs.slice(1), first.pages.length);
-      return first;
-    });
+    const combined = await combinedDoc(pdfs, request.name);
     if (!combined) return;
     // it only exists in Inkleaf so far: closing should offer to save it
     combined.markUnsaved();
@@ -2545,6 +2554,85 @@ async function combineFiles(request: CombineRequest) {
     showError(t('Couldn’t combine the files'), err);
   }
   if (notes.size) toast([...notes].join(' '), 'info', 9000);
+}
+
+// --- the right-click menu's jobs ---------------------------------------------------------------
+
+/** Reads a file the main process pointed at, by path, the way a PDF is read. */
+async function readFileAt(file: string): Promise<Uint8Array> {
+  const res = await fetch(`app://inkleaf/@open?path=${encodeURIComponent(file)}`);
+  if (!res.ok) throw new Error(t('Couldn’t read “{name}” ({status})', { name: baseOf(file), status: res.status }));
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/**
+ * A dialog of the app's own that is already open stays in front: the native
+ * Save dialog must never open on top of one, and the work must not run behind
+ * it where nobody sees it.
+ */
+async function whenNoModal(): Promise<void> {
+  let waited = 0;
+  while (isModalOpen()) {
+    await new Promise((r) => setTimeout(r, 200));
+    waited += 200;
+    if (waited % 30_000 === 0) console.warn('a right-click job is waiting for an open dialog to close');
+  }
+}
+
+/** One right-click job at a time, in the order they arrived. */
+let shellJobs: Promise<void> = Promise.resolve();
+
+function queueShellJob(request: ShellJobRequest) {
+  shellJobs = shellJobs
+    .then(() => runShellJob(request))
+    .catch((err) => { logCaught('app.ts runShellJob', err); });
+}
+
+/**
+ * "Convert to PDF" or "Combine into one PDF" from File Explorer: make the PDF,
+ * ask where it goes, and stop there. No tab opens and the document in front of
+ * the person is not touched; the file they chose is the only thing written.
+ */
+async function runShellJob(request: ShellJobRequest) {
+  await whenNoModal();
+  const inputs = request.files.map((f) => f.path);
+  try {
+    const bytes = request.verb === 'convert' ? await convertForShell(request) : await combineForShell(request);
+    if (bytes) {
+      // the dialog starts next to the files it was made from
+      const saved = await api.saveCopy(bytes, request.name, 'pdf', inputs[0], inputs);
+      if (saved) toast(t('Saved “{name}”.', { name: baseOf(saved) }), 'success', 5000);
+    }
+  } catch (err) {
+    showError(request.verb === 'convert' ? t('Couldn’t convert that file') : t('Couldn’t combine the files'), err);
+  }
+  // what was left out, by name: a selection is never quietly shortened
+  if (request.skipped.length) {
+    toast(t('Skipped {count, plural, one {# file} other {# files}}: {names}', { count: request.skipped.length, names: request.skipped.join(', ') }), 'info', 12000);
+  }
+}
+
+async function convertForShell(request: ShellJobRequest): Promise<Uint8Array | null> {
+  const [file] = request.files;
+  if (!file) return null;
+  const { convertToPdf } = await import('./to-pdf');
+  const data = await readFileAt(file.path);
+  const result = await withBusy(t('Converting “{name}”…', { name: file.name }), () => convertToPdf({ name: file.name, data }, progress));
+  if (result.notes.length) toast(result.notes.join(' '), 'info', 9000);
+  return result.bytes;
+}
+
+async function combineForShell(request: ShellJobRequest): Promise<Uint8Array | null> {
+  const files: { name: string; data: Uint8Array }[] = [];
+  for (const file of request.files) files.push({ name: file.name, data: await readFileAt(file.path) });
+  const { pdfs, notes } = await toPdfs(files);
+  if (!pdfs.length) return null;
+  const combined = await combinedDoc(pdfs, request.name);
+  if (!combined) return null;
+  const { exportPdf } = await import('./exporter');
+  const bytes = (await withBusy(t('Making the PDF…'), async () => exportPdf(combined, undefined, { requireCleanUp: true }))).bytes;
+  if (notes.size) toast([...notes].join(' '), 'info', 9000);
+  return bytes;
 }
 
 async function convertFiles(files: { name: string; data: Uint8Array }[]) {
@@ -4593,6 +4681,7 @@ async function start() {
   api.onSaveBeforeClose(() => saveAllBeforeClose());
   api.onCloseConfirm?.((info) => { void askBeforeClose(info); });
   api.onCombine?.((request) => void combineFiles(request));
+  api.onShellJob?.((request) => queueShellJob(request));
   // one after another, so several files (last session's, say) keep their order
   let opened = Promise.resolve();
   api.onOpenFile((file) => {

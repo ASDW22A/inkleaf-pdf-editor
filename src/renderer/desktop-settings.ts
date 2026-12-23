@@ -96,7 +96,7 @@ export async function desktopSettingsDialog(): Promise<void> {
     ...(state.supports.explorerMenu ? [section(t('File Explorer'),
       row('explorerMenu',
         t('Add InkLeaf PDF to the right-click menu'),
-        t('Combine, print or compress PDFs, and make a PDF from pictures and documents. On Windows 11 it’s under “Show more options”.')),
+        t('An Inkleaf section on PDFs, pictures and documents: convert one to PDF, or combine several into one. Printing and compressing are in the app. On Windows 11 it’s under “Show more options”, and the section isn’t offered when more than 100 files are selected.')),
     )] : []),
   );
   show();
