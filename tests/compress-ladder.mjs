@@ -19,10 +19,17 @@ const check = (label, ok, extra = '') => {
 };
 
 const files = ['photo.pdf', 'paragraph.pdf', 'scan.pdf'];
+const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-ladder-out-'));
 const app = await electron.launch({
   args: ['--no-sandbox', root, path.join(root, 'tests/fixtures/photo.pdf')],
   cwd: root,
-  env: { ...process.env, INKLEAF_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-ladder-')) },
+  env: {
+    ...process.env,
+    INKLEAF_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-ladder-')),
+    // Compress asks where the copy goes, and a native dialog cannot be answered
+    // from here: an unpackaged build writes into this folder instead
+    INKLEAF_SAVE_COPY_TO: saveDir,
+  },
 });
 const win = await app.firstWindow();
 const errors = [];
@@ -70,15 +77,13 @@ const line = await (async () => {
   return '';
 })();
 await win.click('.modal button:has-text("Compress")');
-await win.waitForSelector('.modal button:has-text("Open in a new tab")', { timeout: 30000 });
-await win.click('.modal button:has-text("Open in a new tab")');
-await win.waitForTimeout(2000);
-const made = await win.evaluate(async () => {
-  const docs = window.__inkleaf.allDocs();
-  const copy = docs[docs.length - 1];
-  const { bytes } = await window.__inkleaf.exportPdf(copy);
-  return { length: bytes.length, name: copy.name };
-});
+// the window closes, the save happens, and the copy lands where the save went
+await win.waitForFunction(() => !document.querySelector('.modal'), null, { timeout: 30000 });
+await win.waitForTimeout(1500);
+const outDir = saveDir;
+const madeFile = fs.readdirSync(outDir).filter((f) => f.toLowerCase().endsWith('.pdf')).map((f) => path.join(outDir, f))[0];
+const made = madeFile ? { length: fs.statSync(madeFile).size, name: path.basename(madeFile) } : { length: 0, name: '' };
+check('the copy was written where the save dialog was pointed', made.length > 0, JSON.stringify({ outDir, made }));
 // the original, looked up by name: opening the copy in a tab makes the copy the
 // document in front, and the question is what happened to the one that was open
 const after = await win.evaluate((name) => {
