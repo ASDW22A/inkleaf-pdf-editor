@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
-import { app, clipboard, nativeImage, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, screen, session, shell } from 'electron';
+import { app, clipboard, ClipboardItem as ElectronClipboardItem, nativeImage, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, screen, session, shell } from 'electron';
 import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
@@ -1627,6 +1627,20 @@ function registerIpc() {
     }
     return null;
   });
+  // Snapshot: a piece of a page, as a picture, on the system clipboard. The
+  // renderer sends PNG bytes; nothing but a picture can arrive this way, and a
+  // buffer that isn't one is refused instead of emptying what was there.
+  ipcMain.handle('clipboard:image', async (_event, data: unknown) => {
+    if (!(data instanceof Uint8Array) || !data.byteLength || data.byteLength > 40 * 1024 * 1024) return false;
+    const image = nativeImage.createFromBuffer(Buffer.from(data));
+    if (image.isEmpty()) return null;
+    // this Electron's clipboard takes items by MIME type rather than a { image }
+    // record, and write() is a promise: the size comes back only after the
+    // picture is really on the clipboard, so the window can say what it copied
+    await clipboard.write([new ElectronClipboardItem({ 'image/png': new Blob([Buffer.from(data)], { type: 'image/png' }) })]);
+    return image.getSize();
+  });
+
   // copying a mark inside InkLeaf: an older picture on the clipboard
   // shouldn't be what Ctrl+V pastes next
   ipcMain.on('clipboard:forget-picture', async () => {

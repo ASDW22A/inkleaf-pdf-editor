@@ -4517,3 +4517,74 @@ html.mobile .wm-preview { position: static; }
 .ask-unverified { margin-top: 8px; padding: 6px 10px; border-inline-start: 3px solid var(--warn, #d9a441); background: var(--panel-2); border-radius: var(--radius-sm, 6px); }
 .ask-unverified-title { margin: 0 0 2px; font-weight: 600; font-size: 13px; }
 .ask-unverified-hint { margin: 0; font-size: 12px; color: var(--ink-3); }
+
+/* --- Read Mode: the page and nothing else ------------------------------------------------------ */
+/* One class on the window hides its furniture (read-mode.ts). The rows and
+   columns are restated rather than left to collapse: #app.ribbon sets its own
+   grid rows, and a hidden row still takes its height. */
+#app.read-mode { grid-template-rows: minmax(0, 1fr); }
+#app.read-mode #titlebar,
+#app.read-mode #commandbar,
+#app.read-mode #ribbon,
+#app.read-mode #rail,
+#app.read-mode #sidebar,
+#app.read-mode #inspector,
+#app.read-mode #statusbar,
+#app.read-mode #update-strip,
+#app.read-mode .side-resize { display: none !important; }
+#app.read-mode #workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "viewport"; }
+
+/* --- Text Viewer: the page's words beside it --------------------------------------------------- */
+.text-view {
+  position: absolute;
+  z-index: 22;
+  top: 12px;
+  bottom: 12px;
+  inset-inline-start: 16px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--pop-shadow);
+}
+.text-view[hidden] { display: none; }
+.tv-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.tv-head .icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.tv-head h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.tv-page { flex: 1; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.tv-close { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); }
+.tv-close:hover { background: var(--hover); color: var(--ink); }
+.tv-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px 16px; }
+/* the words themselves: the page's lines, and its direction, which a page in
+   Arabic brings with it */
+.tv-text { margin: 0; font: 13px/1.55 system-ui, sans-serif; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+
+/* --- Ruler: centimetres along the page (ruler.ts) ---------------------------------------------- */
+/* Pinned to the window's corner: the page moves under it as you scroll, and
+   the scale is drawn for where the page's own corner is. */
+.ruler {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 24;
+  width: 0;
+  height: 0;
+  display: block;
+  pointer-events: none;
+}
+.ruler[hidden] { display: none; }
+.ruler canvas { position: absolute; top: 0; left: 0; display: block; }
+.ruler-h { box-shadow: 0 1px 0 var(--line); }
+.ruler-v { box-shadow: 1px 0 0 var(--line); }
+
+/* --- Snapshot: the box dragged over the page --------------------------------------------------- */
+.snapshotting .page { cursor: crosshair; }
+.snapshot-box {
+  position: absolute;
+  z-index: 8;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}

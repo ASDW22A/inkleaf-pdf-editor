@@ -465,6 +465,11 @@ export class OutlinePanel {
     });
   }
 
+  /** View › Add Bookmark, and the ribbon's Bookmark: the page on screen, added without opening anything else. */
+  addHere() {
+    return this.add(null);
+  }
+
   /** Adds a bookmark for the page on screen, where you are on it: at the top level in page order, or inside `parent`. */
   private async add(parent: OutlineItem | null) {
     const doc = this.getDoc();

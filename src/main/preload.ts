@@ -127,6 +127,7 @@ const api: InkleafApi = {
   nativeEdit: (command) => ipcRenderer.send('edit:native', command),
   setMenuShortcuts: (keys) => ipcRenderer.send('menu:shortcuts', keys),
   clipboardPicture: () => ipcRenderer.invoke('clipboard:picture'),
+  copyImage: (data: Uint8Array) => ipcRenderer.invoke('clipboard:image', data),
   forgetClipboardPicture: () => ipcRenderer.send('clipboard:forget-picture'),
   setDocumentState: (state) => ipcRenderer.send('window:document-state', state),
   recentFiles: () => ipcRenderer.invoke('recent:list'),
