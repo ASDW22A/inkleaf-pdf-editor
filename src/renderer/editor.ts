@@ -718,7 +718,13 @@ export class Editor extends EventTarget {
 
   /** The picked object, when it is on this page (the viewer draws its box). */
   objectSelectionFor(pageId: string): ObjectSelection | null {
-    return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
+    const sel = this.objectSelection;
+    if (!sel || sel.pageId !== pageId) return null;
+    // The outline follows the picture, not the file: a picture that has been
+    // moved is a mark of its own, and the box the page used to draw it in is
+    // no longer where it is (see whereItIs).
+    const box = this.whereItIs(pageId, sel.box);
+    return box === sel.box ? sel : { ...sel, box };
   }
 
   /** Narrows what the Edit object tool can pick (All / Text / Images / Shapes / Shading). */
@@ -814,8 +820,28 @@ export class Editor extends EventTarget {
     void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'object') return;
       const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
-      this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable, image: hit.image } : null);
+      this.setObjectSelection(hit ? {
+        pageId: view.ref.id, kind: hit.kind, box: this.whereItIs(view.ref.id, hit.box), unavailable: !!hit.unavailable, image: hit.image,
+      } : null);
     });
+  }
+
+  /**
+   * Where to draw the outline for a picture the page draws: the box it is at
+   * now, not the one the file has it in. A picture that has been moved is a
+   * mark of its own, and an outline drawn round the file's old box would sit
+   * beside it instead of round it - which is what a person sees the moment they
+   * drop a picture.
+   */
+  private whereItIs(pageId: string, box: { x: number; y: number; w: number; h: number }) {
+    const marks = this.doc?.annots(pageId) ?? [];
+    const same = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+    for (const a of marks) {
+      if (a.type !== 'image' || !a.native) continue;
+      if (!same(a.native.x, box.x) || !same(a.native.y, box.y) || !same(a.native.w, box.w) || !same(a.native.h, box.h)) continue;
+      return { x: a.x, y: a.y, w: a.w, h: a.h };
+    }
+    return box;
   }
 
   /** Tab / Shift+Tab: the next object of the shown kinds on the picked page. */
@@ -1304,6 +1330,16 @@ export class Editor extends EventTarget {
     } else if (drag.kind === 'move' || drag.kind === 'move-many') {
       // a moved mark never left its place, so there is nothing to put back
       this.clearMoveGhost();
+      // The picture is a mark of its own now, and the object selection still
+      // names the box the page used to draw it in: the outline it draws would
+      // sit beside the picture instead of round it. It goes where the mark is.
+      const picked = this.objectSelection;
+      if (picked && picked.pageId === pageId) {
+        const moved = doc?.annots(pageId).find((a) => a.id === drag.original.id);
+        if (moved && moved.type === 'image') {
+          this.setObjectSelection({ ...picked, box: { x: moved.x, y: moved.y, w: moved.w, h: moved.h } });
+        }
+      }
     } else if (drag.kind === 'handle' || drag.kind === 'turn') {
       doc?.updateAnnot(pageId, drag.original);
     } else {

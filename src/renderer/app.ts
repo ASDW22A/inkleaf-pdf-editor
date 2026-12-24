@@ -145,7 +145,12 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
     if (chosen && (chosen.type === 'text' || chosen.type === 'replace')) return 'annot';
     return editor.tool === 'object' ? 'annot' : editor.tool === 'select' ? 'picture' : false;
   },
-  objectSelection: () => editor.objectSelection,
+  // the outline follows the picture, not the file: a moved picture is a mark of
+  // its own and the box the page used to draw it in is no longer where it is
+  objectSelection: () => {
+    const picked = editor.objectSelection;
+    return picked ? editor.objectSelectionFor(picked.pageId) : null;
+  },
   afterRender: (view) => {
     void forms.layout(view);
     findBar.layout(view);
