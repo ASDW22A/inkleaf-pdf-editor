@@ -18,6 +18,21 @@
   them, and after reopening both are still so, the whole line is still there,
   and the save says nothing about a font switch it did not make.
 
+## Justified text saves justified - unversioned
+
+- **Behaviour:** a justified paragraph came out of the save ragged: the lines
+  were drawn at the width of their words instead of stretched to the block's
+  edge. In a 300-wide box the saved lines now measure 300.4, 300.0 and 300.6
+  where they used to measure 280.0 and 281.9, and the last line is still left
+  at its own width.
+- **Adaptation:** the hunk is in the line loop of `drawText`, the loop the face
+  patch above rewrote, so it stacks third:
+  `f31d04e` + face + Arabic Ctrl+Z + this one
+  (`fix-justified-text-saved-f31d04e.patch`).
+- **Tests prove:** `tests/text-justify-saves-justified.mjs` - the paragraph is
+  wrapped into several lines, each of the first three reaches the block's edge
+  in the file, and the last line keeps its own width.
+
 ## Ctrl+Z and Ctrl+B/I/U work on an Arabic layout - unversioned
 
 - **Behaviour:** with an Arabic keyboard layout, Ctrl+Z and Ctrl+B/I/U did

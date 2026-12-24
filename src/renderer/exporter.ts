@@ -45,7 +45,7 @@ import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
-  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText,
+  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineTarget, lineWidth, loadFontMetrics, measureText,
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, GlyphPath, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
@@ -384,6 +384,48 @@ class Writer {
       return embedded;
     }
     return this.standardFont({ ...a, family: undefined, text: run.text });
+  }
+
+  /**
+   * Draws one line of justified text: its words are laid out one after another
+   * and the room left over is shared out between them, so the line ends on the
+   * block's edge. Gives back false when there is nothing to spread between (one
+   * word, or no room), and the caller draws the line as it is.
+   */
+  private async spreadLine(
+    page: PDFPage,
+    a: Annot & TextStyle & { x: number; y: number; angle: number },
+    line: string,
+    target: number,
+    start: number,
+    baseline: number,
+    ink: RGB,
+    opacity: number,
+    fakeItalic: boolean,
+  ): Promise<boolean> {
+    const words = line.split(/(\s+)/).filter((part) => part.length > 0);
+    const gaps = words.filter((part) => /^\s+$/.test(part)).length;
+    if (!gaps) return false;
+    const extra = (target - lineWidth(a, line, a.size)) / gaps;
+    let cursor = start;
+    for (const word of words) {
+      if (/^\s+$/.test(word)) {
+        cursor += lineWidth(a, word, a.size) + extra;
+        continue;
+      }
+      for (const run of lineRuns(a, word)) {
+        if (run.text.trim()) {
+          const [x, y] = frameToUser(a, cursor, baseline);
+          page.drawText(run.text, {
+            x, y, size: a.size, font: await this.runFont(a, run), color: ink, opacity,
+            rotate: degrees(a.angle),
+            xSkew: degrees(fakeItalic ? 12 : 0),
+          });
+        }
+        cursor += runWidth(a, run, a.size);
+      }
+    }
+    return true;
   }
 
   private async standardFont(style: TextStyle): Promise<PDFFont> {
@@ -781,6 +823,15 @@ class Writer {
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
+      // Justified text reaches both edges of its block in the file, not only on
+      // the screen: every line but the last is spread word by word until it is
+      // as wide as the block, which is the width the screen draws it at
+      // (render.ts, lineTarget).
+      const target = lineTarget(a, lines[i], i, lines.length, width);
+      if (target > lineWidth(a, lines[i], a.size) + 0.5 && /\s/.test(lines[i].trim())
+        && (await this.spreadLine(page, a, lines[i], target, offsets[i], baseline, ink, opacity, fakeItalic))) {
+        continue;
+      }
       const runs = lineRuns(a, lines[i]);
       if (runs.length <= 1 && font) {
         const [x, y] = frameToUser(a, offsets[i], baseline);
