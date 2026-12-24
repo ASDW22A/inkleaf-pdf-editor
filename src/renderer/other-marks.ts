@@ -10,7 +10,8 @@
 // (document.ts), and links and form fields aren't marks.
 
 import { PDFArray, PDFDict, PDFName, PDFNumber, PDFPage } from 'pdf-lib';
-import { newId } from './geometry';
+import { newId } from './ids';
+import { INKLEAF_AUTHOR } from './own-marks';
 import type { PDFDocumentProxy } from './pdf';
 import type { OtherAnnot } from './types';
 
@@ -32,7 +33,16 @@ interface PdfjsAnnotation {
   contentsObj?: { str?: string };
 }
 
-/** The other apps' marks on each page of a file, by zero-based page index. */
+/**
+ * The other apps' marks on each page of a file, by zero-based page index.
+ *
+ * InkLeaf's own annotations are left out: every one it writes carries its
+ * author title (own-marks.ts replaceMarkup, exporter.ts replaceNotes), and
+ * they are read back from the page's description instead. Picked up here as
+ * another app's, a text mark would be drawn from somebody else's annotation,
+ * and the next save - which writes only the marks it knows - would take it
+ * out of the file altogether.
+ */
 export async function otherMarksIn(pdf: PDFDocumentProxy): Promise<Map<number, OtherAnnot[]>> {
   const found = new Map<number, OtherAnnot[]>();
   await Promise.all(Array.from({ length: pdf.numPages }, async (_, index) => {
@@ -40,7 +50,8 @@ export async function otherMarksIn(pdf: PDFDocumentProxy): Promise<Map<number, O
       const page = await pdf.getPage(index + 1);
       const list = (await page.getAnnotations({ intent: 'display' })) as PdfjsAnnotation[];
       const marks = list
-        .filter((a) => a.subtype && MARK_KINDS.has(a.subtype) && a.rect && a.id && !((a.annotationFlags ?? 0) & NOT_SHOWN))
+        .filter((a) => a.subtype && MARK_KINDS.has(a.subtype) && a.rect && a.id
+          && !((a.annotationFlags ?? 0) & NOT_SHOWN) && a.titleObj?.str !== INKLEAF_AUTHOR)
         .map((a): OtherAnnot => {
           const [x0, y0, x1, y1] = a.rect!;
           return {

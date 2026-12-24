@@ -15,6 +15,7 @@
 
 use crate::fonts::FontMetrics;
 use crate::lexer::{parse_ops, Op, Operand};
+use lopdf::ObjectId;
 use std::collections::{HashMap, HashSet};
 
 /// A box in PDF user space (y up). Corners can come in any order.
@@ -164,15 +165,38 @@ fn same_area(a: [f64; 4], b: [f64; 4], tolerance: f64) -> bool {
     (0..4).all(|i| (a[i] - b[i]).abs() <= tolerance)
 }
 
+/// How far apart two areas have to be before they count as two places. The
+/// survey and the walk work the area out from the same drawing, so they agree
+/// to the last bit; this is slack for a picture drawn through a matrix that
+/// says the same place in different numbers.
+const SAME_PLACE: f64 = 2.0;
+
+/// The picture a move means: the object the page draws at that box, and the
+/// place it is drawn at, both in page space. Worked out once per page before
+/// any stream is walked (redact_doc::picture_targets), so a drawing is matched
+/// to a move by what it draws rather than by how close its box happens to be
+/// to the one the editor sent.
+#[derive(Clone, Copy, Debug)]
+pub struct PictureTarget {
+    pub object: ObjectId,
+    pub area: [f64; 4],
+}
+
 /// The extra work one pass over a stream can do besides taking text out.
 pub struct StreamEdits<'a> {
     /// `Do` calls (by their order in the stream) that should draw something else.
     pub renames: &'a HashMap<usize, Vec<u8>>,
-    /// Resource names that are pictures, so a placement only ever moves one.
-    pub image_names: &'a HashSet<Vec<u8>>,
+    /// The picture object each resource name in this stream stands for: what a
+    /// placement is matched against, so only a picture is ever moved.
+    pub image_objects: &'a HashMap<Vec<u8>, ObjectId>,
     pub placements: &'a [Placement],
+    /// What each placement means, in the same order (see `PictureTarget`).
+    pub targets: &'a [Option<PictureTarget>],
     /// One flag per placement, set when it was applied.
     pub used: &'a mut Vec<bool>,
+    /// The (picture, place) pairs already taken out of a stream: a second
+    /// drawing of the same picture at the same place goes with the first.
+    pub moved: &'a mut Vec<(ObjectId, [f64; 4])>,
     /// Boxes that take a picture out whole: a picture they cover entirely is
     /// not drawn at all, so the page beneath it shows through (the box a
     /// deleted or replaced picture carries, see exporter.ts).
@@ -438,22 +462,41 @@ impl<'a> Redactor<'a> {
                 let nth = self.report.drawn.len();
                 self.report.drawn.push((name.clone(), self.gs.ctm));
                 let renamed = self.edits.renames.get(&nth).cloned();
+                let area = bounds(&self.gs.ctm, 0.0, 0.0, 1.0, 1.0);
+                // The picture this drawing shows, if it shows one. Matching on
+                // that, and not on the box alone, is what keeps a picture the
+                // page draws twice in one place whole: the second drawing is
+                // the same picture, so it goes with the first instead of being
+                // left behind.
+                let object = self.edits.image_objects.get(&name).copied();
+                let mine = object.and_then(|object| {
+                    self.edits
+                        .targets
+                        .iter()
+                        .enumerate()
+                        .find(|(i, t)| {
+                            !self.edits.used[*i]
+                                && t.is_some_and(|t| t.object == object && same_area(t.area, area, SAME_PLACE))
+                        })
+                        .and_then(|(i, t)| t.map(|t| (i, t.area)))
+                });
+                // A second drawing of a picture already taken out of this very
+                // place: it goes too, and nothing is drawn twice.
+                let twin = object.is_some_and(|object| {
+                    self.edits.moved.iter().any(|(moved, at)| *moved == object && same_area(*at, area, SAME_PLACE))
+                });
                 // A picture the user moved: its bytes stay as they are, but it
                 // is not drawn here any more. The page draws it again at the
                 // top of its own content (see redact_doc::lift_pictures), so
                 // the place it came from keeps nothing of it, and no clip path
                 // or later drawing on the page reaches the moved copy.
-                if self.edits.image_names.contains(&name) {
-                    let area = bounds(&self.gs.ctm, 0.0, 0.0, 1.0, 1.0);
-                    let hit = self
-                        .edits
-                        .placements
-                        .iter()
-                        .enumerate()
-                        .find(|(i, p)| !self.edits.used[*i] && same_area(p.box4, area, 1.5))
-                        .map(|(i, p)| (i, p.matrix));
-                    if let Some((i, matrix)) = hit {
+                if object.is_some() {
+                    if let Some((i, at)) = mine {
+                        let matrix = self.edits.placements[i].matrix;
                         self.edits.used[i] = true;
+                        if let Some(object) = object {
+                            self.edits.moved.push((object, at));
+                        }
                         self.report.placed += 1;
                         // A picture that is being taken out anyway (a replace,
                         // a delete: the box round it is blanked) is not lifted:
@@ -476,6 +519,9 @@ impl<'a> Redactor<'a> {
                             return Some(out);
                         }
                         self.report.lifted.push((nth, name.clone(), matrix));
+                        return Some(Vec::new());
+                    }
+                    if twin {
                         return Some(Vec::new());
                     }
                 }
@@ -657,9 +703,18 @@ pub fn redact_stream_with(
     ctm: Matrix,
     renames: &HashMap<usize, Vec<u8>>,
 ) -> (Vec<u8>, StreamReport) {
-    let images = HashSet::new();
+    let images = HashMap::new();
     let mut used = Vec::new();
-    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[] };
+    let mut moved = Vec::new();
+    let edits = StreamEdits {
+        renames,
+        image_objects: &images,
+        placements: &[],
+        targets: &[],
+        used: &mut used,
+        moved: &mut moved,
+        drop_pictures: &[],
+    };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
 
@@ -672,13 +727,16 @@ pub fn redact_stream_pictures(
     ctm: Matrix,
     drop_pictures: &[Rect],
 ) -> (Vec<u8>, StreamReport) {
-    let images = HashSet::new();
+    let images = HashMap::new();
     let mut used = Vec::new();
+    let mut moved = Vec::new();
     let edits = StreamEdits {
         renames: &HashMap::new(),
-        image_names: &images,
+        image_objects: &images,
         placements: &[],
+        targets: &[],
         used: &mut used,
+        moved: &mut moved,
         drop_pictures,
     };
     redact_stream_edits(data, fonts, rects, ctm, edits)

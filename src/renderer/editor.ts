@@ -10,11 +10,11 @@ import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from 
 import { TextEditor } from './text-editor';
 import type { FontDropReason } from './custom-fonts';
 import { blockHasOtherStyles, blockLinesRunOff, breakLines, INK_ASCENT, INK_DESCENT, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
-import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
+import { BASELINE, leadingOf, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, LinkBorder, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import { isMobile } from '../shared/platform';
-import { t } from '../shared/i18n';
+import { currentLocale, t } from '../shared/i18n';
 import type { PageView, Viewer } from './viewer';
 import type { HiddenPicture } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
@@ -147,6 +147,15 @@ function unionBounds(marks: Annot[]): Box {
 /** Whether two boxes overlap at all, for the marquee. */
 function boxesMeet(a: Box, b: Box): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+/**
+ * A stamp's date line, written the way the interface writes dates: the app's
+ * language, not the computer's. A stamp saved on an Arabic Inkleaf reads in
+ * Arabic on any machine, and one made on an English Inkleaf stays Latin.
+ */
+function stampDate(): string {
+  return new Date().toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export class Editor extends EventTarget {
@@ -307,7 +316,7 @@ export class Editor extends EventTarget {
     if (!lines.length || (lines.length === paragraph.length && lines.every((t, i) => t === lineText(paragraph[i])))) return;
 
     // room for the lines the paragraph didn't have
-    const leading = annot.size * LINE_HEIGHT;
+    const leading = annot.size * leadingOf(annot);
     const lastBaseline = Math.min(...paragraph.map((line) => line[0].y));
     const extra = Math.max(0, lines.length - paragraph.length);
     if (extra) {
@@ -669,7 +678,7 @@ export class Editor extends EventTarget {
       if (updated.type === 'stamp' && 'date' in patch) {
         // the tool remembers "with a date"; a stamp stores the date itself
         const want = (patch as { date?: boolean }).date;
-        updated = { ...updated, date: want ? (a.type === 'stamp' && a.date) || new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null };
+        updated = { ...updated, date: want ? (a.type === 'stamp' && a.date) || stampDate() : null };
       }
       if (this.text.active) {
         this.text.restyle(patch as Partial<TextAnnot>, { focus: options.focus });
@@ -709,7 +718,13 @@ export class Editor extends EventTarget {
 
   /** The picked object, when it is on this page (the viewer draws its box). */
   objectSelectionFor(pageId: string): ObjectSelection | null {
-    return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
+    const sel = this.objectSelection;
+    if (!sel || sel.pageId !== pageId) return null;
+    // The outline follows the picture, not the file: a picture that has been
+    // moved is a mark of its own, and the box the page used to draw it in is
+    // no longer where it is (see whereItIs).
+    const box = this.whereItIs(pageId, sel.box);
+    return box === sel.box ? sel : { ...sel, box };
   }
 
   /** Narrows what the Edit object tool can pick (All / Text / Images / Shapes / Shading). */
@@ -805,8 +820,28 @@ export class Editor extends EventTarget {
     void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'object') return;
       const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
-      this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable, image: hit.image } : null);
+      this.setObjectSelection(hit ? {
+        pageId: view.ref.id, kind: hit.kind, box: this.whereItIs(view.ref.id, hit.box), unavailable: !!hit.unavailable, image: hit.image,
+      } : null);
     });
+  }
+
+  /**
+   * Where to draw the outline for a picture the page draws: the box it is at
+   * now, not the one the file has it in. A picture that has been moved is a
+   * mark of its own, and an outline drawn round the file's old box would sit
+   * beside it instead of round it - which is what a person sees the moment they
+   * drop a picture.
+   */
+  private whereItIs(pageId: string, box: { x: number; y: number; w: number; h: number }) {
+    const marks = this.doc?.annots(pageId) ?? [];
+    const same = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+    for (const a of marks) {
+      if (a.type !== 'image' || !a.native) continue;
+      if (!same(a.native.x, box.x) || !same(a.native.y, box.y) || !same(a.native.w, box.w) || !same(a.native.h, box.h)) continue;
+      return { x: a.x, y: a.y, w: a.w, h: a.h };
+    }
+    return box;
   }
 
   /** Tab / Shift+Tab: the next object of the shown kinds on the picked page. */
@@ -875,7 +910,7 @@ export class Editor extends EventTarget {
   private liftTextObject(view: PageView, ux: number, uy: number, pointerId: number) {
     const doc = this.doc;
     if (!doc) return;
-    void textRuns(view).then((runs) => {
+    void textRuns(view).then(async (runs) => {
       if (!this.doc || this.doc !== doc || this.tool !== 'object' || this.drag) {
         this.pick = null;
         return;
@@ -885,7 +920,14 @@ export class Editor extends EventTarget {
         this.pick = null;
         return;
       }
-      const annot = replacementFor(this.viewer, view, run);
+      const annot = await replacementFor(this.viewer, view, run);
+      // reading the line's colours can draw the page off screen at a small
+      // zoom, so the press may have been let go, or the tool changed, while
+      // that was happening: nothing should land on the page then
+      if (!this.doc || this.doc !== doc || this.tool !== 'object' || this.drag) {
+        this.pick = null;
+        return;
+      }
       doc.addAnnot(view.ref.id, annot);
       // the original words have to leave the page as well as the file, or they
       // stay where they were while the copy moves away from them
@@ -1052,7 +1094,9 @@ export class Editor extends EventTarget {
     const at = this.text.active ? doc?.findAnnot(this.text.editingId) : null;
     const view = at && this.viewer.views.get(at.pageId);
     const editable = at && (at.annot.type === 'text' || at.annot.type === 'replace');
-    if (!doc || !at || !view?.viewport || !editable || this.tool !== 'text') {
+    // the Textbox tool opens the same kind of box as Add text, so it gets the
+    // same squares and the same frame while it is being typed in
+    if (!doc || !at || !view?.viewport || !editable || (this.tool !== 'text' && this.tool !== 'textbox')) {
       this.hideGrips();
       return;
     }
@@ -1295,6 +1339,19 @@ export class Editor extends EventTarget {
     } else if (drag.kind === 'move' || drag.kind === 'move-many') {
       // a moved mark never left its place, so there is nothing to put back
       this.clearMoveGhost();
+      // The picture is a mark of its own now, and the object selection still
+      // names the box the page used to draw it in: the outline it draws would
+      // sit beside the picture instead of round it. It goes where the mark is.
+      const picked = this.objectSelection;
+      if (picked && picked.pageId === pageId) {
+        // one mark moved on its own, or a whole group: either way the box the
+        // page drew the picture in is the one that has to follow it
+        const originals = drag.kind === 'move' ? [drag.original] : drag.originals;
+        const moved = doc?.annots(pageId).find((a) => originals.some((o) => o.id === a.id));
+        if (moved && moved.type === 'image') {
+          this.setObjectSelection({ ...picked, box: { x: moved.x, y: moved.y, w: moved.w, h: moved.h } });
+        }
+      }
     } else if (drag.kind === 'handle' || drag.kind === 'turn') {
       doc?.updateAnnot(pageId, drag.original);
     } else {
@@ -1345,6 +1402,28 @@ export class Editor extends EventTarget {
     return null;
   }
 
+
+  /**
+   * Drops the marks that move the page's own picture at this box.
+   *
+   * Deleting or replacing that picture puts a box in the file that strips it
+   * out. A mark that also moves it would send the save a move for a picture the
+   * file no longer draws where the move says, and the save refuses the whole
+   * file rather than write something it cannot honour. The delete or the
+   * replacement wins, so those marks go with it.
+   */
+  private dropMovesFor(pageId: string, box: Box): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const same = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+    for (const a of doc.annots(pageId)) {
+      if (a.type !== 'image' || !a.native) continue;
+      const at = a.native;
+      if (!same(at.x, box.x) || !same(at.y, box.y) || !same(at.w, box.w) || !same(at.h, box.h)) continue;
+      doc.removeAnnot(pageId, a.id);
+    }
+  }
+
   /**
    * Deletes the picked native object for real: an invisible redaction box over
    * it makes the save strip what is underneath out of the file (see
@@ -1367,6 +1446,7 @@ export class Editor extends EventTarget {
       id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
       objectKind: sel.kind,
     });
+    this.dropMovesFor(sel.pageId, sel.box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -1395,6 +1475,7 @@ export class Editor extends EventTarget {
       angle: doc.displayRotation(view.ref), asset: asset.id, cover,
     };
     doc.addAnnot(sel.pageId, annot);
+    this.dropMovesFor(sel.pageId, box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -2237,7 +2318,7 @@ export class Editor extends EventTarget {
       // a block whose last line runs to its right edge has words somewhere else
       const runsOff = !mixed && blockLinesRunOff(lines);
       const wrapped = prose && !mixed && !runsOff;
-      const annot = wrapped ? paragraphReplacement(this.viewer, view, lines, run) : replacementFor(this.viewer, view, run);
+      const annot = wrapped ? await paragraphReplacement(this.viewer, view, lines, run) : await replacementFor(this.viewer, view, run);
       if (lines.length > 1 && !wrapped) {
         const reason = mixed ? 'mixed' : runsOff ? 'runsOff' : 'column';
         this.dispatchEvent(new CustomEvent('textedit-noreflow', { detail: { pageId, reason } }));
@@ -2339,7 +2420,7 @@ export class Editor extends EventTarget {
   private newStamp(view: PageView, ux: number, uy: number): StampAnnot {
     const s = this.styles.stamp;
     const h = 40;
-    const date = s.date ? new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+    const date = s.date ? stampDate() : null;
     const labelSize = date ? h * 0.42 : h * 0.56;
     const words = lineWidth({ font: 'sans', bold: true, italic: false }, s.label, labelSize);
     const w = Math.max(h * 2.2, words / 0.86 + h * 0.5);

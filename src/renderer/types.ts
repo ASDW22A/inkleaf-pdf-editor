@@ -169,6 +169,12 @@ export interface TextStyle {
    * reads, and how a text box made by the plain Text tool reads.
    */
   border?: { color: string; width: number } | null;
+  /**
+   * How far apart this block's baselines sit, as a multiple of its size. Unset
+   * means the usual 1.2, which is what text typed fresh gets; a paragraph
+   * lifted out of a file keeps the spacing the file had.
+   */
+  leading?: number;
   /** Room above and below the words, in points; a little air when unset. */
   air?: number;
   align?: TextAlign;

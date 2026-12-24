@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineTarget, lineWidth, measureText, needsShaping, boxLines } from './fonts';
+import { BASELINE, cssFamily, cssFont, leadingOf, lineDirection, lineOffsets, lineTarget, lineWidth, measureText, needsShaping, boxLines } from './fonts';
 import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, HANDLE_BORDER, HANDLE_SIZE, imageLocalSize, inkStrokes, markupPath, nearestCorner, pictureFrame, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
@@ -138,6 +138,10 @@ export function drawPressedStroke(ctx: CanvasRenderingContext2D, stroke: InkStro
 /** Padding around a text background, as a fraction of the font size. */
 export const TEXT_PAD = 0.18;
 
+/** The air the box keeps round its words: what the handles sit on and what is drawn. */
+const textPadOf = (style: TextStyle): number =>
+  (style.background ? style.size * TEXT_PAD : 0) + (style.air ?? style.size * TEXT_PAD);
+
 export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
   const lines = boxLines(style);
   const { width, height } = measureText(style);
@@ -146,14 +150,14 @@ export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
   ctx.globalAlpha *= style.opacity ?? 1;
 
   if (style.background) {
-    const pad = style.size * TEXT_PAD;
+    const pad = textPadOf(style);
     ctx.fillStyle = style.background;
     ctx.fillRect(-pad, -pad, width + pad * 2, height + pad * 2);
   }
 
   // a Text box's frame: the same box the background fills, drawn as a line
   if (style.border && style.border.width > 0) {
-    const pad = style.size * TEXT_PAD;
+    const pad = textPadOf(style);
     ctx.strokeStyle = style.border.color;
     ctx.lineWidth = style.border.width;
     ctx.strokeRect(-pad, -pad, width + pad * 2, height + pad * 2);
@@ -168,7 +172,7 @@ export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
     // to the exact width it will have in the saved file.
     const target = lineTarget(style, line, i, lines.length, width);
     const measured = ctx.measureText(line).width;
-    const baseline = i * style.size * LINE_HEIGHT + style.size * BASELINE;
+    const baseline = i * style.size * leadingOf(style) + style.size * BASELINE;
     ctx.save();
     ctx.translate(offsets[i], baseline);
     // Arabic and Hebrew lines order their words right to left, as in the PDF
@@ -233,7 +237,9 @@ function drawStamp(ctx: CanvasRenderingContext2D, a: StampAnnot) {
   ctx.strokeStyle = a.color;
   ctx.stroke();
   const line = (text: string, size: number, mid: number, target: number, bold: boolean) => {
-    ctx.font = `${bold ? '700 ' : ''}${size}px ${cssFamily('sans')}`;
+    // the same fonts the saved stamp is drawn with (fonts.ts): an Arabic or
+    // Hindi label shows on the page in the face the file will hold it in
+    ctx.font = cssFont({ font: 'sans', bold, italic: false }, size);
     ctx.textBaseline = 'alphabetic';
     const measured = ctx.measureText(text).width;
     ctx.save();

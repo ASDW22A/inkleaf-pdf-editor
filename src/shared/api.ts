@@ -360,12 +360,15 @@ export interface InkleafApi {
   printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
   /** Puts a picture, as PNG bytes, on the system clipboard (Snapshot): the size it took, or null. */
   copyImage?(data: Uint8Array): Promise<{ width: number; height: number } | null>;
-  /** Puts pages, as a PDF, on the app's own page clipboard. */
-  copyPages?(data: Uint8Array, count: number): Promise<{ ok: boolean }>;
+  /**
+   * Puts pages, as a PDF, on the app's own page clipboard. `after` is the page
+   * index just past the last page copied: where a paste puts them back.
+   */
+  copyPages?(data: Uint8Array, count: number, after: number): Promise<{ ok: boolean }>;
   /** What the page clipboard holds, or null when it is empty. */
-  pageClipboard?(): Promise<{ count: number } | null>;
-  /** The pages on the page clipboard, ready to be inserted. */
-  pastePages?(): Promise<{ data: Uint8Array; name: string; count: number } | null>;
+  pageClipboard?(): Promise<{ count: number; after: number } | null>;
+  /** The pages on the page clipboard, ready to be inserted at `after`. */
+  pastePages?(): Promise<{ data: Uint8Array; name: string; count: number; after: number } | null>;
   /** One printer as the system lists it. */
   /** Phones: hands the finished PDF straight to the system's print service. */
   printPdf?(name: string, data: Uint8Array): Promise<void>;

@@ -108,13 +108,13 @@ export class FindBar {
     next.addEventListener('click', () => this.step(1));
     close.addEventListener('click', () => this.close());
     this.replaceToggle.addEventListener('click', () => this.toggleReplace());
-    this.replaceButton.addEventListener('click', () => this.replaceOne());
-    this.replaceAllButton.addEventListener('click', () => this.replaceAll());
+    this.replaceButton.addEventListener('click', () => void this.replaceOne());
+    this.replaceAllButton.addEventListener('click', () => void this.replaceAll());
     this.replaceInput.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
-        this.replaceOne();
+        void this.replaceOne();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         this.close();
@@ -346,7 +346,7 @@ export class FindBar {
   }
 
   /** Puts one new line of text in place of the old one; the caller commits, so a run is one undo step. */
-  private replaceLine(doc: EditorDoc, pageId: string, run: TextRun, hits: { from: number; to: number }[], text: string): number {
+  private async replaceLine(doc: EditorDoc, pageId: string, run: TextRun, hits: { from: number; to: number }[], text: string): Promise<number> {
     const view = this.viewer.views.get(pageId);
     if (!view) return 0;
     let next = run.str;
@@ -357,14 +357,14 @@ export class FindBar {
       const kept = preserve(run.str.slice(hit.from, hit.to), text);
       next = next.slice(0, hit.from) + kept + next.slice(hit.to);
     }
-    const annot = replacementFor(this.viewer, view, run);
+    const annot = await replacementFor(this.viewer, view, run);
     annot.text = next;
     doc.addAnnot(pageId, annot);
     this.replaced.add(runKey(pageId, run));
     return hits.length;
   }
 
-  private replaceOne() {
+  private async replaceOne() {
     const doc = this.getDoc();
     const m = this.matches[this.current];
     if (!doc || !m) return;
@@ -374,7 +374,7 @@ export class FindBar {
       this.note.classList.add('warn');
       return;
     }
-    const done = this.replaceLine(doc, m.pageId, m.run!, [{ from: m.from!, to: m.to! }], this.replaceInput.value);
+    const done = await this.replaceLine(doc, m.pageId, m.run!, [{ from: m.from!, to: m.to! }], this.replaceInput.value);
     if (!done) return;
     doc.commit();
     // the match we replaced is gone from the page's own text only after a
@@ -382,7 +382,7 @@ export class FindBar {
     void this.search(this.current);
   }
 
-  private replaceAll() {
+  private async replaceAll() {
     const doc = this.getDoc();
     if (!doc || !this.matches.length) return;
     const text = this.replaceInput.value;
@@ -400,7 +400,7 @@ export class FindBar {
       perLine.set(key, entry);
     }
     let done = 0;
-    for (const entry of perLine.values()) done += this.replaceLine(doc, entry.pageId, entry.run, entry.hits, text);
+    for (const entry of perLine.values()) done += await this.replaceLine(doc, entry.pageId, entry.run, entry.hits, text);
     if (done) {
       doc.commit(); // one undo step for the whole of it
       const replaced = t('Replaced {count, plural, one {# match} other {# matches}}.', { count: done });

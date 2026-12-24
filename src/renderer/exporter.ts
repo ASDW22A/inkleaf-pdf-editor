@@ -37,7 +37,7 @@ import {
 } from 'pdf-lib';
 import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
-import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, putStreamsFirst } from './own-marks';
+import { clearOwnMarks, contentsNow, describeMarks, flagMarks, INKLEAF_AUTHOR, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup } from './own-marks';
 import { namedDestinations, writeLinks } from './link-file';
 import type { LinkSpots } from './link-file';
 import { isLink } from './link-targets';
@@ -45,16 +45,16 @@ import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
-  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText,
+  activeFace, BASELINE, fitsStandardFont, leadingOf, lineOffsets, lineRuns, lineTarget, lineWidth, loadFontMetrics, measureText,
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, GlyphPath, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
 import type { FontScript } from './script-fonts';
-import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
+import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, textPad, tints } from './geometry';
 
 import { placementsOn } from './placement';
 import { decorMarks } from './decor';
-import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
+import { arrowHead, STAMP_BASELINE, stampLayout, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
@@ -68,10 +68,7 @@ export interface ExportResult {
 }
 
 function color(hex: string): RGB {
-  const v = hex.replace('#', '');
-  const full = v.length === 3 ? v.split('').map((c) => c + c).join('') : v.padEnd(6, '0');
-  const n = parseInt(full.slice(0, 6), 16);
-  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+  return pdfColour(hex);
 }
 
 /**
@@ -372,6 +369,65 @@ class Writer {
     return { font: await this.standardFont(style), fakeBold: false, fakeItalic: false };
   }
 
+  /**
+   * The font one piece of a line is drawn in: the face the piece belongs to,
+   * embedded as it is, or the standard font for the letters that face does not
+   * have. Nothing is swapped for the whole line over one word.
+   */
+  private async runFont(a: TextStyle, run: TextRun): Promise<PDFFont> {
+    if (run.face?.bytes) {
+      let embedded = this.custom.get(run.face.key);
+      if (!embedded) {
+        embedded = await this.out.embedFont(run.face.bytes, { subset: true });
+        this.custom.set(run.face.key, embedded);
+      }
+      return embedded;
+    }
+    return this.standardFont({ ...a, family: undefined, text: run.text });
+  }
+
+  /**
+   * Draws one line of justified text: its words are laid out one after another
+   * and the room left over is shared out between them, so the line ends on the
+   * block's edge. Gives back false when there is nothing to spread between (one
+   * word, or no room), and the caller draws the line as it is.
+   */
+  private async spreadLine(
+    page: PDFPage,
+    a: Annot & TextStyle & { x: number; y: number; angle: number },
+    line: string,
+    target: number,
+    start: number,
+    baseline: number,
+    ink: RGB,
+    opacity: number,
+    fakeItalic: boolean,
+  ): Promise<boolean> {
+    const words = line.split(/(\s+)/).filter((part) => part.length > 0);
+    const gaps = words.filter((part) => /^\s+$/.test(part)).length;
+    if (!gaps) return false;
+    const extra = (target - lineWidth(a, line, a.size)) / gaps;
+    let cursor = start;
+    for (const word of words) {
+      if (/^\s+$/.test(word)) {
+        cursor += lineWidth(a, word, a.size) + extra;
+        continue;
+      }
+      for (const run of lineRuns(a, word)) {
+        if (run.text.trim()) {
+          const [x, y] = frameToUser(a, cursor, baseline);
+          page.drawText(run.text, {
+            x, y, size: a.size, font: await this.runFont(a, run), color: ink, opacity,
+            rotate: degrees(a.angle),
+            xSkew: degrees(fakeItalic ? 12 : 0),
+          });
+        }
+        cursor += runWidth(a, run, a.size);
+      }
+    }
+    return true;
+  }
+
   private async standardFont(style: TextStyle): Promise<PDFFont> {
     if (!fitsStandardFont(style, style.text)) {
       if (style.bold || style.italic || style.font !== 'sans') {
@@ -401,12 +457,12 @@ class Writer {
     const opacity = a.opacity ?? 1;
     const ink = color(a.color);
     if (a.background) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
     if (a.border && a.border.width > 0) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({
         x, y, width: width + pad * 2, height: height + pad * 2,
@@ -422,45 +478,12 @@ class Writer {
     let unreadable = false;
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
-      const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
-      let cursor = offsets[i];
-      const runs = lineRuns(a, lines[i]);
-      const placed = runs.map((run) => { const w = runWidth(a, run, a.size); const [x, y] = frameToUser(a, cursor, baseline); cursor += w; return { run, x, y }; });
-      cursor = offsets[i];
-      // A line is drawn in visual order but the text layer is read in reading
-      // order: each run keeps the place it was drawn in and is written in the
-      // order it was typed, so `إيجار شقة` saves as those two words, not
-      // `شقة إيجار`.
-      if (placed.some((p) => p.run.rtl)) placed.sort((l, r) => (l.run.logicalIndex ?? 0) - (r.run.logicalIndex ?? 0));
-      for (const { run, x, y } of placed) {
-        // what the file's text layer will say for this run: the letters its
-        // codes carry (the ToUnicode line shapedFont() writes), or the letters
-        // a plain drawText hands the font
-        let got: string[] = [];
-        if (run.face?.bytes) {
-          const fakeBold = a.bold && !run.face.bold;
-          const fakeItalic = a.italic && !run.face.italic;
-          const drawn = await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: a.size, angle: a.angle, ink, opacity, fakeBold, fakeItalic });
-          got = drawn.letters;
-          // a box on the page under letters the file claims to hold is the
-          // same harm as a missing face, so it stops the save too
-          if (drawn.boxes) unreadable = true;
-        } else if (run.text.trim()) {
-          if (run.pending) missing.add(run.pending);
-          const font = await this.standardFont({ ...a, text: run.text });
-          // a font that cannot encode these letters draws glyphs with nothing
-          // to map back: the words are on the page and unreadable in the file,
-          // which is the same harm as a missing face and counted the same way
-          if (encodable(font, run.text)) {
-            page.drawText(run.text, { x, y, size: a.size, font, color: ink, opacity, rotate: degrees(a.angle) });
-            got = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch));
-          }
-        }
-        const want = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
-        if (want && !sameLetters(want, got)) unreadable = true;
-      }
+      const baseline = i * a.size * leadingOf(a) + a.size * BASELINE;
+      const drawn = await this.drawLine(page, a, lines[i], (dx) => frameToUser(a, offsets[i] + dx, baseline), ink, opacity);
+      if (drawn.unreadable) unreadable = true;
+      for (const script of drawn.missing) missing.add(script);
       if (a.underline) {
-        const under = i * a.size * LINE_HEIGHT + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
+        const under = i * a.size * leadingOf(a) + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
         const lw = lineWidth(a, lines[i], a.size);
         const [x1, y1] = frameToUser(a, offsets[i], under);
         const [x2, y2] = frameToUser(a, offsets[i] + lw, under);
@@ -485,6 +508,68 @@ class Writer {
       if (!this.options.allowUnsearchableText) throw new MissingFaceError([...missing]);
       this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so its words will not be searchable. Save again once you are online to fix it.'));
     }
+  }
+
+  /**
+   * One line of text, drawn run by run in visual order, with complex scripts
+   * shaped glyph by glyph. `origin` gives the page point `dx` points along the
+   * line from where it starts, on its baseline, so a line inside a turned box
+   * and a line on a turned stamp both land where their own frames say.
+   *
+   * Says whether a reader will find the letters that were typed, and which
+   * faces were still missing, so the caller can stop the save and ask.
+   */
+  private async drawLine(
+    page: PDFPage,
+    style: TextStyle & { angle: number },
+    line: string,
+    origin: (dx: number) => Point,
+    ink: RGB,
+    opacity: number,
+  ): Promise<{ unreadable: boolean; missing: FontScript[] }> {
+    const runs = lineRuns(style, line);
+    let cursor = 0;
+    const placed = runs.map((run) => {
+      const w = runWidth(style, run, style.size);
+      const [x, y] = origin(cursor);
+      cursor += w;
+      return { run, x, y };
+    });
+    // A line is drawn in visual order but the text layer is read in reading
+    // order: each run keeps the place it was drawn in and is written in the
+    // order it was typed, so `إيجار شقة` saves as those two words, not
+    // `شقة إيجار`.
+    if (placed.some((p) => p.run.rtl)) placed.sort((l, r) => (l.run.logicalIndex ?? 0) - (r.run.logicalIndex ?? 0));
+    let unreadable = false;
+    const missing = new Set<FontScript>();
+    for (const { run, x, y } of placed) {
+      // what the file's text layer will say for this run: the letters its
+      // codes carry (the ToUnicode line shapedFont() writes), or the letters
+      // a plain drawText hands the font
+      let got: string[] = [];
+      if (run.face?.bytes) {
+        const fakeBold = style.bold && !run.face.bold;
+        const fakeItalic = style.italic && !run.face.italic;
+        const drawn = await this.drawShapedRun(page, run, await this.faceFont(run.face), { x, y, size: style.size, angle: style.angle, ink, opacity, fakeBold, fakeItalic });
+        got = drawn.letters;
+        // a box on the page under letters the file claims to hold is the
+        // same harm as a missing face, so it stops the save too
+        if (drawn.boxes) unreadable = true;
+      } else if (run.text.trim()) {
+        if (run.pending) missing.add(run.pending);
+        const font = await this.standardFont({ ...style, text: run.text });
+        // a font that cannot encode these letters draws glyphs with nothing
+        // to map back: the words are on the page and unreadable in the file,
+        // which is the same harm as a missing face and counted the same way
+        if (encodable(font, run.text)) {
+          page.drawText(run.text, { x, y, size: style.size, font, color: ink, opacity, rotate: degrees(style.angle) });
+          got = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch));
+        }
+      }
+      const want = [...run.text].filter((ch) => /[\p{L}\p{M}]/u.test(ch)).join('');
+      if (want && !sameLetters(want, got)) unreadable = true;
+    }
+    return { unreadable, missing: [...missing] };
   }
 
   /**
@@ -581,6 +666,13 @@ class Writer {
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {
+    const labelStyle = { font: 'sans' as const, bold: true, italic: false, color: a.color };
+    const dateStyle = { font: 'sans' as const, bold: false, italic: false, color: a.color };
+    // The faces a stamp's words need, before its box is measured: a stamp's
+    // label can be in any script the person types (an Arabic "مدفوع", say),
+    // and the width it is centred by has to be the width it is drawn at.
+    await prepareFonts(labelStyle, a.label);
+    if (a.date) await prepareFonts(dateStyle, a.date);
     const L = stampLayout(a);
     const c = color(a.color);
     const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
@@ -595,13 +687,34 @@ class Writer {
     // rounded rectangle in pdf-lib's SVG convention (y down), around the centre
     const path = `M ${x0 + r} ${y0} H ${x0 + w - r} Q ${x0 + w} ${y0} ${x0 + w} ${y0 + r} V ${y0 + h - r} Q ${x0 + w} ${y0 + h} ${x0 + w - r} ${y0 + h} H ${x0 + r} Q ${x0} ${y0 + h} ${x0} ${y0 + h - r} V ${y0 + r} Q ${x0} ${y0} ${x0 + r} ${y0} Z`;
     page.drawSvgPath(path, { x: cx, y: cy, rotate: degrees(a.angle), color: c, opacity: 0.07, borderColor: c, borderWidth: L.border, borderOpacity: 0.92 });
-    const bold = await this.standard(StandardFonts.HelveticaBold);
-    const regular = await this.standard(StandardFonts.Helvetica);
-    const label = at(-L.labelWidth / 2, L.labelMid + L.labelSize * STAMP_BASELINE);
-    page.drawText(a.label, { ...label, size: L.labelSize, font: bold, color: c, opacity: 0.92, rotate: degrees(a.angle) });
-    if (a.date) {
-      const date = at(-L.dateWidth / 2, L.dateMid + L.dateSize * STAMP_BASELINE);
-      page.drawText(a.date, { ...date, size: L.dateSize, font: regular, color: c, opacity: 0.92, rotate: degrees(a.angle) });
+
+    const missing = new Set<FontScript>();
+    let unreadable = false;
+    // A stamp's words go through the same drawing as a text box's, so they
+    // save in whatever script they are written in instead of stopping the
+    // save: the standard fonts can only write Western European letters, and
+    // a date line in the machine's own language is enough to break that.
+    const line = async (text: string, style: typeof labelStyle, size: number, mid: number, width: number) => {
+      const drawn = await this.drawLine(page, { ...style, text, size, angle: a.angle }, text, (dx) => {
+        const p = at(-width / 2 + dx, mid + size * STAMP_BASELINE);
+        return [p.x, p.y];
+      }, c, 0.92);
+      if (drawn.unreadable) unreadable = true;
+      for (const script of drawn.missing) missing.add(script);
+    };
+    await line(a.label, labelStyle, L.labelSize, L.labelMid, L.labelWidth);
+    if (a.date) await line(a.date, dateStyle, L.dateSize, L.dateMid, L.dateWidth);
+
+    // words on a stamp are words in the file like any other: drawn as boxes,
+    // or with nothing in the text layer to find them by, they stop the save
+    // the same way a text box's do
+    if (unreadable) {
+      if (!this.options.allowUnsearchableText) throw new UnreadableTextError(1);
+      this.warnings.add(t('Some text was saved as shapes, so its words cannot be searched or copied.'));
+    }
+    if (missing.size) {
+      if (!this.options.allowUnsearchableText) throw new MissingFaceError([...missing]);
+      this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so its words will not be searchable. Save again once you are online to fix it.'));
     }
   }
 
@@ -661,15 +774,27 @@ class Writer {
       await prepareFonts(a, a.text);
       return this.drawMixedText(page, a);
     }
-    const { font, fakeBold, fakeItalic } = await this.font(a);
     const lines = boxLines(a);
+    // A line the chosen face only partly covers - the file's own font is a
+    // subset and the edit typed letters it does not hold - is drawn in pieces:
+    // the letters the face has stay in it and the rest go in the standard font,
+    // exactly as the screen shows them. The whole line is not moved into
+    // another face because of one word.
+    const mixed = lines.some((line) => lineRuns(a, line).length > 1);
+    // the annot-wide font is what a line of one face is drawn with, so it is
+    // only asked for when such a line is there: asking for it over a mixed
+    // line would name a font switch that is not made
+    const whole = mixed && lines.every((line) => lineRuns(a, line).length > 1) ? null : await this.font(a);
+    const font = whole?.font ?? null;
+    const fakeBold = whole?.fakeBold ?? false;
+    const fakeItalic = whole?.fakeItalic ?? false;
     const { width, height } = measureText(a);
     const offsets = lineOffsets(a, width);
     const opacity = a.opacity ?? 1;
     const ink = color(a.color);
 
     if (a.background) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
@@ -677,7 +802,7 @@ class Writer {
     // A Text box's frame: the same box the background fills, stroked into the
     // page itself, so the border is part of the file and prints with it.
     if (a.border && a.border.width > 0) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({
         x, y, width: width + pad * 2, height: height + pad * 2,
@@ -697,20 +822,46 @@ class Writer {
     }
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
-      const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
-      const [x, y] = frameToUser(a, offsets[i], baseline);
-      page.drawText(lines[i], {
-        x, y, size: a.size, font, color: ink, opacity,
-        rotate: degrees(a.angle),
-        xSkew: degrees(fakeItalic ? 12 : 0),
-      });
+      const baseline = i * a.size * leadingOf(a) + a.size * BASELINE;
+      // Justified text reaches both edges of its block in the file, not only on
+      // the screen: every line but the last is spread word by word until it is
+      // as wide as the block, which is the width the screen draws it at
+      // (render.ts, lineTarget).
+      const target = lineTarget(a, lines[i], i, lines.length, width);
+      if (target > lineWidth(a, lines[i], a.size) + 0.5 && /\s/.test(lines[i].trim())
+        && (await this.spreadLine(page, a, lines[i], target, offsets[i], baseline, ink, opacity, fakeItalic))) {
+        continue;
+      }
+      const runs = lineRuns(a, lines[i]);
+      if (runs.length <= 1 && font) {
+        const [x, y] = frameToUser(a, offsets[i], baseline);
+        page.drawText(lines[i], {
+          x, y, size: a.size, font, color: ink, opacity,
+          rotate: degrees(a.angle),
+          xSkew: degrees(fakeItalic ? 12 : 0),
+        });
+        continue;
+      }
+      // piece by piece, each in the font that has its letters
+      let cursor = offsets[i];
+      for (const run of runs) {
+        if (run.text.trim()) {
+          const [x, y] = frameToUser(a, cursor, baseline);
+          page.drawText(run.text, {
+            x, y, size: a.size, font: await this.runFont(a, run), color: ink, opacity,
+            rotate: degrees(a.angle),
+            xSkew: degrees(fakeItalic ? 12 : 0),
+          });
+        }
+        cursor += runWidth(a, run, a.size);
+      }
     }
     if (fakeBold) page.pushOperators(popGraphicsState());
 
     if (a.underline) {
       for (let i = 0; i < lines.length; i++) {
         if (!lines[i]) continue;
-        const under = i * a.size * LINE_HEIGHT + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
+        const under = i * a.size * leadingOf(a) + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
         const lw = lineWidth(a, lines[i], a.size);
         const [x1, y1] = frameToUser(a, offsets[i], under);
         const [x2, y2] = frameToUser(a, offsets[i] + lw, under);
@@ -878,12 +1029,22 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
         : a.type === 'redact' && !(a.objectDelete && a.objectKind === 'image') ? [a]
           : []))
       .map(box);
+    // The boxes that take the file's own comments, links and form fields with
+    // them: a redaction box and nothing else. What sits under one must not be
+    // left anywhere in the file, so everything touching it goes. A text edit's
+    // cover is a different matter: it takes out the words under it and leaves
+    // those annotations alone, because they are separate objects from the page's
+    // drawing, and someone changing a line means to change that line - not to
+    // delete a link, a comment or a form field that happens to sit over it.
+    const eraseAnnots = annots
+      .flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : []))
+      .map(box);
     const pictureRects = picturesOnly.map(box);
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
     if (!rects.length && !pictureRects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
@@ -1008,7 +1169,9 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
   newDrawing(page);
 
   replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id));
-  replaceMarkup(page, kept.filter((a): a is MarkupAnnot => a.type === 'markup'));
+  // our own annotations make way for the marks as they are now, on a page
+  // whose marks were read back in: elsewhere they are all the file has
+  replaceMarkup(page, kept.filter((a): a is MarkupAnnot => a.type === 'markup'), doc.hasAdoptedMarks(ref.id));
   removeFromPage(page, doc.deletedOthersOn(ref.id));
   applyResize(page, ref, before, doc);
 }
@@ -1115,10 +1278,13 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
  * Comments that touch a redaction box are left out of the saved file, with
  * any replies to them, since their text is usually about what's under the
  * box. The core does the same for the comments it finds in the file itself.
+ * Only a redaction box does this: a comment over a line whose words were
+ * edited, or over a picture that was replaced, is somebody's note about the
+ * page, and the edit changed what is under it, not the note itself.
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
-  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : a.type === 'image' && a.cover ? [a.cover] : []));
+  const boxes = annots.flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
   const dropped = new Set(notes.filter(touches));
@@ -1167,104 +1333,13 @@ function replaceNotes(page: PDFPage, notes: NoteAnnot[], adopted: boolean) {
       Subtype: 'Text',
       Rect: [n.x, n.y, n.x + n.w, n.y + n.h],
       Contents: PDFHexString.fromText(n.text),
-      T: PDFHexString.fromText(n.author || 'InkLeaf PDF'),
+      T: PDFHexString.fromText(n.author || INKLEAF_AUTHOR),
       C: hexColour(n.color),
       CA: n.opacity ?? 1,
       Name: 'Comment',
       F: 4 | 16 | 8, // print, no zoom, no rotate: an icon that stays icon-sized
       Open: false,
     });
-    dict.set(PDFName.of('M'), when);
-    dict.set(PDFName.of('CreationDate'), when);
-    page.node.addAnnot(ctx.register(dict));
-  }
-}
-
-/**
- * A mark on the page's own words becomes a standard PDF annotation -
- * /Highlight, /Underline, /StrikeOut or /Squiggly - with one quadrilateral
- * for each line of it, so Acrobat, Foxit and the rest list it in their
- * comments panel and can edit or delete it there.
- *
- * It carries InkLeaf's own key and a name that says so, which is how a saved
- * file tells these apart from another app's marks: this app's are read back
- * from its description of the page (own-marks.ts), so they must not be picked
- * up a second time as somebody else's.
- */
-const INKLEAF_ANNOT = PDFName.of('InkLeaf');
-const MARKUP_SUBTYPE: Record<MarkupAnnot['kind'], string> = {
-  highlight: 'Highlight',
-  underline: 'Underline',
-  strike: 'StrikeOut',
-  squiggly: 'Squiggly',
-};
-
-/**
- * How the mark looks, as an appearance stream: readers that draw a mark from
- * its quadrilaterals alone are fine without one, and the ones that insist on
- * an appearance (and PDF/A, which requires one) get the same drawing here.
- */
-function markupAppearance(ctx: PDFContext, m: MarkupAnnot): PDFRawStream {
-  const [r, g, b] = hexColour(m.color).map((v) => v.toFixed(3));
-  const local = (x: number, y: number) => `${(x - m.x).toFixed(2)} ${(y - m.y).toFixed(2)}`;
-  const ops: string[] = ['q', '/GS0 gs'];
-  if (m.kind === 'highlight') {
-    // the words have to stay readable: the fill goes on at about half strength
-    ops.push(`${r} ${g} ${b} rg`);
-    for (const l of m.lines) ops.push(`${local(l.x, l.y)} ${l.w.toFixed(2)} ${l.h.toFixed(2)} re f`);
-  } else {
-    for (const l of m.lines) {
-      const path = markupPath(l, m.kind, m.angle);
-      if (path.points.length < 2) continue;
-      ops.push(`${r} ${g} ${b} RG ${path.width.toFixed(2)} w 1 J 1 j`);
-      ops.push(path.points.map((p, i) => `${local(p[0], p[1])} ${i ? 'l' : 'm'}`).join(' '));
-      ops.push('S');
-    }
-  }
-  ops.push('Q');
-  const solid = m.opacity ?? (m.kind === 'highlight' ? 0.5 : 1);
-  const alpha = ctx.obj({ Type: 'ExtGState', ca: solid, CA: solid });
-  const stream = ctx.stream(ops.join('\n'), {
-    Type: 'XObject',
-    Subtype: 'Form',
-    FormType: 1,
-    BBox: [0, 0, m.w, m.h],
-    Resources: { ExtGState: { GS0: ctx.register(alpha) } },
-  });
-  return stream;
-}
-
-function replaceMarkup(page: PDFPage, marks: readonly MarkupAnnot[]) {
-  const ctx = page.doc.context;
-  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
-  if (list) {
-    // the ones written last time make way for these, so saving twice never
-    // leaves two of the same mark in the file
-    for (let i = list.size() - 1; i >= 0; i--) {
-      const dict = list.lookupMaybe(i, PDFDict);
-      if (dict?.get(INKLEAF_ANNOT)) list.remove(i);
-    }
-  }
-  for (const m of marks) {
-    // a quadrilateral is upper-left, upper-right, lower-left, lower-right
-    const quads: number[] = [];
-    for (const l of m.lines) {
-      quads.push(l.x, l.y + l.h, l.x + l.w, l.y + l.h, l.x, l.y, l.x + l.w, l.y);
-    }
-    if (quads.length < 8 || m.w < 0.5 || m.h < 0.5) continue;
-    const when = PDFString.fromDate(new Date());
-    const dict = ctx.obj({
-      Type: 'Annot',
-      Subtype: MARKUP_SUBTYPE[m.kind],
-      Rect: [m.x, m.y, m.x + m.w, m.y + m.h],
-      QuadPoints: quads,
-      C: hexColour(m.color),
-      F: 4, // print
-      NM: PDFHexString.fromText(`InkLeaf ${m.id}`),
-      T: PDFHexString.fromText('InkLeaf PDF'),
-      InkLeaf: true,
-    });
-    dict.set(PDFName.of('AP'), ctx.obj({ N: ctx.register(markupAppearance(ctx, m)) }));
     dict.set(PDFName.of('M'), when);
     dict.set(PDFName.of('CreationDate'), when);
     page.node.addAnnot(ctx.register(dict));
@@ -1607,6 +1682,22 @@ function hideSignatureBoxes(out: PDFDocument) {
   for (const field of fields.asArray()) walk(field, false);
 }
 
+/**
+ * A refusal the exporter words itself, in the reader's language and with the
+ * way out: the file cannot be written that way at all. Callers that are not a
+ * save (the page clipboard) show this wording as it stands, and have their own
+ * for the failures they can say more about.
+ */
+export class ExportRefused extends Error {}
+
+/**
+ * The export was refused because the file still held content that belonged to
+ * pages it had dropped, so the clean file it promised could not be made. A save
+ * says that in its own words; anything else that exports (the page clipboard)
+ * words it for its own case, so it can tell the two apart.
+ */
+export class CleanUpRefused extends ExportRefused {}
+
 async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
   // the document's own language, in the catalog where a reader looks for it.
@@ -1629,7 +1720,7 @@ async function finish(out: PDFDocument, writer: Writer, warnings: string[], need
       console.warn('finalize failed', err);
       // The un-cleaned file still holds the deleted pages' content, so a file
       // that's kept or sent on must not be made from it.
-      if (options.requireCleanUp) throw new Error(t('Couldn’t remove the deleted pages’ content, so nothing was saved or sent. Try again.'), { cause: err });
+      if (options.requireCleanUp) throw new CleanUpRefused(t('Couldn’t remove the deleted pages’ content, so nothing was saved or sent. Try again.'), { cause: err });
     }
   }
   return { bytes, warnings: [...new Set([...warnings, ...writer.warnings])] };
@@ -1654,8 +1745,8 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
   // the form's own data, so it stays an XFA form (xfa.ts)
   const xfa = xfaOf(doc);
   if (xfa) {
-    if (groups.some((g) => g)) throw new Error(t('Pages can’t be taken out of an XFA form. Use File › Save as a Regular PDF first, then work on that copy.'));
-    if (xfaUnsaveable(doc)) throw new Error(t('Comments, drawings and page changes can’t be kept in an XFA form. Use File › Save as a Regular PDF to keep them.'));
+    if (groups.some((g) => g)) throw new ExportRefused(t('Pages can’t be taken out of an XFA form. Use File › Save as a Regular PDF first, then work on that copy.'));
+    if (xfaUnsaveable(doc)) throw new ExportRefused(t('Comments, drawings and page changes can’t be kept in an XFA form. Use File › Save as a Regular PDF to keep them.'));
     const bytes = await saveXfa(xfa, doc.xfaSaveBase ?? doc.sources.get(doc.mainSource)!.bytes, options.beforeWrite);
     return groups.map(() => ({ bytes, warnings: [] }));
   }
@@ -1663,7 +1754,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
   const groupPages = groups.map((ids) => {
     const wanted = ids ? new Set(ids) : null;
     const pages = doc.pages.filter((p) => !wanted || wanted.has(p.id));
-    if (!pages.length) throw new Error(t('There are no pages to save.'));
+    if (!pages.length) throw new ExportRefused(t('There are no pages to save.'));
     return pages;
   });
 

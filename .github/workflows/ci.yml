@@ -189,6 +189,10 @@ jobs:
         timeout-minutes: 12
         run: npm run test:page-keys
 
+      - name: Copy and Paste in the panel, on a file with links and bookmarks
+        timeout-minutes: 12
+        run: npm run test:pages-links
+
       - name: Convert and Combine from the right-click menu, in the app
         timeout-minutes: 12
         run: npm run test:shellmenu-app

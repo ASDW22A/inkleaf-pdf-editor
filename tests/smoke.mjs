@@ -48,6 +48,15 @@ const pageCount = (file) => Number(/Pages:\s+(\d+)/.exec(execFileSync('pdfinfo',
 
 async function launch(file, options = {}) {
   const profile = options.profile ?? fs.mkdtempSync(path.join(out, 'profile-'));
+  // Last session's files coming back is off by default now (the app starts on
+  // the home page). The sections that quit and start again to see what came
+  // back are about the session file, not about that default, so it is switched
+  // on for them here - once per profile, before the app reads it.
+  const settings = path.join(profile, 'settings.json');
+  if (options.session !== false && !fs.existsSync(settings)) {
+    fs.mkdirSync(profile, { recursive: true });
+    fs.writeFileSync(settings, JSON.stringify({ reopenSession: true }));
+  }
   const app = await electron.launch({
     args: ['--no-sandbox', ...(options.args ?? []), root, ...(file ? [file] : [])],
     cwd: root,
@@ -3248,12 +3257,13 @@ async function desktopTest() {
   const waitForTab = (win, name, timeout = 15000) => win.waitForFunction((n) => window.__inkleaf.allDocs().some((d) => d.name === n), name, { timeout }).then(() => true, () => false);
 
   // 1. Settings
-  let { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { env, profile });
+  // the defaults are what this section is about, so nothing is written for it
+  let { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { env, profile, session: false });
   await waitForPages(win);
   await win.evaluate(() => { void window.__inkleaf.run('app-settings'); });
   await win.waitForSelector('.desktop-settings', { timeout: 5000 });
   const boxes = await win.evaluate(() => [...document.querySelectorAll('.desktop-settings input[type=checkbox]')].map((b) => `${b.className}=${b.checked}`));
-  check('Settings lists the desktop switches, with their defaults', boxes.join(' ') === 'desktop-startAtLogin=false desktop-keepInTray=false desktop-reopenSession=true desktop-openDownloads=true', boxes.join(' '));
+  check('Settings lists the desktop switches, with their defaults', boxes.join(' ') === 'desktop-startAtLogin=false desktop-keepInTray=false desktop-reopenSession=false desktop-openDownloads=true', boxes.join(' '));
   check('no File Explorer menu switch off Windows', await win.locator('.desktop-explorerMenu').count() === 0);
   await win.click('.desktop-startAtLogin');
   await win.waitForFunction(() => document.querySelector('.desktop-keepInTray')?.checked && !document.querySelector('.desktop-startAtLogin')?.disabled, null, { timeout: 5000 });
@@ -3266,6 +3276,11 @@ async function desktopTest() {
   check('switching it off takes the entry away', !fs.existsSync(autostart));
   await win.click('.desktop-keepInTray');
   await win.waitForFunction(() => !document.querySelector('.desktop-keepInTray')?.checked && !document.querySelector('.desktop-keepInTray')?.disabled, null, { timeout: 5000 });
+  // last session comes back only when it is asked for: the rest of this file
+  // turns it on here, the way someone would in Settings
+  await win.click('.desktop-reopenSession');
+  await win.waitForFunction(() => document.querySelector('.desktop-reopenSession')?.checked && !document.querySelector('.desktop-reopenSession')?.disabled, null, { timeout: 5000 });
+  check('reopening last time’s files can be switched on', await win.isChecked('.desktop-reopenSession'));
   await win.screenshot({ path: path.join(out, 'desktop-settings.png') });
   await win.click('.modal button:has-text("Done")');
 
@@ -7030,12 +7045,16 @@ async function textGripTest() {
     const el = document.querySelector('.text-resize-ghost');
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { w: Math.round(r.width), h: Math.round(r.height) };
+    return { w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right) };
   });
   check('the box and its words wait while the grip is held', held.wrap === before.wrap && heldLines === linesBefore,
     `${before.wrap} -> ${held.wrap}, ${linesBefore} -> ${heldLines}`);
+  // the outline's right edge is the box's frame, so it has to sit under the
+  // pointer: measured on that edge rather than on the outline's width, which
+  // only matched the drag by luck while the frame sat a pad past the pointer
+  const pointerX = right.x + right.width / 2 - 200;
   check('and an outline follows the pointer, its right edge under it',
-    !!ghost && Math.abs(ghost.w - 200) <= 6 && ghost.h > 0, JSON.stringify({ ghost, dragged: 200 }));
+    !!ghost && Math.abs(ghost.right - pointerX) <= 2 && ghost.h > 0, JSON.stringify({ ghost, pointerX }));
   await win.mouse.up();
   await win.waitForTimeout(700);
   const widened = await box();

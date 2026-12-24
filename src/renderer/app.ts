@@ -145,7 +145,12 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
     if (chosen && (chosen.type === 'text' || chosen.type === 'replace')) return 'annot';
     return editor.tool === 'object' ? 'annot' : editor.tool === 'select' ? 'picture' : false;
   },
-  objectSelection: () => editor.objectSelection,
+  // the outline follows the picture, not the file: a moved picture is a mark of
+  // its own and the box the page used to draw it in is no longer where it is
+  objectSelection: () => {
+    const picked = editor.objectSelection;
+    return picked ? editor.objectSelectionFor(picked.pageId) : null;
+  },
   afterRender: (view) => {
     void forms.layout(view);
     findBar.layout(view);
@@ -1926,25 +1931,56 @@ function reversePages() {
     : t('Reversed the page order.'));
 }
 
-/** Copies pages, as a PDF, onto the app's own page clipboard. */
+/**
+ * Copies pages, as a PDF, onto the app's own page clipboard. The copy is a file
+ * of its own, so it is exported the way a save exports one, clean-up pass and
+ * all: that pass re-reads the whole file, which takes a moment on a big one, so
+ * the window says what it is doing, and it can refuse, so a refusal reaches the
+ * reader in plain words instead of the menu going quiet.
+ */
 async function copyPages(ids: string[]) {
-  if (!doc || !ids.length) return;
-  const { exportPdf } = await import('./exporter');
-  const { bytes } = await exportPdf(doc, ids, { requireCleanUp: true });
-  const done = await window.inkleaf.copyPages?.(bytes, ids.length);
+  const source = doc;
+  if (!source || !ids.length) return;
+  const { exportPdf, CleanUpRefused, ExportRefused } = await import('./exporter');
+  let bytes: Uint8Array;
+  try {
+    ({ bytes } = await withBusy(t('Copying pages…'), () => exportPdf(source, ids, { requireCleanUp: true })));
+  } catch (err) {
+    // the window gets words about the copy; the console keeps what threw, so a
+    // report of it still says which line and which file
+    const said = err instanceof CleanUpRefused
+      // the copy had to be clean and could not be made so: the pages carry
+      // something that still belongs to the pages left behind
+      ? t('Nothing was copied. A link, a bookmark or a form field on these pages points at another page in the file, and a copy can’t carry that with it.')
+      // the export itself says what is wrong and how out of it, in the reader's
+      // language already: an XFA form, a page set with nothing in it
+      : err instanceof ExportRefused ? t('Nothing was copied. {reason}', { reason: (err as Error).message })
+        // anything else it trips over says nothing a reader can use
+        : t('Nothing was copied. The file holds something a copy can’t take with it.');
+    showError(t('Couldn’t copy those pages.'), new Error(said, { cause: err }));
+    return;
+  }
+  // where the copy goes back to: straight after the last page that was copied
+  const last = Math.max(...ids.map((id) => source.pageIndex(id)));
+  const done = await window.inkleaf.copyPages?.(bytes, ids.length, last + 1);
   if (!done?.ok) {
     toast(t('Couldn’t copy those pages.'), 'error');
     return;
   }
-  const first = doc.pageIndex(ids[0]) + 1;
+  const first = source.pageIndex(ids[0]) + 1;
   toast(ids.length === 1
     ? t('Copied page {page}.', { page: first })
     : t('{count, plural, one {Copied # page.} other {Copied # pages.}}', { count: ids.length }));
 }
 
-/** Inserts the pages on the app's page clipboard at `at`. Nothing on the
- * clipboard is not an error: it says so and leaves the document alone. */
-async function pastePages(at: number) {
+/**
+ * Inserts the pages on the app's page clipboard after the page they were copied
+ * from, wherever the reader happens to be looking now, which is what Foxit does.
+ * A copy taken in another file lands at the same place in this one: the nearest
+ * thing this document has to where it came from. Nothing on the clipboard is not
+ * an error: it says so and leaves the document alone.
+ */
+async function pastePages() {
   if (!doc) return;
   const clip = await window.inkleaf.pastePages?.();
   if (!clip || !clip.data?.length) {
@@ -1953,6 +1989,7 @@ async function pastePages(at: number) {
   }
   const target = doc;
   const before = target.pages.length;
+  const at = Math.min(Math.max(0, Math.round(Number(clip.after) || 0)), target.pages.length);
   await withBusy(t('Pasting pages…'), () => insertPdfFiles(target, [{ name: clip.name, data: clip.data }], at));
   if (target.pages.length > before && target === doc) viewer.scrollToPage(target.pages[Math.min(at, target.pages.length - 1)].id);
 }
@@ -2107,7 +2144,21 @@ async function tool(title: string, work: () => Promise<unknown>) {
   }
 }
 
+/**
+ * Runs a command and then repaints the marks that say what is on. Every way in
+ * - the ribbon, the classic bar, a menu, a key - comes through here, so a
+ * control never keeps a mark the app has moved on from (the reading mode was
+ * the one that did: Continuous stayed marked whatever was picked).
+ */
 async function run(command: Command) {
+  try {
+    return await runCommand(command);
+  } finally {
+    updateRibbon();
+  }
+}
+
+async function runCommand(command: Command) {
   closeMenu();
   if (!supports(command)) return;
   if (isModalOpen() && !['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'].includes(command)) return;
@@ -2279,7 +2330,7 @@ async function run(command: Command) {
     case 'underline-text': return markSelectedWords('underline');
     case 'strike-text': return markSelectedWords('strike');
     case 'squiggly-text': return markSelectedWords('squiggly');
-    case 'paste-pages': return pastePages(afterCurrentIndex());
+    case 'paste-pages': return pastePages();
 
     // Foxit's three page windows, and the files a PDF carries
     case 'rearrange-pages': return tool(t('Couldn’t rearrange the pages'), async () => {
@@ -3583,6 +3634,9 @@ function setLayout(useRibbon: boolean, remember: boolean) {
       updateRibbon();
       viewer.layout();
     });
+    // the ribbon draws its buttons afresh on every tab and every relabel, so it
+    // is told how to mark them each time rather than being marked once
+    ribbon.setPainter(updateRibbon);
     ribbon.el.addEventListener('click', (e) => {
       const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');
       if (button && !(button as HTMLButtonElement).disabled) chooseTool(button.dataset.tool as Tool);
@@ -4178,6 +4232,9 @@ viewer.addEventListener('pagechange', () => {
   textView.refresh();
   ruler.schedule();
 });
+// a file can come back in the view it was left in, and Read right to left turns
+// the two-page view on: the ribbon's mark follows whichever way it went
+viewer.addEventListener('modechange', () => updateRibbon());
 viewer.addEventListener('zoom', () => {
   $('#zoom-label').textContent = `${Math.round(viewer.scale * 100)}%`;
   if (editor.text.active) editor.text.layout();

@@ -93,6 +93,12 @@ pub struct RedactJob {
     /// Zero-based page index.
     pub page: usize,
     pub rects: Vec<Rect>,
+    /// Boxes that take the comments, links and form fields they touch out of
+    /// the file along with the words under them: a redaction box, where what it
+    /// covers must not survive anywhere. A text edit's cover is not one of
+    /// these, so the file's annotations stay (exporter.ts, `eraseAnnots`).
+    #[serde(default, rename = "eraseAnnots")]
+    pub erase_annots: Vec<Rect>,
     /// Boxes that take pictures out and leave the rest of the page alone: the
     /// white box a replaced or deleted picture carries. Words under such a box
     /// stay in the file (exporter.ts, `pictureRects`).
@@ -125,11 +131,13 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
 
     // Merge jobs per page so each page is gone through once.
     let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut erase_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut picture_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut moves: BTreeMap<usize, Vec<crate::redact::Placement>> = BTreeMap::new();
     let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
         by_page.entry(job.page).or_default().extend(job.rects.iter().copied());
+        erase_boxes.entry(job.page).or_default().extend(job.erase_annots.iter().copied());
         picture_boxes.entry(job.page).or_default().extend(job.picture_rects.iter().copied());
         moves.entry(job.page).or_default().extend(job.placements.iter().cloned());
         *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
@@ -146,13 +154,23 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
         let no_moves: Vec<crate::redact::Placement> = Vec::new();
         let placements = moves.get(&page_index).unwrap_or(&no_moves);
         let pictures = picture_boxes.get(&page_index).unwrap_or(&no_rects);
-        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, pictures, placements);
+        let erase = erase_boxes.get(&page_index).unwrap_or(&no_rects);
+        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, erase, pictures, placements);
+        // A move the page can't honour - a picture that isn't drawn where the
+        // editor says it is, an inline picture with no object to draw again, a
+        // box from an older edit - is left out: the picture stays where the
+        // file has it and the rest of the save goes through. Failing the whole
+        // file over one move loses every other change with it, and the person
+        // is told what happened either way.
         if !outcome.unplaced.is_empty() {
-            problems.push(format!(
-                "{} picture{} it was asked to move {} not where it was said to be",
-                outcome.unplaced.len(),
-                if outcome.unplaced.len() == 1 { "" } else { "s" },
-                if outcome.unplaced.len() == 1 { "was" } else { "were" }
+            let n = outcome.unplaced.len();
+            report.warnings.push(format!(
+                "Page {}: {n} picture{} could not be found where the file draws {}, so the move was left out and {} stays where {}.",
+                page_index + 1,
+                if n == 1 { "" } else { "s" },
+                if n == 1 { "it" } else { "them" },
+                if n == 1 { "it" } else { "they" },
+                if n == 1 { "it" } else { "they" },
             ));
         }
         report.placed_images += outcome.placed;
@@ -675,4 +693,64 @@ pub unsafe extern "C" fn ik_sign_prepare(pdf: *const u8, pdf_len: usize, req: *c
 pub unsafe extern "C" fn ik_signatures(pdf: *const u8, pdf_len: usize) -> i32 {
     let bytes = slice(pdf, pdf_len);
     finish(sign::signatures(bytes).map(|list| (Vec::new(), serde_json::to_string(&list).unwrap())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::{dictionary, Stream};
+
+    /// A one-page PDF drawing one picture at 100 100 100x100, and nothing else.
+    fn page_with_a_picture() -> Vec<u8> {
+        let mut doc = Document::with_version("1.7");
+        let pages_id = doc.new_object_id();
+        let image = doc.add_object(Stream::new(
+            dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 10, "Height" => 10,
+                "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8 },
+            vec![200u8; 100],
+        ));
+        let content = doc.add_object(Stream::new(dictionary! {}, b"q 100 0 0 100 100 100 cm /Im Do Q".to_vec()));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => content,
+            "Resources" => dictionary! { "XObject" => dictionary! { "Im" => image } },
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        });
+        doc.objects.insert(pages_id, dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }.into());
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    fn jobs(json: &str) -> Vec<RedactJob> {
+        serde_json::from_str(json).expect("the job is read")
+    }
+
+    #[test]
+    fn a_move_that_finds_no_picture_is_left_out_and_the_save_goes_through() {
+        let pdf = page_with_a_picture();
+        // a box over nothing at all: the picture is drawn at 100 100, not 0 0
+        let jobs = jobs(r#"[{"page":0,"rects":[],"placements":[{"box":[0,0,20,20],"matrix":[100,0,0,100,300,500]}]}]"#);
+        let (saved, report) = redact(&pdf, &jobs).expect("the save is not refused over one move");
+        assert!(!saved.is_empty());
+        assert!(load(&saved, None).is_ok(), "the file written is a file that opens");
+        assert_eq!(report.placed_images, 0);
+        assert!(report.warnings.iter().any(|w| w.contains("could not be found")), "{:?}", report.warnings);
+    }
+
+    #[test]
+    fn a_move_that_finds_its_picture_is_drawn_where_it_was_put() {
+        let pdf = page_with_a_picture();
+        let jobs = jobs(r#"[{"page":0,"rects":[],"placements":[{"box":[100,100,200,200],"matrix":[100,0,0,100,300,500]}]}]"#);
+        let (saved, report) = redact(&pdf, &jobs).expect("the save goes through");
+        assert!(!saved.is_empty());
+        assert_eq!(report.placed_images, 1);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let moved = load(&saved, None).expect("the file opens");
+        let content = moved.get_page_content(moved.get_pages().values().next().copied().unwrap());
+        let content = String::from_utf8_lossy(&content);
+        assert!(content.contains("100 0 0 100 300 500 cm"), "drawn in its new place: {content}");
+        assert!(!content.contains("100 0 0 100 100 100 cm /Im Do"), "nothing left at the old one: {content}");
+    }
 }

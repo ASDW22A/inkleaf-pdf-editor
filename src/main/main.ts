@@ -1394,16 +1394,25 @@ function registerIpc() {
   // window is rebuilt on a reload and a second window has its own copy of the
   // renderer, while the pages belong to the app. It is a clipboard, so it lives
   // as long as the app does and no longer.
-  let pageClipboard: { data: Uint8Array; count: number; name: string } | null = null;
-  ipcMain.handle('pages:copy', (_event, data: Uint8Array, count: number) => {
+  // `after` is where the copy goes back: the page index just past the last page
+  // that was copied, so a paste lands after the page it came from rather than
+  // after whatever page happens to be on screen. It belongs to the clipboard,
+  // not to the window, for the same reason the pages do.
+  let pageClipboard: { data: Uint8Array; count: number; name: string; after: number } | null = null;
+  ipcMain.handle('pages:copy', (_event, data: Uint8Array, count: number, after: number) => {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data ?? []);
     if (!bytes.length) return { ok: false };
-    pageClipboard = { data: bytes, count: Math.max(1, Math.round(Number(count) || 1)), name: 'Copied pages.pdf' };
+    pageClipboard = {
+      data: bytes,
+      count: Math.max(1, Math.round(Number(count) || 1)),
+      name: 'Copied pages.pdf',
+      after: Math.max(0, Math.round(Number(after) || 0)),
+    };
     return { ok: true };
   });
-  ipcMain.handle('pages:clipboard', () => (pageClipboard ? { count: pageClipboard.count } : null));
+  ipcMain.handle('pages:clipboard', () => (pageClipboard ? { count: pageClipboard.count, after: pageClipboard.after } : null));
   ipcMain.handle('pages:paste', () => (pageClipboard
-    ? { data: pageClipboard.data, name: pageClipboard.name, count: pageClipboard.count }
+    ? { data: pageClipboard.data, name: pageClipboard.name, count: pageClipboard.count, after: pageClipboard.after }
     : null));
 
   // A printer that records the job instead of printing it, for the tests. It
