@@ -1,3 +1,17 @@
+## An edited paragraph keeps its own leading - unversioned
+
+- **Behaviour:** editing a paragraph re-laid it at the default 1.2 line height,
+  so a paragraph set with wider leading came back with its lines pulled
+  together. The edited paragraph keeps the leading it had; fresh text is
+  untouched and still lays out at 1.2 x size.
+- **Adaptation:** the leading is measured when the paragraph is lifted and used
+  in the four draw and hit-test paths and in the caret box; a mark with no
+  measured leading behaves exactly as before. Fifth patch on `f31d04e`, after
+  the justified one (`fix-paragraph-leading-f31d04e.patch`).
+- **Tests prove:** `tests/text-edit-keeps-leading.mjs` - after the edit the
+  baselines are still 20.00, 20.00 and 20.00 apart with leading 1.667, and a
+  freshly typed box is still 14.40 at 12 pt.
+
 ## Editing a line keeps the face of the words it did not touch - unversioned
 
 - **Behaviour:** editing one line of a text box no longer changes the face of
