@@ -910,7 +910,7 @@ export class Editor extends EventTarget {
   private liftTextObject(view: PageView, ux: number, uy: number, pointerId: number) {
     const doc = this.doc;
     if (!doc) return;
-    void textRuns(view).then((runs) => {
+    void textRuns(view).then(async (runs) => {
       if (!this.doc || this.doc !== doc || this.tool !== 'object' || this.drag) {
         this.pick = null;
         return;
@@ -920,7 +920,14 @@ export class Editor extends EventTarget {
         this.pick = null;
         return;
       }
-      const annot = replacementFor(this.viewer, view, run);
+      const annot = await replacementFor(this.viewer, view, run);
+      // reading the line's colours can draw the page off screen at a small
+      // zoom, so the press may have been let go, or the tool changed, while
+      // that was happening: nothing should land on the page then
+      if (!this.doc || this.doc !== doc || this.tool !== 'object' || this.drag) {
+        this.pick = null;
+        return;
+      }
       doc.addAnnot(view.ref.id, annot);
       // the original words have to leave the page as well as the file, or they
       // stay where they were while the copy moves away from them
@@ -2311,7 +2318,7 @@ export class Editor extends EventTarget {
       // a block whose last line runs to its right edge has words somewhere else
       const runsOff = !mixed && blockLinesRunOff(lines);
       const wrapped = prose && !mixed && !runsOff;
-      const annot = wrapped ? paragraphReplacement(this.viewer, view, lines, run) : replacementFor(this.viewer, view, run);
+      const annot = wrapped ? await paragraphReplacement(this.viewer, view, lines, run) : await replacementFor(this.viewer, view, run);
       if (lines.length > 1 && !wrapped) {
         const reason = mixed ? 'mixed' : runsOff ? 'runsOff' : 'column';
         this.dispatchEvent(new CustomEvent('textedit-noreflow', { detail: { pageId, reason } }));

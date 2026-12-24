@@ -140,12 +140,61 @@ export type RGB = [number, number, number];
 const hex = ([r, g, b]: RGB) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const distance = (p: RGB, q: RGB) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
+// A letter's colour can only be read where its ink covers a whole pixel. At a
+// small zoom one pixel of the page is a blend of the letter and the paper
+// around it, and the "ink" sampled from it came out a washed-out grey: editing
+// a red heading at 30% zoom saved it a pale pink. Below this many device
+// pixels to a point the page is drawn again, off screen and larger, and the
+// colours are read from that picture instead of the one on screen.
+const MIN_INK_PIXELS = 4;
+const SAMPLE_SCALE = 4;
+const MAX_SAMPLE_PIXELS = 20_000_000;
+
+/** Device pixels the page's current picture puts on one point of the page. */
+function pixelsPerPoint(view: PageView): number {
+  const source = view.base.width ? view.base : view.preview;
+  const css = view.viewport?.width || source.width || 1;
+  return (source.width / css) * (view.viewport?.scale ?? 1);
+}
+
+/** The page drawn off screen at `scale`, and the two readers colorsAround wants. */
+async function offscreenPicture(view: PageView, scale: number) {
+  const page = view.pdfPage;
+  if (!page) return null;
+  const viewport = page.getViewport({ scale, rotation: view.viewport?.rotation ?? 0 });
+  if (!viewport.width || !viewport.height || viewport.width * viewport.height > MAX_SAMPLE_PIXELS) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, canvasContext: ctx, viewport } as never).promise;
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
+  const sample = (x: number, y: number): RGB => {
+    const px = Math.max(0, Math.min(width - 1, Math.round(x)));
+    const py = Math.max(0, Math.min(height - 1, Math.round(y)));
+    const i = (py * width + px) * 4;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+  const toPixels = (x: number, y: number) => viewport.convertToViewportPoint(x, y) as [number, number];
+  return { sample, toPixels };
+}
+
 /**
  * Works out the background and ink colours of a run by looking at the
  * rendered page: the background is the most common colour just outside the
- * run's box, the ink is whatever inside differs from it the most.
+ * run's box, the ink is whatever inside differs from it the most. The page on
+ * screen is used when it is sharp enough for the ink to cover its pixels;
+ * below that the page is drawn again, off screen, at SAMPLE_SCALE.
  */
-function sampleColors(viewer: Viewer, view: PageView, box: Box): { background: string; ink: string } {
+async function sampleColors(viewer: Viewer, view: PageView, box: Box): Promise<{ background: string; ink: string }> {
+  if (pixelsPerPoint(view) < MIN_INK_PIXELS) {
+    const sharp = await offscreenPicture(view, SAMPLE_SCALE).catch(() => null);
+    if (sharp) return colorsAround(sharp.sample, sharp.toPixels, box);
+  }
   return colorsAround((x, y) => view.sample(x, y), (x, y) => viewer.toLocal(view, x, y), box);
 }
 
@@ -202,9 +251,9 @@ export function colorsAround(
   return { background: hex(background), ink: hex(ink) };
 }
 
-export function replacementFor(viewer: Viewer, view: PageView, run: TextRun): ReplaceAnnot {
+export async function replacementFor(viewer: Viewer, view: PageView, run: TextRun): Promise<ReplaceAnnot> {
   const cover = runBox(run);
-  const { background, ink } = sampleColors(viewer, view, cover);
+  const { background, ink } = await sampleColors(viewer, view, cover);
   const size = Math.round(run.size * 10) / 10;
   // our text frame starts at the top of the line box, a little above the baseline
   const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
@@ -324,7 +373,7 @@ export function paragraphAlign(lines: readonly TextRun[][]): TextAlign {
   return centred ? 'center' : 'left';
 }
 
-export function paragraphReplacement(viewer: Viewer, view: PageView, lines: TextRun[][], run: TextRun): ReplaceAnnot {
+export async function paragraphReplacement(viewer: Viewer, view: PageView, lines: TextRun[][], run: TextRun): Promise<ReplaceAnnot> {
   const boxes = lines.map((line) => {
     const b = line.map((r) => runBox(r));
     return {
@@ -339,7 +388,7 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
   const bottom = Math.min(...boxes.map((b) => b.bottom));
   const top = Math.max(...boxes.map((b) => b.top));
   const cover = { x: left, y: bottom, w: right - left, h: top - bottom };
-  const { background, ink } = sampleColors(viewer, view, cover);
+  const { background, ink } = await sampleColors(viewer, view, cover);
   const size = Math.round(run.size * 10) / 10;
   const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
   // the paragraph's words as one flowing string: its old line breaks are not
