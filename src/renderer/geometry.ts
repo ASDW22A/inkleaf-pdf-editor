@@ -2,7 +2,7 @@
 import { measureText } from './fonts';
 import { rotateVec } from './markup-path';
 import type { Point } from './markup-path';
-import type { Annot, Box, CalloutAnnot, ImageAnnot, InkAnnot, InkStroke, ReplaceAnnot, TextAnnot } from './types';
+import type { Annot, Box, CalloutAnnot, ImageAnnot, InkAnnot, InkStroke, ReplaceAnnot, TextAnnot, TextStyle } from './types';
 
 export { newId } from './ids';
 export { markupPath, markupStroke, rotateVec } from './markup-path';
@@ -59,12 +59,22 @@ export function userToFrame(f: Frame, ux: number, uy: number): Point {
   return [lx, -ly];
 }
 
+/**
+ * The air round a text block's words, in points: the room the box keeps above,
+ * below and at both ends. One number for the outline, the background, the
+ * border and the box the file gets, so the frame a handle sits on is the frame
+ * that is drawn and saved.
+ */
+export function textPad(a: TextStyle): number {
+  return (a.background ? a.size * 0.18 : 0) + (a.air ?? a.size * 0.18);
+}
+
 /** The text block in its own frame, including any background padding. */
 function textFrameBox(a: TextAnnot | ReplaceAnnot | CalloutAnnot) {
   const { width, height } = measureText(a);
   // the same air on every side, in points so it grows with the zoom: the
   // outline never sits on a letter, above, below or at either end
-  const pad = (a.background ? a.size * 0.18 : 0) + (a.air ?? a.size * 0.18);
+  const pad = textPad(a);
   return { x0: -pad, y0: -pad, x1: width + pad, y1: height + pad };
 }
 
@@ -419,8 +429,8 @@ export function handlesFor(a: Annot): Point[] {
       return [
         frameToUser(a, x0, y0), frameToUser(a, x1, y0),
         frameToUser(a, x0, y1), frameToUser(a, x1, y1),
-        frameToUser(a, mx, y1), frameToUser(a, x1, my),
-        frameToUser(a, mx, y0), frameToUser(a, x0, my),
+        frameToUser(a, mx, y0), frameToUser(a, x1, my),
+        frameToUser(a, mx, y1), frameToUser(a, x0, my),
       ];
     }
     default:
@@ -556,8 +566,13 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
       const air = (index === 4 ? -ly : ly - height) - (a.background ? a.size * 0.18 : 0);
       return { ...a, air: Math.max(0, Math.min(a.size * 3, air)) };
     }
-    if (index === 1 || index === 3 || index === 5) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };
-    const start = Math.min(lx, width - MIN_TEXT_WIDTH);
+    // the squares sit on the frame, which is the words plus the air round
+    // them, so the pointer's place has to lose that air again: the frame used
+    // to take the pointer's place for the words' width, which put the frame a
+    // whole pad past the pointer and grew it by that much on every grab
+    const pad = textPad(a);
+    if (index === 1 || index === 3 || index === 5) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx - pad) };
+    const start = Math.min(lx + pad, width - MIN_TEXT_WIDTH);
     const [nx, ny] = frameToUser(a, start, 0);
     return { ...a, x: nx, y: ny, wrap: width - start };
   }

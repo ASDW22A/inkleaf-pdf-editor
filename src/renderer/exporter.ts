@@ -50,11 +50,11 @@ import {
 } from './fonts';
 import type { Face } from './custom-fonts';
 import type { FontScript } from './script-fonts';
-import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
+import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, textPad, tints } from './geometry';
 
 import { placementsOn } from './placement';
 import { decorMarks } from './decor';
-import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
+import { arrowHead, STAMP_BASELINE, stampLayout, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
@@ -398,12 +398,12 @@ class Writer {
     const opacity = a.opacity ?? 1;
     const ink = color(a.color);
     if (a.background) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
     if (a.border && a.border.width > 0) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({
         x, y, width: width + pad * 2, height: height + pad * 2,
@@ -723,7 +723,7 @@ class Writer {
     const ink = color(a.color);
 
     if (a.background) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({ x, y, width: width + pad * 2, height: height + pad * 2, color: color(a.background), opacity, rotate: degrees(a.angle) });
     }
@@ -731,7 +731,7 @@ class Writer {
     // A Text box's frame: the same box the background fills, stroked into the
     // page itself, so the border is part of the file and prints with it.
     if (a.border && a.border.width > 0) {
-      const pad = a.size * TEXT_PAD;
+      const pad = textPad(a);
       const [x, y] = frameToUser(a, -pad, height + pad);
       page.drawRectangle({
         x, y, width: width + pad * 2, height: height + pad * 2,

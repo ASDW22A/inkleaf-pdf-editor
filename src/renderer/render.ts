@@ -138,6 +138,10 @@ export function drawPressedStroke(ctx: CanvasRenderingContext2D, stroke: InkStro
 /** Padding around a text background, as a fraction of the font size. */
 export const TEXT_PAD = 0.18;
 
+/** The air the box keeps round its words: what the handles sit on and what is drawn. */
+const textPadOf = (style: TextStyle): number =>
+  (style.background ? style.size * TEXT_PAD : 0) + (style.air ?? style.size * TEXT_PAD);
+
 export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
   const lines = boxLines(style);
   const { width, height } = measureText(style);
@@ -146,14 +150,14 @@ export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
   ctx.globalAlpha *= style.opacity ?? 1;
 
   if (style.background) {
-    const pad = style.size * TEXT_PAD;
+    const pad = textPadOf(style);
     ctx.fillStyle = style.background;
     ctx.fillRect(-pad, -pad, width + pad * 2, height + pad * 2);
   }
 
   // a Text box's frame: the same box the background fills, drawn as a line
   if (style.border && style.border.width > 0) {
-    const pad = style.size * TEXT_PAD;
+    const pad = textPadOf(style);
     ctx.strokeStyle = style.border.color;
     ctx.lineWidth = style.border.width;
     ctx.strokeRect(-pad, -pad, width + pad * 2, height + pad * 2);

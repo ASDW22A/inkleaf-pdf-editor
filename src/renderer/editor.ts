@@ -1087,7 +1087,9 @@ export class Editor extends EventTarget {
     const at = this.text.active ? doc?.findAnnot(this.text.editingId) : null;
     const view = at && this.viewer.views.get(at.pageId);
     const editable = at && (at.annot.type === 'text' || at.annot.type === 'replace');
-    if (!doc || !at || !view?.viewport || !editable || this.tool !== 'text') {
+    // the Textbox tool opens the same kind of box as Add text, so it gets the
+    // same squares and the same frame while it is being typed in
+    if (!doc || !at || !view?.viewport || !editable || (this.tool !== 'text' && this.tool !== 'textbox')) {
       this.hideGrips();
       return;
     }
@@ -1335,7 +1337,10 @@ export class Editor extends EventTarget {
       // sit beside the picture instead of round it. It goes where the mark is.
       const picked = this.objectSelection;
       if (picked && picked.pageId === pageId) {
-        const moved = doc?.annots(pageId).find((a) => a.id === drag.original.id);
+        // one mark moved on its own, or a whole group: either way the box the
+        // page drew the picture in is the one that has to follow it
+        const originals = drag.kind === 'move' ? [drag.original] : drag.originals;
+        const moved = doc?.annots(pageId).find((a) => originals.some((o) => o.id === a.id));
         if (moved && moved.type === 'image') {
           this.setObjectSelection({ ...picked, box: { x: moved.x, y: moved.y, w: moved.w, h: moved.h } });
         }

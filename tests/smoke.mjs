@@ -7045,12 +7045,16 @@ async function textGripTest() {
     const el = document.querySelector('.text-resize-ghost');
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { w: Math.round(r.width), h: Math.round(r.height) };
+    return { w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right) };
   });
   check('the box and its words wait while the grip is held', held.wrap === before.wrap && heldLines === linesBefore,
     `${before.wrap} -> ${held.wrap}, ${linesBefore} -> ${heldLines}`);
+  // the outline's right edge is the box's frame, so it has to sit under the
+  // pointer: measured on that edge rather than on the outline's width, which
+  // only matched the drag by luck while the frame sat a pad past the pointer
+  const pointerX = right.x + right.width / 2 - 200;
   check('and an outline follows the pointer, its right edge under it',
-    !!ghost && Math.abs(ghost.w - 200) <= 6 && ghost.h > 0, JSON.stringify({ ghost, dragged: 200 }));
+    !!ghost && Math.abs(ghost.right - pointerX) <= 2 && ghost.h > 0, JSON.stringify({ ghost, pointerX }));
   await win.mouse.up();
   await win.waitForTimeout(700);
   const widened = await box();
