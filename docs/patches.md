@@ -1,3 +1,36 @@
+## Editing a line keeps the face of the words it did not touch - unversioned
+
+- **Behaviour:** editing one line of a text box no longer changes the face of
+  the words it did not touch. Before, the whole line was drawn in whatever face
+  the edit needed, so an edited line in a file whose own font lacks the typed
+  letters came back with every word in that line in a different face. Now the
+  untouched runs keep the file's own face and only the letters that need another
+  face are drawn in it.
+- **Adaptation:** in `exporter.ts`, `drawText` decides once per line whether one
+  face can draw all of it and draws that way exactly as before; a line whose
+  runs need more than one face goes to `drawMixedText`, run by run, through a new
+  private `runFont` above `standardFont`. `fonts.ts` changes `lineRuns` only: it
+  marks which runs need their own face. Cut on `f31d04e`
+  (`fix-subset-font-keeps-face-f31d04e.patch`) and applied on the text-box work
+  without a conflict - it does not touch the box's padding lines.
+- **Tests prove:** `tests/text-edit-keeps-face.mjs` - the untouched words are
+  drawn in the file's own face (DejaVu), the edited letters in a face that has
+  them, and after reopening both are still so, the whole line is still there,
+  and the save says nothing about a font switch it did not make.
+
+## Ctrl+Z and Ctrl+B/I/U work on an Arabic layout - unversioned
+
+- **Behaviour:** with an Arabic keyboard layout, Ctrl+Z and Ctrl+B/I/U did
+  nothing in a text box: the editor read `e.key`, which on that layout is the
+  Arabic letter. They work now.
+- **Adaptation:** `text-editor.ts` reads the shortcuts through `keyOf` from
+  `shortcuts.ts` instead of `e.key`. Stacked after the face patch above; both
+  write the same region of the text editor and were applied in this order
+  (`fix-ctrl-z-arabic-layout-f31d04e.patch`, also cut on `f31d04e`).
+- **Tests prove:** `tests/text-edit-undo-arabic.mjs` - the box is given the
+  Arabic letter for Z with the key code KeyZ, the letter is typed, the edit goes
+  in, Ctrl+Z takes it back out, and the box is still open and still editing.
+
 ## A dragged picture moves whole, and a move that can't be made doesn't cost the save - unversioned
 
 - **Behaviour:** a picture dragged on a page is now moved whole, and a move the

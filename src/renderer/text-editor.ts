@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
+import { keyOf } from './shortcuts';
 import { boxLines, cssFont, LINE_HEIGHT, measureText } from './fonts';
 import { MIN_TEXT_WIDTH, roomAlong, userToFrame } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
@@ -133,12 +134,16 @@ export class TextEditor {
       this.onInput();
     });
     area.addEventListener('keydown', (e) => {
-      // the box's own undo, before anything else: one change per step
-      const mod0 = e.metaKey || e.ctrlKey;
-      if (mod0 && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      // The keys are read the way the rest of the app reads them (keyOf), from
+      // the keyboard's own code while a command key is held. Reading e.key here
+      // meant Ctrl+Z typed ط on an Arabic layout, so the box did nothing with it
+      // and then stopped the event before the app's own undo could have it: undo
+      // inside the box did not work there at all.
+      const key = keyOf(e);
+      if (key === 'Mod+Z' || key === 'Mod+Shift+Z') {
         e.preventDefault();
         e.stopPropagation();
-        if (e.shiftKey) this.redoStep();
+        if (key === 'Mod+Shift+Z') this.redoStep();
         else this.undoStep();
         return;
       }
@@ -149,9 +154,8 @@ export class TextEditor {
         if (this.onEscape?.()) return;
         this.finish(true);
       }
-      const mod = e.metaKey || e.ctrlKey;
-      const style = ({ b: 'bold', i: 'italic', u: 'underline' } as const)[e.key.toLowerCase() as 'b' | 'i' | 'u'];
-      if (mod && !e.altKey && !e.shiftKey && style) {
+      const style = ({ 'Mod+B': 'bold', 'Mod+I': 'italic', 'Mod+U': 'underline' } as const)[key as 'Mod+B' | 'Mod+I' | 'Mod+U'];
+      if (style) {
         e.preventDefault();
         this.onStyleKey?.(style);
       }

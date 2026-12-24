@@ -369,6 +369,23 @@ class Writer {
     return { font: await this.standardFont(style), fakeBold: false, fakeItalic: false };
   }
 
+  /**
+   * The font one piece of a line is drawn in: the face the piece belongs to,
+   * embedded as it is, or the standard font for the letters that face does not
+   * have. Nothing is swapped for the whole line over one word.
+   */
+  private async runFont(a: TextStyle, run: TextRun): Promise<PDFFont> {
+    if (run.face?.bytes) {
+      let embedded = this.custom.get(run.face.key);
+      if (!embedded) {
+        embedded = await this.out.embedFont(run.face.bytes, { subset: true });
+        this.custom.set(run.face.key, embedded);
+      }
+      return embedded;
+    }
+    return this.standardFont({ ...a, family: undefined, text: run.text });
+  }
+
   private async standardFont(style: TextStyle): Promise<PDFFont> {
     if (!fitsStandardFont(style, style.text)) {
       if (style.bold || style.italic || style.font !== 'sans') {
@@ -715,8 +732,20 @@ class Writer {
       await prepareFonts(a, a.text);
       return this.drawMixedText(page, a);
     }
-    const { font, fakeBold, fakeItalic } = await this.font(a);
     const lines = boxLines(a);
+    // A line the chosen face only partly covers - the file's own font is a
+    // subset and the edit typed letters it does not hold - is drawn in pieces:
+    // the letters the face has stay in it and the rest go in the standard font,
+    // exactly as the screen shows them. The whole line is not moved into
+    // another face because of one word.
+    const mixed = lines.some((line) => lineRuns(a, line).length > 1);
+    // the annot-wide font is what a line of one face is drawn with, so it is
+    // only asked for when such a line is there: asking for it over a mixed
+    // line would name a font switch that is not made
+    const whole = mixed && lines.every((line) => lineRuns(a, line).length > 1) ? null : await this.font(a);
+    const font = whole?.font ?? null;
+    const fakeBold = whole?.fakeBold ?? false;
+    const fakeItalic = whole?.fakeItalic ?? false;
     const { width, height } = measureText(a);
     const offsets = lineOffsets(a, width);
     const opacity = a.opacity ?? 1;
@@ -752,12 +781,29 @@ class Writer {
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
-      const [x, y] = frameToUser(a, offsets[i], baseline);
-      page.drawText(lines[i], {
-        x, y, size: a.size, font, color: ink, opacity,
-        rotate: degrees(a.angle),
-        xSkew: degrees(fakeItalic ? 12 : 0),
-      });
+      const runs = lineRuns(a, lines[i]);
+      if (runs.length <= 1 && font) {
+        const [x, y] = frameToUser(a, offsets[i], baseline);
+        page.drawText(lines[i], {
+          x, y, size: a.size, font, color: ink, opacity,
+          rotate: degrees(a.angle),
+          xSkew: degrees(fakeItalic ? 12 : 0),
+        });
+        continue;
+      }
+      // piece by piece, each in the font that has its letters
+      let cursor = offsets[i];
+      for (const run of runs) {
+        if (run.text.trim()) {
+          const [x, y] = frameToUser(a, cursor, baseline);
+          page.drawText(run.text, {
+            x, y, size: a.size, font: await this.runFont(a, run), color: ink, opacity,
+            rotate: degrees(a.angle),
+            xSkew: degrees(fakeItalic ? 12 : 0),
+          });
+        }
+        cursor += runWidth(a, run, a.size);
+      }
     }
     if (fakeBold) page.pushOperators(popGraphicsState());
 
