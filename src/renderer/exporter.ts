@@ -45,7 +45,7 @@ import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
-  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineTarget, lineWidth, loadFontMetrics, measureText,
+  activeFace, BASELINE, fitsStandardFont, leadingOf, lineOffsets, lineRuns, lineTarget, lineWidth, loadFontMetrics, measureText,
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, GlyphPath, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
@@ -478,12 +478,12 @@ class Writer {
     let unreadable = false;
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
-      const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
+      const baseline = i * a.size * leadingOf(a) + a.size * BASELINE;
       const drawn = await this.drawLine(page, a, lines[i], (dx) => frameToUser(a, offsets[i] + dx, baseline), ink, opacity);
       if (drawn.unreadable) unreadable = true;
       for (const script of drawn.missing) missing.add(script);
       if (a.underline) {
-        const under = i * a.size * LINE_HEIGHT + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
+        const under = i * a.size * leadingOf(a) + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
         const lw = lineWidth(a, lines[i], a.size);
         const [x1, y1] = frameToUser(a, offsets[i], under);
         const [x2, y2] = frameToUser(a, offsets[i] + lw, under);
@@ -822,7 +822,7 @@ class Writer {
     }
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
-      const baseline = i * a.size * LINE_HEIGHT + a.size * BASELINE;
+      const baseline = i * a.size * leadingOf(a) + a.size * BASELINE;
       // Justified text reaches both edges of its block in the file, not only on
       // the screen: every line but the last is spread word by word until it is
       // as wide as the block, which is the width the screen draws it at
@@ -861,7 +861,7 @@ class Writer {
     if (a.underline) {
       for (let i = 0; i < lines.length; i++) {
         if (!lines[i]) continue;
-        const under = i * a.size * LINE_HEIGHT + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
+        const under = i * a.size * leadingOf(a) + a.size * (BASELINE + UNDERLINE_OFFSET + UNDERLINE_THICKNESS / 2);
         const lw = lineWidth(a, lines[i], a.size);
         const [x1, y1] = frameToUser(a, offsets[i], under);
         const [x2, y2] = frameToUser(a, offsets[i] + lw, under);

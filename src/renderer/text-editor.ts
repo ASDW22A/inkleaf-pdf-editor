@@ -2,7 +2,7 @@
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { keyOf } from './shortcuts';
-import { boxLines, cssFont, LINE_HEIGHT, measureText } from './fonts';
+import { boxLines, cssFont, leadingOf, LINE_HEIGHT, measureText } from './fonts';
 import { MIN_TEXT_WIDTH, roomAlong, userToFrame } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
 import { firstStrongAlign, restingAlign } from './text-align';
@@ -19,10 +19,9 @@ type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
  * into the line above now reaches in the editor too, because it reaches on the
  * page.
  */
-const BOX_LINE_HEIGHT = LINE_HEIGHT;
-
-/** How far the box hangs above the line the page draws first: not at all now. */
-const BOX_LIFT = (BOX_LINE_HEIGHT - LINE_HEIGHT) / 2;
+/** The same for a mark that carries its own spacing: the box follows the page. */
+const boxLineHeight = (annot: { leading?: number }) => leadingOf(annot);
+const boxLift = (annot: { leading?: number }) => (boxLineHeight(annot) - LINE_HEIGHT) / 2;
 
 /**
  * Edits text in place with a borderless <textarea> laid exactly over where
@@ -195,10 +194,10 @@ export class TextEditor {
     const [lx, ly] = userToFrame(annot, at.x, at.y);
     const lines = boxLines(annot);
     if (!lines.length) return 0;
-    const lineHeight = annot.size * BOX_LINE_HEIGHT;
+    const lineHeight = annot.size * boxLineHeight(annot);
     // the box hangs above the first line by BOX_LIFT, so a point's height inside
     // the box is its height on the page plus that lift
-    const index = Math.max(0, Math.min(lines.length - 1, Math.floor((ly + annot.size * BOX_LIFT) / lineHeight)));
+    const index = Math.max(0, Math.min(lines.length - 1, Math.floor((ly + annot.size * boxLift(annot)) / lineHeight)));
     let offset = 0;
     for (let i = 0; i < index; i++) offset += lines[i].length + 1;
     const line = lines[index];
@@ -298,7 +297,7 @@ export class TextEditor {
     const { width } = measureText(style);
     // the box's own height, at its own line height, so the box never cuts off
     // the last line it holds
-    const boxHeight = Math.max(1, boxLines(style).length) * annot.size * BOX_LINE_HEIGHT;
+    const boxHeight = Math.max(1, boxLines(style).length) * annot.size * boxLineHeight(annot);
     const turn = doc.displayRotation(view.ref) - annot.angle;
 
     // The box is a little wider than the text so the caret has room. With
@@ -313,9 +312,9 @@ export class TextEditor {
       left: `${left}px`,
       // lifted by half the extra leading, so the first line sits exactly where
       // the page will draw it
-      top: `${top - annot.size * scale * BOX_LIFT}px`,
+      top: `${top - annot.size * scale * boxLift(annot)}px`,
       font: cssFont(style, annot.size * scale),
-      lineHeight: String(BOX_LINE_HEIGHT),
+      lineHeight: String(boxLineHeight(annot)),
       color: annot.color,
       textAlign: restingAlign({ ...annot, text: area.value }),
       textDecoration: annot.underline ? 'underline' : 'none',

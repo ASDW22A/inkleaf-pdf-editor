@@ -3,7 +3,7 @@ import { core } from './core';
 import { foldWithMap } from './text-search';
 import { documentFont, type DocumentFont } from './custom-fonts';
 import type { EditorDoc } from './document';
-import { BASELINE, measureText } from './fonts';
+import { BASELINE, LINE_HEIGHT, measureText } from './fonts';
 import { newId, rotateVec, unionBox } from './geometry';
 import { pageFontFacts } from './pdf-fonts';
 import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
@@ -350,6 +350,12 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
   // the frame starts at the top of the first line's box, a little above its baseline
   const firstLine = lines[0];
   const firstBaseline = Math.max(...firstLine.map((r) => r.y));
+  // How far apart the file set this paragraph's own baselines, in sizes: kept on
+  // the mark so one edited word does not close the paragraph up to the usual
+  // 1.2. A paragraph of one line has no spacing to measure and says nothing.
+  const baselineOf = (line: TextRun[]) => Math.max(...line.map((r) => r.y));
+  const step = lines.length > 1 ? (baselineOf(lines[0]) - baselineOf(lines[lines.length - 1])) / (lines.length - 1) : 0;
+  const measuredLeading = step > 0 ? Math.round((step / size) * 1000) / 1000 : 0;
   return {
     id: newId('r'),
     type: 'replace',
@@ -367,6 +373,7 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
     // paragraph that re-wraps left-aligned is not the same paragraph
     align: paragraphAlign(lines),
     wrap: right - left,
+    ...(measuredLeading > 0 && Math.abs(measuredLeading - LINE_HEIGHT) > 0.01 ? { leading: measuredLeading } : {}),
     cover: { ...cover, color: background },
   };
 }

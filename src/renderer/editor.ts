@@ -10,7 +10,7 @@ import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from 
 import { TextEditor } from './text-editor';
 import type { FontDropReason } from './custom-fonts';
 import { blockHasOtherStyles, blockLinesRunOff, breakLines, INK_ASCENT, INK_DESCENT, lineText, looksWrapped, originalFamily, paragraphOf, paragraphReplacement, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
-import { BASELINE, LINE_HEIGHT, lineWidth, measureText } from './fonts';
+import { BASELINE, leadingOf, lineWidth, measureText } from './fonts';
 import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, LinkBorder, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
 import { isMobile } from '../shared/platform';
@@ -316,7 +316,7 @@ export class Editor extends EventTarget {
     if (!lines.length || (lines.length === paragraph.length && lines.every((t, i) => t === lineText(paragraph[i])))) return;
 
     // room for the lines the paragraph didn't have
-    const leading = annot.size * LINE_HEIGHT;
+    const leading = annot.size * leadingOf(annot);
     const lastBaseline = Math.min(...paragraph.map((line) => line[0].y));
     const extra = Math.max(0, lines.length - paragraph.length);
     if (extra) {
