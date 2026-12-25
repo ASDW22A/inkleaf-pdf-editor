@@ -3810,7 +3810,7 @@ function buildMenu(items: (MenuItem | 'separator')[], level: number): HTMLElemen
     const trailing = item.submenu ? icon('chevron-right')
       : item.checked ? icon('check')
           : item.hint ? h('span', { class: 'menu-hint' }, item.hint) : null;
-    const b = h('button', { class: `menu-item${item.submenu ? ' has-sub' : ''}`, role: 'menuitem', disabled: !!item.disabled },
+    const b = h('button', { class: `menu-item${item.submenu ? ' has-sub' : ''}`, role: 'menuitem', disabled: !!item.disabled, 'data-command': item.command },
       item.icon ? icon(item.icon) : h('span', { class: 'icon' }),
       h('span', { class: 'menu-label' }, item.label),
       trailing,
@@ -3986,8 +3986,14 @@ document.addEventListener('keydown', (e) => {
 const THEME_ICONS: Record<string, string> = { 'theme-system': 'monitor', 'theme-light': 'sun', 'theme-dark': 'moon' };
 
 function menuFromTable(entries: MenuEntry[]): (MenuItem | 'separator')[] {
-  return entries
+  const shown = entries
     .filter((entry) => entry === 'separator' || !(entry.devOnly && packaged))
+    // a command this device cannot do is not offered: an item that is clicked
+    // and does nothing reads as the app being broken
+    .filter((entry) => entry === 'separator' || supports(entry.command))
+    // and taking one out must not leave two lines where it used to be
+    .filter((entry, i, all) => entry !== 'separator' || (i > 0 && i < all.length - 1 && all[i - 1] !== 'separator'));
+  return shown
     .map((entry) => {
       if (entry === 'separator') return 'separator' as const;
       const key = commandKey(entry.command);

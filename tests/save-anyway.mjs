@@ -202,6 +202,29 @@ try {
   check('and the notification names the file', !!notified && /arabic\.pdf/.test(notified.title), JSON.stringify(notified));
   check('and says what to do about it', !!notified && /File › Save/.test(notified.body), JSON.stringify(notified));
 
+  // --- nothing in the File menu is offered that this computer cannot do ---------------
+  console.log('\nThe File menu');
+  await win.click('[data-menu="app"]');
+  await win.waitForSelector('.menu');
+  await win.hover('.menu .menu-item.has-sub');
+  await win.waitForFunction(() => document.querySelectorAll('.menu').length === 2, null, { timeout: 8000 });
+  const fileMenu = await win.evaluate(() => {
+    const menus = [...document.querySelectorAll('.menu')];
+    const sub = menus[menus.length - 1];
+    const unsupported = window.inkleaf.unsupported ?? [];
+    return {
+      items: [...sub.querySelectorAll('.menu-item')].map((el) => ({ command: el.dataset.command ?? '', label: (el.textContent ?? '').trim() })),
+      unsupported,
+    };
+  });
+  note('items', String(fileMenu.items.length));
+  note('share is listed as unsupported', JSON.stringify(fileMenu.unsupported));
+  check('Share is not offered on a computer that has no share sheet', !fileMenu.items.some((one) => one.command === 'share'), JSON.stringify(fileMenu.items.map((one) => one.command)));
+  check('and no other item is one this computer cannot do', fileMenu.items.every((one) => !fileMenu.unsupported.includes(one.command)), JSON.stringify(fileMenu.items.filter((one) => fileMenu.unsupported.includes(one.command))));
+  check('the rest of the menu is still there', fileMenu.items.length >= 15, JSON.stringify(fileMenu.items.map((one) => one.label)));
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(300);
+
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
 } finally {
   restoreFace();

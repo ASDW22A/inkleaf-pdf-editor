@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { InkleafApi, MenuCommand, OpenedFile, PickupEvent } from '../shared/api';
 import type { LocalAiEvent } from '../shared/local-models';
+import { DESKTOP_UNSUPPORTED } from '../shared/platform';
 
 const api: InkleafApi = {
   info: () => ipcRenderer.invoke('app:info'),
@@ -154,8 +155,8 @@ const api: InkleafApi = {
   onMenu: (handler) => {
     ipcRenderer.on('menu', (_event, command: MenuCommand) => handler(command));
   },
-  // the system share sheet is a phone thing
-  unsupported: ['share'],
+  // the system share sheet is a phone thing (shared/platform.ts)
+  unsupported: [...DESKTOP_UNSUPPORTED],
   linkStatus: () => ipcRenderer.invoke('link:status'),
   linkPair: () => ipcRenderer.invoke('link:pair'),
   linkJoin: async () => {
