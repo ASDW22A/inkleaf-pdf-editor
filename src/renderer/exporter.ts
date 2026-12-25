@@ -35,9 +35,10 @@ import {
   rgb,
   RGB,
 } from 'pdf-lib';
+import { markAlpha } from './mark-alpha';
 import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
-import { clearOwnMarks, contentsNow, describeMarks, flagMarks, INKLEAF_AUTHOR, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup } from './own-marks';
+import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup, replaceNotes } from './own-marks';
 import { namedDestinations, writeLinks } from './link-file';
 import type { LinkSpots } from './link-file';
 import { isLink } from './link-targets';
@@ -954,7 +955,12 @@ class Writer {
         break;
       }
       case 'highlight':
-        page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color), blendMode: BlendMode.Multiply });
+        // see-through at the strength the screen shows it: a highlight is
+        // multiplied into the page, so the words under it stay readable
+        page.drawRectangle({
+          x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color),
+          opacity: markAlpha(a), blendMode: BlendMode.Multiply,
+        });
         break;
       case 'markup':
         // drawn by the reader: a text mark is a real PDF annotation
@@ -1300,50 +1306,6 @@ function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
     }
   }
   return notes.filter((n) => !dropped.has(n));
-}
-
-const hexColour = (hex: string) => {
-  const c = color(hex);
-  return [c.red, c.green, c.blue];
-};
-
-/**
- * Sticky notes become standard PDF comments, which every reader shows. The
- * file's own comments were read in when it was opened (and may have been
- * edited or deleted since), so the old ones are taken out first, but only on
- * pages where that happened. If the scan hadn't finished before the first
- * edit, or couldn't read a page, the file's comments are the only copy.
- */
-function replaceNotes(page: PDFPage, notes: NoteAnnot[], adopted: boolean) {
-  const ctx = page.doc.context;
-  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
-  if (list && adopted) {
-    const subtype = (d: PDFDict | undefined) => d?.lookupMaybe(PDFName.of('Subtype'), PDFName)?.asString();
-    for (let i = list.size() - 1; i >= 0; i--) {
-      const annot = list.lookupMaybe(i, PDFDict);
-      const kind = subtype(annot);
-      const parent = annot?.lookupMaybe(PDFName.of('Parent'), PDFDict);
-      if (kind === '/Text' || (kind === '/Popup' && subtype(parent) === '/Text')) list.remove(i);
-    }
-  }
-  for (const n of notes) {
-    const when = PDFString.fromDate(new Date(n.created));
-    const dict = ctx.obj({
-      Type: 'Annot',
-      Subtype: 'Text',
-      Rect: [n.x, n.y, n.x + n.w, n.y + n.h],
-      Contents: PDFHexString.fromText(n.text),
-      T: PDFHexString.fromText(n.author || INKLEAF_AUTHOR),
-      C: hexColour(n.color),
-      CA: n.opacity ?? 1,
-      Name: 'Comment',
-      F: 4 | 16 | 8, // print, no zoom, no rotate: an icon that stays icon-sized
-      Open: false,
-    });
-    dict.set(PDFName.of('M'), when);
-    dict.set(PDFName.of('CreationDate'), when);
-    page.node.addAnnot(ctx.register(dict));
-  }
 }
 
 /** Form fields designed in Inkleaf become real, fillable AcroForm fields. */

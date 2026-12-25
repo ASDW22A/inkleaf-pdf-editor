@@ -34,9 +34,10 @@ import {
   PDFStream, PDFString, RGB, decodePDFRawStream, rgb,
 } from 'pdf-lib';
 import { logCaught } from './debug-log';
+import { markAlpha } from './mark-alpha';
 import { markupPath } from './markup-path';
 import { normalizeDecor } from './decor-data';
-import type { Annot, Decor, MarkupAnnot } from './types';
+import type { Annot, Decor, MarkupAnnot, NoteAnnot } from './types';
 
 const OWN = PDFName.of('InkLeafMarks');
 const PIECE = PDFName.of('PieceInfo');
@@ -232,18 +233,69 @@ export function replaceMarkup(page: PDFPage, marks: readonly MarkupAnnot[], adop
     }
     if (quads.length < 8 || m.w < 0.5 || m.h < 0.5) continue;
     const when = PDFString.fromDate(new Date());
+    const solid = markAlpha(m);
     const dict = ctx.obj({
       Type: 'Annot',
       Subtype: MARKUP_SUBTYPE[m.kind],
       Rect: [m.x, m.y, m.x + m.w, m.y + m.h],
       QuadPoints: quads,
       C: hexColour(m.color),
+      // the mark's own opacity, on the annotation as well as in its
+      // appearance: readers that don't look inside the appearance still get
+      // the same strength the screen showed
+      CA: solid,
       F: 4, // print
       NM: PDFHexString.fromText(`InkLeaf ${m.id}`),
       T: PDFHexString.fromText(INKLEAF_AUTHOR),
       InkLeaf: true,
     });
     dict.set(PDFName.of('AP'), ctx.obj({ N: ctx.register(markupAppearance(ctx, m)) }));
+    dict.set(PDFName.of('M'), when);
+    dict.set(PDFName.of('CreationDate'), when);
+    page.node.addAnnot(ctx.register(dict));
+  }
+}
+
+/**
+ * Sticky notes become standard PDF comments, which every reader shows. The
+ * file's own comments were read in when it was opened (and may have been
+ * edited or deleted since), so the old ones are taken out first, but only on
+ * pages where that happened. If the scan hadn't finished before the first
+ * edit, or couldn't read a page, the file's comments are the only copy.
+ *
+ * The icon's own opacity goes in /CA, and is read back from there when the
+ * file is opened again (readNoteOpacities): pdf.js doesn't hand it over for a
+ * comment, and without it every icon would come back solid.
+ */
+export function replaceNotes(page: PDFPage, notes: readonly NoteAnnot[], adopted: boolean) {
+  const ctx = page.doc.context;
+  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (list && adopted) {
+    const subtype = (d: PDFDict | undefined) => d?.lookupMaybe(PDFName.of('Subtype'), PDFName)?.asString();
+    for (let i = list.size() - 1; i >= 0; i--) {
+      const annot = list.lookupMaybe(i, PDFDict);
+      const kind = subtype(annot);
+      const parent = annot?.lookupMaybe(PDFName.of('Parent'), PDFDict);
+      if (kind === '/Text' || (kind === '/Popup' && subtype(parent) === '/Text')) list.remove(i);
+    }
+  }
+  for (const n of notes) {
+    const when = PDFString.fromDate(new Date(n.created));
+    const dict = ctx.obj({
+      Type: 'Annot',
+      Subtype: 'Text',
+      Rect: [n.x, n.y, n.x + n.w, n.y + n.h],
+      Contents: PDFHexString.fromText(n.text),
+      T: PDFHexString.fromText(n.author || INKLEAF_AUTHOR),
+      C: hexColour(n.color),
+      CA: markAlpha(n),
+      // ours, like the text marks: a saved file can tell its own annotations
+      // from another app's (other-marks.ts, ownAnnotations above)
+      InkLeaf: true,
+      Name: 'Comment',
+      F: 4 | 16 | 8, // print, no zoom, no rotate: an icon that stays icon-sized
+      Open: false,
+    });
     dict.set(PDFName.of('M'), when);
     dict.set(PDFName.of('CreationDate'), when);
     page.node.addAnnot(ctx.register(dict));
@@ -273,7 +325,7 @@ function markupAppearance(ctx: PDFContext, m: MarkupAnnot): PDFRawStream {
     }
   }
   ops.push('Q');
-  const solid = m.opacity ?? (m.kind === 'highlight' ? 0.5 : 1);
+  const solid = markAlpha(m);
   const alpha = ctx.obj({ Type: 'ExtGState', ca: solid, CA: solid });
   const stream = ctx.stream(ops.join('\n'), {
     Type: 'XObject',
@@ -312,6 +364,77 @@ export interface OwnMarks {
   pages: Map<number, Annot[]>;
   pictures: Map<string, string>;
   decor: Decor | null;
+  /**
+   * The file's own text-mark annotations, named the way pdf.js names them
+   * ("12R"). They are read back from the description and drawn here, so the
+   * reader must not draw them a second time (document.ts hides them).
+   */
+  annotations: string[];
+}
+
+/** One read of a file's bytes, shared by everything that needs it. */
+const loads = new WeakMap<Uint8Array, Promise<PDFDocument>>();
+
+function loadForRead(bytes: Uint8Array): Promise<PDFDocument> {
+  let loading = loads.get(bytes);
+  if (!loading) {
+    loading = PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: false });
+    loads.set(bytes, loading);
+  }
+  return loading;
+}
+
+/** The annotation kinds replaceMarkup writes. */
+const MARKUP_SUBTYPE_NAMES = new Set(Object.values(MARKUP_SUBTYPE));
+
+/** The file's own text-mark annotations on one page, named the way pdf.js names them. */
+function ownAnnotations(page: PDFPage): string[] {
+  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (!list) return [];
+  const ids: string[] = [];
+  for (let i = 0; i < list.size(); i++) {
+    const ref = list.get(i);
+    if (!(ref instanceof PDFRef)) continue;
+    const dict = page.doc.context.lookup(ref);
+    const kind = dict instanceof PDFDict ? dict.lookupMaybe(PDFName.of('Subtype'), PDFName)?.decodeText() : undefined;
+    // the comments are annotations too, but they are read back as comments and
+    // drawn by the reader from their own appearance: only the text marks are
+    // drawn here instead of by it
+    if (dict instanceof PDFDict && dict.get(INKLEAF_ANNOT) && kind && MARKUP_SUBTYPE_NAMES.has(kind)) {
+      ids.push(`${ref.objectNumber}R${ref.generationNumber || ''}`);
+    }
+  }
+  return ids;
+}
+
+/**
+ * How solid the file's comments are: the constant opacity (/CA) each one
+ * carries. pdf.js doesn't hand /CA over for a comment's icon, so the file is
+ * read for it here. Keyed by the annotation's name in pdf.js ("12R").
+ */
+export async function readNoteOpacities(bytes: Uint8Array): Promise<Map<string, number>> {
+  const found = new Map<string, number>();
+  let pdf: PDFDocument;
+  try {
+    pdf = await loadForRead(bytes);
+  } catch (err) {
+    logCaught('own-marks.ts readNoteOpacities', err);
+    return found;
+  }
+  for (const page of pdf.getPages()) {
+    const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!list) continue;
+    for (let i = 0; i < list.size(); i++) {
+      const ref = list.get(i);
+      if (!(ref instanceof PDFRef)) continue;
+      const dict = page.doc.context.lookup(ref);
+      if (!(dict instanceof PDFDict)) continue;
+      if (dict.lookupMaybe(PDFName.of('Subtype'), PDFName)?.decodeText() !== 'Text') continue;
+      const ca = dict.lookupMaybe(PDFName.of('CA'), PDFNumber)?.asNumber();
+      if (ca !== undefined && ca < 1) found.set(`${ref.objectNumber}R${ref.generationNumber || ''}`, ca);
+    }
+  }
+  return found;
 }
 
 /**
@@ -321,12 +444,12 @@ export interface OwnMarks {
 export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> {
   let pdf: PDFDocument;
   try {
-    pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: false });
+    pdf = await loadForRead(bytes);
   } catch (err) {
     logCaught('own-marks.ts readOwnMarks', err);
     return null;
   }
-  const found: OwnMarks = { pages: new Map(), pictures: new Map(), decor: null };
+  const found: OwnMarks = { pages: new Map(), pictures: new Map(), decor: null, annotations: [] };
   /** A picture of the description, by asset id, decoded once per file. */
   const pictureFor = async (images: PDFDict | undefined, asset: string): Promise<string | null> => {
     const known = found.pictures.get(asset);
@@ -339,6 +462,7 @@ export async function readOwnMarks(bytes: Uint8Array): Promise<OwnMarks | null> 
   const pages = pdf.getPages();
   for (let index = 0; index < pages.length; index++) {
     const page = pages[index];
+    found.annotations.push(...ownAnnotations(page));
     const data = appData(page);
     const drawn = contents(page).some((e) => isOwn(page, e));
     if (!data && !drawn) continue;

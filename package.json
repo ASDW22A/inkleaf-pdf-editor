@@ -35,6 +35,7 @@
     "test:combineorder-app": "node scripts/build.mjs && xvfb-run -a node tests/combine-order-app.mjs",
     "test:updateflow": "esbuild tests/update-flow.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/update-flow.mjs && node node_modules/.test-build/update-flow.mjs",
     "test:markup-roundtrip": "esbuild tests/markup-roundtrip.mjs --bundle --platform=node --format=esm --external:pdf-lib --external:pdfjs-dist/* --log-level=error --outfile=.test-build/markup-roundtrip.mjs && node .test-build/markup-roundtrip.mjs",
+    "test:mark-opacity": "esbuild tests/mark-opacity-roundtrip.mjs --bundle --platform=node --format=esm --external:pdf-lib --external:pdfjs-dist/* --log-level=error --outfile=.test-build/mark-opacity.mjs && node .test-build/mark-opacity.mjs",
     "test:prepare": "esbuild tests/prepare-to-send.mjs --bundle --platform=node --format=esm --external:./ui --external:./core --external:./exporter --log-level=error --outfile=node_modules/.test-build/prepare-to-send.mjs && node node_modules/.test-build/prepare-to-send.mjs",
     "test:safewrite": "esbuild tests/safe-write.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/safe-write.mjs && node node_modules/.test-build/safe-write.mjs",
     "test:urlguard": "esbuild tests/url-guard.mjs --bundle --platform=node --format=esm --alias:electron=./tests/fake-electron.mjs --log-level=error --outfile=node_modules/.test-build/url-guard.mjs && node node_modules/.test-build/url-guard.mjs",

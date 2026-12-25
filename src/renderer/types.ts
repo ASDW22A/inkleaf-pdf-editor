@@ -64,6 +64,8 @@ export interface ShapeAnnot extends Base, Box {
 export interface HighlightAnnot extends Base, Box {
   type: 'highlight';
   color: string;
+  /** How see-through the fill is, 0 to 1. A highlight over a picture or empty space is half strength unless it says otherwise. */
+  opacity?: number;
 }
 
 /** How a text mark shows: a highlight over the words, a line under them, a line through them, or a wavy line under them. */

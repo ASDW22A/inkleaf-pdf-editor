@@ -70,18 +70,21 @@ export async function otherMarksIn(pdf: PDFDocumentProxy): Promise<Map<number, O
 }
 
 /**
- * Has pdf.js leave some of a file's annotations out when it draws a page:
- * the ones deleted here. pdf.js does the same for annotations its own
- * editor is replacing, through `modifiedIds`; this sets that list.
+ * Has pdf.js leave some of a file's annotations out when it draws a page: the
+ * other apps' marks deleted here, and InkLeaf's own text marks on a page whose
+ * marks were read back (those are drawn from the description, and drawing the
+ * annotation as well would show every one of them twice). pdf.js does the same
+ * for annotations its own editor is replacing, through `modifiedIds`; this
+ * sets that list.
  */
-export function hideDeleted(pdf: PDFDocumentProxy, deleted: () => Set<string>) {
+export function hideAnnotations(pdf: PDFDocumentProxy, hidden: () => Set<string>) {
   const storage = pdf.annotationStorage as unknown as object;
   let last = '';
   let value = { ids: new Set<string>(), hash: '' };
   Object.defineProperty(storage, 'modifiedIds', {
     configurable: true,
     get() {
-      const ids = deleted();
+      const ids = hidden();
       const hash = [...ids].sort().join(',');
       if (hash !== last) {
         last = hash;

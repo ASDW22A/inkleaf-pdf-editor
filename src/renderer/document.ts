@@ -4,8 +4,8 @@ import { t } from '../shared/i18n';
 import { annotBounds, downThePage, newId } from './geometry';
 import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
-import { hideDeleted, otherMarksIn } from './other-marks';
-import { readOwnMarks } from './own-marks';
+import { hideAnnotations, otherMarksIn } from './other-marks';
+import { readNoteOpacities, readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
 import type { Annot, Attachment, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
@@ -141,6 +141,11 @@ export class EditorDoc extends EventTarget {
   private adoptedMarks = new Set<string>();
   /** Other apps' marks as they were in the file, by page id (other-marks.ts). */
   private othersFound = new Map<string, OtherAnnot[]>();
+  /**
+   * The file's own text-mark annotations (own-marks.ts), which the reader must
+   * not draw: the marks are drawn here instead, at the same strength.
+   */
+  private ownAnnotations = new Set<string>();
   /** Pages whose links were read back from the file (link-targets.ts): the exporter replaces them. */
   private adoptedLinks = new Set<string>();
   /** The file's own links as they were, by page id, so a deleted one can go on save. */
@@ -254,8 +259,9 @@ export class EditorDoc extends EventTarget {
       // their marks sit under ours, as they do in the file
       annots[page.id] = [...theirs, ...mine, ...(annots[page.id] ?? [])];
     }
+    for (const id of own?.annotations ?? []) this.ownAnnotations.add(id);
     this.state = { ...this.state, annots, ...(own?.decor ? { decor: own.decor } : {}) };
-    if (others.size) hideDeleted(source.pdf, () => this.deletedOthers());
+    if (others.size || this.ownAnnotations.size) hideAnnotations(source.pdf, () => this.hiddenAnnotations());
     this.resetHistory();
     this.emit({ kind: 'all' });
   }
@@ -354,6 +360,13 @@ export class EditorDoc extends EventTarget {
   }
 
   /** Other apps' marks deleted from the main file, by their object there. */
+  /** Everything pdf.js must leave out of its drawing of the page (other-marks.ts). */
+  hiddenAnnotations(): Set<string> {
+    const hidden = this.deletedOthers();
+    for (const id of this.ownAnnotations) hidden.add(id);
+    return hidden;
+  }
+
   deletedOthers(): Set<string> {
     const present = new Set<string>();
     for (const list of Object.values(this.state.annots)) for (const a of list) if (a.type === 'other') present.add(a.fileRef);
@@ -409,6 +422,17 @@ export class EditorDoc extends EventTarget {
         // a page whose annotations can't be read just has no notes for us
       }
     }));
+    // A comment's icon is as solid as it was saved, and that is its own
+    // constant opacity: pdf.js doesn't hand /CA over for a comment, so the
+    // file is read for it (own-marks.ts)
+    const all = [...found.values()].flat();
+    if (all.length) {
+      const solid = await readNoteOpacities(source.bytes);
+      for (const n of all) {
+        const ca = n.fileRef ? solid.get(n.fileRef) : undefined;
+        if (ca !== undefined) n.opacity = ca;
+      }
+    }
     return found;
   }
 

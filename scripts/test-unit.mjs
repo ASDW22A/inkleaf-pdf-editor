@@ -21,6 +21,7 @@ const suites = [
   ['test:safewrite', 'a save that runs out of room keeps the document'],
   ['test:prepare', 'what prepare-to-send leaves in a copy, and what it takes out'],
   ['test:markup-roundtrip', 'text marks kept through save, reopen and save again'],
+  ['test:mark-opacity', 'how solid a mark is, on screen, in the file and after reopening'],
   ['test:macros', 'what a macro is, what it refuses, and what its report says'],
   ['test:macros-run', 'a run over a folder: one failure is a row, not the end'],
 ];
