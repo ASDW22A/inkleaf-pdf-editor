@@ -5,7 +5,7 @@ import { annotBounds, downThePage, newId } from './geometry';
 import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
 import { hideAnnotations, otherMarksIn } from './other-marks';
-import { readNoteOpacities, readOwnMarks } from './own-marks';
+import { noteFromFile, readNoteOpacities, readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
 import type { Annot, Attachment, Box, Decor, DocInfo, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
@@ -488,27 +488,10 @@ export class EditorDoc extends EventTarget {
     await Promise.all(source.pages.map(async (_, index) => {
       try {
         const page = await source.pdf.getPage(index + 1);
-        const annots = (await page.getAnnotations({ intent: 'display' })) as {
-          subtype?: string; rect?: number[]; contentsObj?: { str?: string }; titleObj?: { str?: string };
-          id?: string; inReplyTo?: string | null;
-          color?: Uint8ClampedArray | null; modificationDate?: string | null; creationDate?: string | null;
-        }[];
-        const notes = annots.filter((a) => a.subtype === 'Text' && a.rect).map((a): NoteAnnot => {
-          const [x0, y0, x1, y1] = a.rect!;
-          const c = a.color && a.color.length >= 3 ? a.color : [255, 209, 102];
-          return {
-            id: newId('note'),
-            type: 'note',
-            // our icon is a fixed 20 pt square, anchored at the note's top-left
-            x: Math.min(x0, x1), y: Math.max(y0, y1) - 20, w: 20, h: 20,
-            text: a.contentsObj?.str ?? '',
-            author: a.titleObj?.str ?? '',
-            color: `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`,
-            created: parsePdfDate(a.creationDate ?? a.modificationDate) ?? Date.now(),
-            ...(a.id ? { fileRef: a.id } : {}),
-            ...(a.inReplyTo ? { replyTo: a.inReplyTo } : {}),
-          };
-        });
+        const annots = (await page.getAnnotations({ intent: 'display' })) as (Parameters<typeof noteFromFile>[0] & { subtype?: string })[];
+        // a comment as the file has it: its words, its author, the comment it
+        // replies to and the review state it carries (own-marks.ts)
+        const notes = annots.filter((a) => a.subtype === 'Text' && a.rect).map((a) => noteFromFile(a));
         if (notes.length) found.set(index, notes);
       } catch {
         // a page whose annotations can't be read just has no notes for us
@@ -1401,15 +1384,6 @@ function sameAnswers(a: Record<string, unknown>, b: Record<string, unknown>): bo
 }
 
 /** "D:20240131120000+05'30'" → milliseconds, or null. */
-export function parsePdfDate(text: string | null | undefined): number | null {
-  const m = text?.match(/^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?([Zz+-])?(\d{2})?'?(\d{2})?/);
-  if (!m) return null;
-  const [, y, mo = '01', d = '01', hh = '00', mi = '00', ss = '00', sign, oh = '00', om = '00'] = m;
-  let ms = Date.UTC(+y, +mo - 1, +d, +hh, +mi, +ss);
-  if (sign === '+' || sign === '-') ms -= (sign === '+' ? 1 : -1) * (+oh * 60 + +om) * 60000;
-  return Number.isFinite(ms) ? ms : null;
-}
-
 /** Two boxes in the same place, to a fraction of a point. */
 function sameBox(a: Box, b: Box): boolean {
   return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;

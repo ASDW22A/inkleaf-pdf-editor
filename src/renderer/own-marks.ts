@@ -34,6 +34,8 @@ import {
   PDFStream, PDFString, RGB, decodePDFRawStream, rgb,
 } from 'pdf-lib';
 import { logCaught } from './debug-log';
+import { newId } from './ids';
+import { parsePdfDate } from './pdf-date';
 import { markAlpha } from './mark-alpha';
 import { markupPath } from './markup-path';
 import { normalizeDecor } from './decor-data';
@@ -257,17 +259,55 @@ export function replaceMarkup(page: PDFPage, marks: readonly MarkupAnnot[], adop
 }
 
 /**
+ * The comments one save writes, by the object each one had in the file it came
+ * from. A reply points at its comment (/IRT), which is a reference to that
+ * comment's annotation: it can only be set once the comment itself has been
+ * written, and that may be on a page this save has not reached yet, so replies
+ * whose comment is still to come wait until every page is done.
+ */
+export class WrittenNotes {
+  private refs = new Map<string, PDFRef>();
+  private waiting: { dict: PDFDict; parent: string }[] = [];
+
+  /** A comment now in the output, and the comment it replies to, if it replies to one. */
+  add(inFile: string, ref: PDFRef, dict: PDFDict, repliesTo?: string) {
+    this.refs.set(inFile, ref);
+    if (!repliesTo) return;
+    const parent = this.refs.get(repliesTo);
+    if (parent) dict.set(PDFName.of('IRT'), parent);
+    else this.waiting.push({ dict, parent: repliesTo });
+  }
+
+  /**
+   * Points every reply at its comment. A reply whose comment is not in this
+   * file (its page was dropped, or it was deleted) is written as a comment on
+   * its own rather than pointing at nothing.
+   */
+  finish() {
+    for (const { dict, parent } of this.waiting) {
+      const ref = this.refs.get(parent);
+      if (ref) dict.set(PDFName.of('IRT'), ref);
+    }
+    this.waiting.length = 0;
+  }
+}
+
+/**
  * Sticky notes become standard PDF comments, which every reader shows. The
  * file's own comments were read in when it was opened (and may have been
  * edited or deleted since), so the old ones are taken out first, but only on
  * pages where that happened. If the scan hadn't finished before the first
  * edit, or couldn't read a page, the file's comments are the only copy.
  *
+ * A reply is written as a comment with /IRT pointing at the one it answers,
+ * and a review state as /State with /StateModel, so a thread and an
+ * Accepted/Rejected mark come back the way they were.
+ *
  * The icon's own opacity goes in /CA, and is read back from there when the
  * file is opened again (readNoteOpacities): pdf.js doesn't hand it over for a
  * comment, and without it every icon would come back solid.
  */
-export function replaceNotes(page: PDFPage, notes: readonly NoteAnnot[], adopted: boolean) {
+export function replaceNotes(page: PDFPage, notes: readonly NoteAnnot[], adopted: boolean, written?: WrittenNotes) {
   const ctx = page.doc.context;
   const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
   if (list && adopted) {
@@ -298,9 +338,45 @@ export function replaceNotes(page: PDFPage, notes: readonly NoteAnnot[], adopted
     });
     dict.set(PDFName.of('M'), when);
     dict.set(PDFName.of('CreationDate'), when);
-    page.node.addAnnot(ctx.register(dict));
+    // the review the comment carries, under the name the standard gives it
+    if (n.state) {
+      dict.set(PDFName.of('State'), PDFName.of(n.state));
+      dict.set(PDFName.of('StateModel'), PDFName.of(n.stateModel || 'Review'));
+    }
+    const ref = ctx.register(dict);
+    page.node.addAnnot(ref);
+    written?.add(n.fileRef ?? '', ref, dict, n.replyTo);
   }
 }
+
+/**
+ * One comment as the file has it, from the annotation pdf.js hands over: its
+ * words, its author and colour, the comment it replies to (/IRT), and the
+ * review state it carries (/State, /StateModel).
+ */
+export function noteFromFile(a: {
+  rect?: number[]; contentsObj?: { str?: string }; titleObj?: { str?: string }; id?: string;
+  inReplyTo?: string | null; state?: { name?: string } | null; stateModel?: { name?: string } | null;
+  color?: Uint8ClampedArray | null; modificationDate?: string | null; creationDate?: string | null;
+}): NoteAnnot {
+  const [x0, y0, x1, y1] = a.rect!;
+  const c = a.color && a.color.length >= 3 ? a.color : [255, 209, 102];
+  return {
+    id: newId('note'),
+    type: 'note',
+    // our icon is a fixed 20 pt square, anchored at the note's top-left
+    x: Math.min(x0, x1), y: Math.max(y0, y1) - 20, w: 20, h: 20,
+    text: a.contentsObj?.str ?? '',
+    author: a.titleObj?.str ?? '',
+    color: `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`,
+    created: parsePdfDate(a.creationDate ?? a.modificationDate) ?? Date.now(),
+    ...(a.id ? { fileRef: a.id } : {}),
+    ...(a.inReplyTo ? { replyTo: a.inReplyTo } : {}),
+    ...(a.state?.name ? { state: a.state.name } : {}),
+    ...(a.stateModel?.name ? { stateModel: a.stateModel.name } : {}),
+  };
+}
+
 
 /**
  * How the mark looks, as an appearance stream: readers that draw a mark from

@@ -275,6 +275,14 @@ export interface NoteAnnot extends Base, Box {
   /** For a comment read from the file: its object there, and the comment it replies to. */
   fileRef?: string;
   replyTo?: string;
+  /**
+   * The review state the comment carries in the file, as it names it: Accepted,
+   * Rejected, Cancelled, Completed, None, or Marked / Unmarked. Kept as it was
+   * found, so a file that went through here comes back with the same review.
+   */
+  state?: string;
+  /** What that state belongs to, as the file names it: Review, or Marked. */
+  stateModel?: string;
 }
 
 /**
