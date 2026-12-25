@@ -1707,6 +1707,7 @@
  "1jhzhtf": "Rename",
  "1k3p58l": "Rename bookmark",
  "0pfbt2j": "Reopen the files I had open last time",
+ "0sy41lv": "Repacks the file and removes what repeats. Photos are left exactly as they are, however they were stored. A scanned page is cut back to 300 dpi and stored as a JPEG. Text and fonts are not touched.",
  "0fuz71k": "Repacks the file and removes what repeats. Photos keep their pixels unless a scan is finer than 300 dpi across its page, which is cut back to 300. Text and fonts are not touched.",
  "0isvawh": "Repacks the file and removes what repeats. Photos keep their pixels; only a large lossless scan is stored as a high-quality JPEG. Text and fonts are not touched.",
  "0mfrtpn": "Repacks, then caps photos at 150 dpi across the page, at JPEG quality 70. Photos look soft; text and fonts are not touched.",

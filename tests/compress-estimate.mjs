@@ -53,7 +53,7 @@ check('and says nothing is written yet', /nothing is written until you press Com
 const methods = await win.evaluate(() => [...document.querySelectorAll('.modal .choice')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
 console.log('  methods:', JSON.stringify(methods));
 check('three methods are offered', methods.length === 3, JSON.stringify(methods));
-check('the first keeps the photos and says so', /Photos keep their pixels/.test(methods[0] ?? ''), methods[0] ?? '');
+check('the first leaves the photos alone and says so', /Photos are left exactly as they are/.test(methods[0] ?? ''), methods[0] ?? '');
 // the numbers are the ones the core uses (Level::settings in
 // core/src/compress.rs): 200 dpi at quality 80, then 150 at 70. They were
 // asserted as 150 and 96, which is what the rows used to claim and what the
