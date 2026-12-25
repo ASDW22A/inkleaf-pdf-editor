@@ -12,6 +12,7 @@ import {
   PDFName,
   PDFNumber,
   PDFRawStream,
+  PDFRef,
   PDFStream,
   PDFString,
   decodePDFRawStream,
@@ -28,6 +29,19 @@ function logDebug(line) {
 }
 function logCaught(where, err) {
   logDebug(`${where}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+// src/renderer/ids.ts
+function newId(prefix = "a") {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
+}
+
+// src/renderer/mark-alpha.ts
+function markAlpha(a) {
+  if (a.type === "highlight") return a.opacity ?? 0.5;
+  if (a.type === "markup") return a.opacity ?? (a.kind === "highlight" ? 0.5 : 1);
+  if (a.type === "note") return a.opacity ?? 1;
+  return 1;
 }
 
 // src/renderer/markup-path.ts
@@ -409,7 +423,8 @@ function replaceMarkup(page, marks, adopted2) {
   if (list && adopted2) {
     for (let i = list.size() - 1; i >= 0; i--) {
       const dict = list.lookupMaybe(i, PDFDict);
-      if (dict?.get(INKLEAF_ANNOT)) list.remove(i);
+      const kind = dict?.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText();
+      if (dict?.get(INKLEAF_ANNOT) && kind !== void 0 && MARKUP_SUBTYPE_NAMES.has(kind)) list.remove(i);
     }
   }
   for (const m of marks) {
@@ -419,12 +434,17 @@ function replaceMarkup(page, marks, adopted2) {
     }
     if (quads.length < 8 || m.w < 0.5 || m.h < 0.5) continue;
     const when = PDFString.fromDate(/* @__PURE__ */ new Date());
+    const solid = markAlpha(m);
     const dict = ctx.obj({
       Type: "Annot",
       Subtype: MARKUP_SUBTYPE[m.kind],
       Rect: [m.x, m.y, m.x + m.w, m.y + m.h],
       QuadPoints: quads,
       C: hexColour(m.color),
+      // the mark's own opacity, on the annotation as well as in its
+      // appearance: readers that don't look inside the appearance still get
+      // the same strength the screen showed
+      CA: solid,
       F: 4,
       // print
       NM: PDFHexString.fromText(`InkLeaf ${m.id}`),
@@ -454,7 +474,7 @@ function markupAppearance(ctx, m) {
     }
   }
   ops.push("Q");
-  const solid = m.opacity ?? (m.kind === "highlight" ? 0.5 : 1);
+  const solid = markAlpha(m);
   const alpha = ctx.obj({ Type: "ExtGState", ca: solid, CA: solid });
   const stream = ctx.stream(ops.join("\n"), {
     Type: "XObject",
@@ -480,15 +500,40 @@ function flagMarks(out, has) {
   if (has) info.set(OWN, PDFName.of("Yes"));
   else info.delete(OWN);
 }
+var loads = /* @__PURE__ */ new WeakMap();
+function loadForRead(bytes) {
+  let loading = loads.get(bytes);
+  if (!loading) {
+    loading = PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: false });
+    loads.set(bytes, loading);
+  }
+  return loading;
+}
+var MARKUP_SUBTYPE_NAMES = new Set(Object.values(MARKUP_SUBTYPE));
+function ownAnnotations(page) {
+  const list = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+  if (!list) return [];
+  const ids = [];
+  for (let i = 0; i < list.size(); i++) {
+    const ref = list.get(i);
+    if (!(ref instanceof PDFRef)) continue;
+    const dict = page.doc.context.lookup(ref);
+    const kind = dict instanceof PDFDict ? dict.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText() : void 0;
+    if (dict instanceof PDFDict && dict.get(INKLEAF_ANNOT) && kind && MARKUP_SUBTYPE_NAMES.has(kind)) {
+      ids.push(`${ref.objectNumber}R${ref.generationNumber || ""}`);
+    }
+  }
+  return ids;
+}
 async function readOwnMarks(bytes) {
   let pdf;
   try {
-    pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: false });
+    pdf = await loadForRead(bytes);
   } catch (err) {
     logCaught("own-marks.ts readOwnMarks", err);
     return null;
   }
-  const found = { pages: /* @__PURE__ */ new Map(), pictures: /* @__PURE__ */ new Map(), decor: null };
+  const found = { pages: /* @__PURE__ */ new Map(), pictures: /* @__PURE__ */ new Map(), decor: null, annotations: [] };
   const pictureFor = async (images, asset) => {
     const known = found.pictures.get(asset);
     if (known) return known;
@@ -500,6 +545,7 @@ async function readOwnMarks(bytes) {
   const pages = pdf.getPages();
   for (let index = 0; index < pages.length; index++) {
     const page = pages[index];
+    found.annotations.push(...ownAnnotations(page));
     const data = appData(page);
     const drawn2 = contents(page).some((e) => isOwn(page, e));
     if (!data && !drawn2) continue;
@@ -621,13 +667,6 @@ function base64(bytes) {
 
 // src/renderer/other-marks.ts
 import { PDFArray as PDFArray2, PDFDict as PDFDict2, PDFName as PDFName2, PDFNumber as PDFNumber2 } from "pdf-lib";
-
-// src/renderer/ids.ts
-function newId(prefix = "a") {
-  return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
-}
-
-// src/renderer/other-marks.ts
 var MARK_KINDS = /* @__PURE__ */ new Set([
   "Ink",
   "Square",
@@ -721,7 +760,7 @@ async function save(bytes, marks, adopted2) {
   flagMarks(pdf, true);
   return new Uint8Array(await pdf.save());
 }
-async function ownAnnotations(bytes) {
+async function ownAnnotations2(bytes) {
   const pdf = await PDFDocument2.load(bytes);
   const found = [];
   for (const page of pdf.getPages()) {
@@ -765,8 +804,8 @@ check("nothing is drawn into the page for them", await (async () => {
 })(), "the page has page content of its own");
 check(
   "both are in the file as annotations",
-  (await ownAnnotations(first)).join(",") === "Highlight,Underline",
-  (await ownAnnotations(first)).join(",")
+  (await ownAnnotations2(first)).join(",") === "Highlight,Underline",
+  (await ownAnnotations2(first)).join(",")
 );
 console.log("\nopened again");
 var back = await readOwnMarks(first);
@@ -784,7 +823,7 @@ check(
 );
 console.log("\nsaved again");
 var second = await save(first, back.pages.get(0), true);
-var after = await ownAnnotations(second);
+var after = await ownAnnotations2(second);
 check("both annotations are still in the file, and only those", after.join(",") === "Highlight,Underline", after.join(","));
 var again = await readOwnMarks(second);
 check(
@@ -794,7 +833,7 @@ check(
 );
 console.log("\nsaved a third time, to be sure nothing doubles or drifts");
 var third = await save(second, again.pages.get(0), true);
-var after3 = await ownAnnotations(third);
+var after3 = await ownAnnotations2(third);
 check("still one highlight and one underline", after3.join(",") === "Highlight,Underline", after3.join(","));
 check("still read back as two marks", (await readOwnMarks(third))?.pages.get(0)?.length === 2);
 console.log("\na page with a drawn mark as well");

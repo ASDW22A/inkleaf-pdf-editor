@@ -224,7 +224,11 @@ export function replaceMarkup(page: PDFPage, marks: readonly MarkupAnnot[], adop
     // leaves two of the same mark in the file
     for (let i = list.size() - 1; i >= 0; i--) {
       const dict = list.lookupMaybe(i, PDFDict);
-      if (dict?.get(INKLEAF_ANNOT)) list.remove(i);
+      // only a text mark: a comment carries the same marker so a reopened file
+      // can tell it is ours, but it is replaceNotes' to replace, and taking it
+      // out here lost every comment on the second save
+      const kind = dict?.lookupMaybe(PDFName.of('Subtype'), PDFName)?.decodeText();
+      if (dict?.get(INKLEAF_ANNOT) && kind !== undefined && MARKUP_SUBTYPE_NAMES.has(kind)) list.remove(i);
     }
   }
   for (const m of marks) {
