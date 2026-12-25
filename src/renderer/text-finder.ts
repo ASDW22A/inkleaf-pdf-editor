@@ -428,6 +428,60 @@ export async function paragraphReplacement(viewer: Viewer, view: PageView, lines
 }
 
 /**
+ * Whether a line is set one way throughout: one size, one face, one slant. A
+ * mark carries one style, so a line drawn in pieces of different styles cannot
+ * be retyped as one without restyling the words that differ.
+ */
+export function lineHasOneStyle(line: TextLine): boolean {
+  const first = line.runs[0];
+  if (!first) return false;
+  return line.runs.every((r) => Math.abs(r.size - first.size) < 0.6 && r.bold === first.bold
+    && r.italic === first.italic && r.font === first.font && Math.abs(r.angle - first.angle) < 0.5);
+}
+
+/**
+ * One line retyped as a single mark over the space its runs take.
+ *
+ * A word the file drew as several runs - every Arabic word in a page printed
+ * by Chrome, and every word on a page OCR has read - is one word on the page,
+ * and the only way to write it back is the whole line at once: a mark covers a
+ * box and carries a string, so half a word cannot be put back into the run
+ * that held half of it.
+ */
+export async function lineReplacement(viewer: Viewer, view: PageView, line: TextLine): Promise<ReplaceAnnot> {
+  const runs = line.runs;
+  const boxes = runs.map((r) => runBox(r));
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.w));
+  const bottom = Math.min(...boxes.map((b) => b.y));
+  const top = Math.max(...boxes.map((b) => b.y + b.h));
+  const cover = { x: left, y: bottom, w: right - left, h: top - bottom };
+  const { background, ink } = await sampleColors(viewer, view, cover);
+  const first = runs[0];
+  const size = Math.round(first.size * 10) / 10;
+  const [dx, dy] = rotateVec(0, size * BASELINE, first.angle);
+  const baseline = Math.max(...runs.map((r) => r.y));
+  return {
+    id: newId('r'),
+    type: 'replace',
+    x: left + dx,
+    y: baseline + dy,
+    angle: first.angle,
+    text: line.text,
+    original: line.text,
+    size,
+    font: first.font,
+    bold: first.bold,
+    italic: first.italic,
+    color: ink,
+    // a line that reads right to left keeps its right edge, the way an Arabic
+    // line does: shorter words leave the gap at the left, not at the start
+    align: readsRtl({ y: baseline, size: first.size, runs }) ? 'right' : 'left',
+    cover: { ...cover, color: background },
+  };
+}
+
+/**
  * The paragraph a line belongs to: its own line, and the lines above and
  * below that line up with it in the same column, stopping at a blank gap, a
  * change of size, or a line that doesn't overlap it. Lines come back top to
@@ -579,10 +633,25 @@ export function spanQuad(run: TextRun, x0: number, x1: number): Quad {
 }
 
 /**
+ * One line of a page's text as pageText joined it: the line's own words, and
+ * where it and each of its runs start in the page's `text`.
+ */
+export interface TextLine {
+  /** Where the line's first character sits in PageText.text. */
+  start: number;
+  text: string;
+  runs: TextRun[];
+  /** Where each run starts inside `text`. */
+  starts: number[];
+}
+
+/**
  * A page's text as one string, plus where each run starts in it, so a match
  * can be traced back to the runs it covers. `norm` is the same text folded to
  * the form a search compares (text-search.ts), and `normMap` says where each
- * folded character came from in `text`.
+ * folded character came from in `text`. `lines` is the same text line by line,
+ * so a match can be traced to the line it sits in even when that line was drawn
+ * as several runs.
  */
 export interface PageText {
   text: string;
@@ -590,6 +659,7 @@ export interface PageText {
   starts: number[];
   norm: string;
   normMap: number[];
+  lines: TextLine[];
 }
 
 /**
@@ -710,16 +780,19 @@ export async function pageText(page: PDFPageProxy): Promise<PageText> {
   let text = '';
   const starts: number[] = [];
   const ordered: TextRun[] = [];
+  const perLine: TextLine[] = [];
   for (const line of lines) {
     const read = readLine(line);
+    const at = text.length;
     read.runs.forEach((run, i) => {
-      starts.push(text.length + read.starts[i]);
+      starts.push(at + read.starts[i]);
       ordered.push(run);
     });
+    perLine.push({ start: at, text: read.text, runs: read.runs, starts: read.starts });
     text += read.text + ' ';
   }
   const folded = foldWithMap(text);
-  return { text, runs: ordered, starts, norm: folded.text, normMap: folded.map };
+  return { text, runs: ordered, starts, norm: folded.text, normMap: folded.map, lines: perLine };
 }
 
 /** Shapes covering characters [from, to) of a page's (or a line's) joined text, turned with it. */

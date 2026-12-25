@@ -4,7 +4,7 @@
 
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
-import { matchQuads, pageText, PageText, placeQuad, Quad, replacementFor, TextRun } from './text-finder';
+import { lineHasOneStyle, lineReplacement, matchQuads, pageText, PageText, placeQuad, Quad, replacementFor, TextLine, TextRun } from './text-finder';
 import { fold, findRanges, preserve } from './text-search';
 import { h, icon, toast } from './ui';
 import type { PageView, Viewer } from './viewer';
@@ -17,22 +17,34 @@ interface Match {
   nth?: number;
   /**
    * The line of the PDF's own text the match sits in, and where it sits in
-   * that line, when the whole match is inside one run: that is what makes it
-   * replaceable (the same run the Edit text tool would retype).
+   * that line, when the whole match is on that one line: that is what makes it
+   * replaceable. A line the file drew as several runs is retyped whole, so a
+   * word split across runs still goes back in one piece.
    */
-  run?: TextRun;
+  line?: TextLine;
   from?: number;
   to?: number;
 }
 
 /** One line of a page's own text, as a key: enough to know a line again. */
-const runKey = (pageId: string, run: TextRun) => `${pageId}|${run.x}|${run.y}|${run.str}`;
+const lineKey = (pageId: string, line: TextLine) => `${pageId}|${line.runs[0]?.y}|${line.text}`;
 
-/** The index of the run a character offset of PageText.text sits in, or null. */
-function lineAt(pt: PageText, at: number): number | null {
-  for (let i = 0; i < pt.runs.length; i++) {
-    const start = pt.starts[i];
-    if (at >= start && at < start + pt.runs[i].str.length) return i;
+/** The line of a page's text a character offset of PageText.text sits in, or null. */
+function lineAt(pt: PageText, at: number): TextLine | null {
+  for (const line of pt.lines) {
+    if (at >= line.start && at < line.start + line.text.length) return line;
+  }
+  return null;
+}
+
+/**
+ * The run of a line that holds [from, to) whole, or null when the words are
+ * split across runs: a word Chrome or an OCR pass drew a glyph at a time.
+ */
+function runHolding(line: TextLine, from: number, to: number): { run: TextRun; from: number; to: number } | null {
+  for (let i = 0; i < line.runs.length; i++) {
+    const start = line.starts[i], end = start + line.runs[i].str.length;
+    if (from >= start && to <= end) return { run: line.runs[i], from: from - start, to: to - start };
   }
   return null;
 }
@@ -235,14 +247,14 @@ export class FindBar {
         const from = pt.normMap[a], to = pt.normMap[b - 1] + 1;
         if (to <= from) continue;
         if (firstAfter < 0 && k >= startAt) firstAfter = this.matches.length;
-        // which line of the page's own text it sits in, when the whole match is
-        // inside one line: that is the line replace would retype
+        // the line of the page's own text the hit sits in, when it sits in one:
+        // that is the line replace would retype
         const line = lineAt(pt, from);
-        const whole = line !== null && to <= pt.starts[line] + pt.runs[line].str.length;
+        const oneLine = line !== null && to <= line.start + line.text.length;
         this.matches.push({
           pageId: ref.id,
           quads: matchQuads(pt, from, to),
-          ...(whole ? { run: pt.runs[line], from: from - pt.starts[line], to: to - pt.starts[line] } : {}),
+          ...(oneLine ? { line: line!, from: from - line!.start, to: to - line!.start } : {}),
         });
       }
       // show progress on long documents without redrawing on every page
@@ -329,8 +341,11 @@ export class FindBar {
    */
   private whyNot(m: Match): string | null {
     if (m.nth !== undefined) return t('A form field is filled in, not replaced. Click the field to change its answer.');
-    if (!m.run || m.from === undefined || m.to === undefined) return t('Those words run across two lines here, so they can’t be replaced in one go.');
-    if (this.replaced.has(runKey(m.pageId, m.run))) return t('That line has already been replaced here.');
+    if (!m.line || m.from === undefined || m.to === undefined) return t('Those words run across two lines here, so they can’t be replaced in one go.');
+    // a word the file drew as several runs is retyped with its whole line, and
+    // one mark carries one style
+    if (!runHolding(m.line, m.from, m.to) && !lineHasOneStyle(m.line)) return t('That line mixes sizes or faces, so it can’t be retyped in one go.');
+    if (this.replaced.has(lineKey(m.pageId, m.line))) return t('That line has already been replaced here.');
     if (!this.viewer.views.get(m.pageId)) return t('That page isn’t drawn yet. Scroll to it, then replace.');
     return null;
   }
@@ -346,21 +361,32 @@ export class FindBar {
   }
 
   /** Puts one new line of text in place of the old one; the caller commits, so a run is one undo step. */
-  private async replaceLine(doc: EditorDoc, pageId: string, run: TextRun, hits: { from: number; to: number }[], text: string): Promise<number> {
+  private async replaceLine(doc: EditorDoc, pageId: string, line: TextLine, hits: { from: number; to: number }[], text: string): Promise<number> {
     const view = this.viewer.views.get(pageId);
     if (!view) return 0;
-    let next = run.str;
+    // every hit inside one run of the line: that run alone is retyped, so the
+    // rest of the line is left exactly as the file has it. A word the file drew
+    // as several runs has no one run to write back to, so the line is retyped
+    // whole (lineReplacement)
+    const first = hits.length ? runHolding(line, hits[0].from, hits[0].to) : null;
+    const same = first && hits.every((h) => runHolding(line, h.from, h.to)?.run === first.run) ? first : null;
+    const base = same ? line.starts[line.runs.indexOf(same.run)] : 0;
+    const source = same ? same.run.str : line.text;
+    let next = source;
     // right to left, so an earlier hit's offsets still line up. Only the
     // characters that differ are written: a letter the page already has in
     // another equivalent form keeps its own form (text-search.ts preserve)
     for (const hit of [...hits].sort((a, b) => b.from - a.from)) {
-      const kept = preserve(run.str.slice(hit.from, hit.to), text);
-      next = next.slice(0, hit.from) + kept + next.slice(hit.to);
+      const from = hit.from - base, to = hit.to - base;
+      const kept = preserve(source.slice(from, to), text);
+      next = next.slice(0, from) + kept + next.slice(to);
     }
-    const annot = await replacementFor(this.viewer, view, run);
+    const annot = same
+      ? await replacementFor(this.viewer, view, same.run)
+      : await lineReplacement(this.viewer, view, line);
     annot.text = next;
     doc.addAnnot(pageId, annot);
-    this.replaced.add(runKey(pageId, run));
+    this.replaced.add(lineKey(pageId, line));
     return hits.length;
   }
 
@@ -374,7 +400,7 @@ export class FindBar {
       this.note.classList.add('warn');
       return;
     }
-    const done = await this.replaceLine(doc, m.pageId, m.run!, [{ from: m.from!, to: m.to! }], this.replaceInput.value);
+    const done = await this.replaceLine(doc, m.pageId, m.line!, [{ from: m.from!, to: m.to! }], this.replaceInput.value);
     if (!done) return;
     doc.commit();
     // the match we replaced is gone from the page's own text only after a
@@ -387,20 +413,20 @@ export class FindBar {
     if (!doc || !this.matches.length) return;
     const text = this.replaceInput.value;
     // every match in the same line goes into that line's one new mark
-    const perLine = new Map<string, { pageId: string; run: TextRun; hits: { from: number; to: number }[] }>();
+    const perLine = new Map<string, { pageId: string; line: TextLine; hits: { from: number; to: number }[] }>();
     let skipped = 0;
     for (const m of this.matches) {
-      if (this.whyNot(m) || !m.run || m.from === undefined || m.to === undefined) {
+      if (this.whyNot(m) || !m.line || m.from === undefined || m.to === undefined) {
         skipped++;
         continue;
       }
-      const key = runKey(m.pageId, m.run);
-      const entry = perLine.get(key) ?? { pageId: m.pageId, run: m.run, hits: [] };
+      const key = lineKey(m.pageId, m.line);
+      const entry = perLine.get(key) ?? { pageId: m.pageId, line: m.line, hits: [] };
       entry.hits.push({ from: m.from, to: m.to });
       perLine.set(key, entry);
     }
     let done = 0;
-    for (const entry of perLine.values()) done += await this.replaceLine(doc, entry.pageId, entry.run, entry.hits, text);
+    for (const entry of perLine.values()) done += await this.replaceLine(doc, entry.pageId, entry.line, entry.hits, text);
     if (done) {
       doc.commit(); // one undo step for the whole of it
       const replaced = t('Replaced {count, plural, one {# match} other {# matches}}.', { count: done });
