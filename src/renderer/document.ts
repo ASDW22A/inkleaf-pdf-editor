@@ -127,9 +127,21 @@ export class EditorDoc extends EventTarget {
   protection: Protection | null = null;
 
   private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [], info: NO_INFO };
-  /** Changes outside the undo history (OCR adds a text layer to a source). */
+  /** How many times a source's own bytes have been swapped, for a save's generation. */
   private sourceEdits = 0;
-  private sourceEditsSaved = 0;
+  /**
+   * The sources each undo step was taken with. A source's own bytes can change
+   * without a page or a mark changing - OCR adds a text layer to it - so a step
+   * has to remember the sources too: without them the one edit Ctrl+Z could not
+   * take back would be the text a scan was read into, and the only way out of
+   * it would be to close without saving.
+   */
+  private sourceSteps: Map<string, Source>[] = [];
+  /** The sources the file came with, and the ones last written out. */
+  private openedSources!: Map<string, Source>;
+  private savedSources!: Map<string, Source>;
+  /** Set when the document exists nowhere on disk yet: made here, or restored. */
+  private unsaved = false;
   /** A burst of typing is being folded into one undo step (see commitTyping). */
   private typing = false;
   private history: Snapshot[] = [];
@@ -513,20 +525,31 @@ export class EditorDoc extends EventTarget {
 
   /**
    * Swaps in new bytes for a source (OCR adds an invisible text layer). Page
-   * ids stay the same, so marks and history are untouched.
+   * ids stay the same, so marks are untouched; the swap is an undo step of its
+   * own, so one Ctrl+Z puts the bytes that were there before back. A run of
+   * them (OCR over several files) passes step: false and records one step at
+   * the end, so the whole run is one thing to undo.
    */
-  async replaceSource(srcId: string, bytes: Uint8Array) {
+  async replaceSource(srcId: string, bytes: Uint8Array, { step = true }: { step?: boolean } = {}) {
     const old = this.sources.get(srcId);
     if (!old) return;
     const pdf = await loadPdf(bytes);
     const pages = await readPageInfo(pdf);
     this.sources.set(srcId, { ...old, bytes, pdf, pages });
-    void old.pdf.loadingTask.destroy();
+    // the reader the old bytes were read by is not destroyed here: an undo
+    // comes back to those bytes, and it needs that reader to draw them again
+    // (it goes when the last step holding it is gone: forgetSources, destroy)
     this.clearProjection(srcId);
     await this.repointPictures(srcId);
     this.sourceEdits++;
     this.emit({ kind: 'all', pageIds: this.state.pages.map((p) => p.id) });
-    this.dispatchEvent(new CustomEvent('history'));
+    if (step) this.recordStep();
+    else this.dispatchEvent(new CustomEvent('history'));
+  }
+
+  /** Records the sources as they stand now as an undo step (see replaceSource). */
+  commitSourceEdit() {
+    this.recordStep();
   }
 
   /**
@@ -616,12 +639,17 @@ export class EditorDoc extends EventTarget {
   }
 
   destroy() {
-    for (const s of this.sources.values()) {
+    // the sources the undo history is holding are destroyed with the document
+    // too: a swapped-out source (OCR) has a reader of its own
+    const sources = new Set<Source>(this.sources.values());
+    for (const map of this.sourceSteps) for (const source of map.values()) sources.add(source);
+    for (const source of sources) {
       // an XFA form's scripts stop with it
-      scriptsOf(s.pdf)?.destroy();
-      void s.pdf.loadingTask.destroy();
+      scriptsOf(source.pdf)?.destroy();
+      void source.pdf.loadingTask.destroy();
     }
     this.sources.clear();
+    this.sourceSteps = [];
     for (const p of this.projections.values()) void p.pdf.loadingTask.destroy();
     this.projections.clear();
   }
@@ -807,10 +835,7 @@ export class EditorDoc extends EventTarget {
   adoptXfaAnswers(answers: Record<string, unknown>) {
     if (!this.untouched || Object.keys(this.state.xfa).length) return;
     this.state = { ...this.state, xfa: answers };
-    this.history = [this.snapshot()];
-    this.cursor = 0;
-    this.savedAt = this.history[0];
-    this.openedAt = this.history[0];
+    this.resetHistory();
     this.dispatchEvent(new CustomEvent('history'));
   }
 
@@ -1206,6 +1231,13 @@ export class EditorDoc extends EventTarget {
     return { ...this.state, annots: { ...this.state.annots }, xfa: { ...this.state.xfa } };
   }
 
+  /** Two sets of sources holding the same bytes, in the same readers. */
+  private static sameSources(a: Map<string, Source>, b: Map<string, Source>): boolean {
+    if (a.size !== b.size) return false;
+    for (const [id, source] of a) if (b.get(id) !== source) return false;
+    return true;
+  }
+
   private static same(a: Snapshot, b: Snapshot): boolean {
     if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang || a.info !== b.info) return false;
     if (!sameFiles(a.attachments, b.attachments)) return false;
@@ -1227,9 +1259,12 @@ export class EditorDoc extends EventTarget {
   private resetHistory() {
     const now = this.snapshot();
     this.history = [now];
+    this.sourceSteps = [new Map(this.sources)];
     this.cursor = 0;
     this.savedAt = now;
     this.openedAt = now;
+    this.openedSources = new Map(this.sources);
+    this.savedSources = new Map(this.sources);
   }
 
   /**
@@ -1242,18 +1277,46 @@ export class EditorDoc extends EventTarget {
    * bytes are no longer the file's own.
    */
   get untouched(): boolean {
-    return EditorDoc.same(this.state, this.openedAt) && this.sourceEdits === 0;
+    return !this.unsaved && EditorDoc.same(this.state, this.openedAt) && EditorDoc.sameSources(this.sources, this.openedSources);
   }
 
   /** Records the current state as an undo step if anything changed. */
   commit(): boolean {
     if (EditorDoc.same(this.state, this.history[this.cursor])) return false;
+    this.recordStep();
+    return true;
+  }
+
+  /**
+   * Records the state and the sources as one undo step. The two go together:
+   * the step an undo comes back to has to say which bytes the pages were drawn
+   * from, or a source swapped in between would survive the undo.
+   */
+  private recordStep() {
     this.history = this.history.slice(0, this.cursor + 1);
+    this.sourceSteps = this.sourceSteps.slice(0, this.cursor + 1);
     this.history.push(this.snapshot());
-    if (this.history.length > MAX_HISTORY) this.history.shift();
+    this.sourceSteps.push(new Map(this.sources));
+    if (this.history.length > MAX_HISTORY) {
+      this.history.shift();
+      this.forgetSources(this.sourceSteps.shift()!);
+    }
     this.cursor = this.history.length - 1;
     this.dispatchEvent(new CustomEvent('history'));
-    return true;
+  }
+
+  /**
+   * A step no undo can reach any more: a source only that step held can go, and
+   * with it the reader kept for its bytes.
+   */
+  private forgetSources(step: Map<string, Source>) {
+    const still = new Set<Source>();
+    for (const map of this.sourceSteps) for (const source of map.values()) still.add(source);
+    for (const source of step.values()) {
+      if (still.has(source)) continue;
+      scriptsOf(source.pdf)?.destroy();
+      void source.pdf.loadingTask.destroy();
+    }
   }
 
   /**
@@ -1271,6 +1334,7 @@ export class EditorDoc extends EventTarget {
     if (this.cursor !== this.history.length - 1) return this.commit();
     if (EditorDoc.same(this.state, this.history[this.cursor])) return false;
     this.history[this.cursor] = this.snapshot();
+    this.sourceSteps[this.cursor] = new Map(this.sources);
     this.dispatchEvent(new CustomEvent('history'));
     return true;
   }
@@ -1282,7 +1346,7 @@ export class EditorDoc extends EventTarget {
 
   /** Throws away uncommitted changes (e.g. a cancelled drag). */
   revert() {
-    this.restore(this.history[this.cursor]);
+    this.restore(this.history[this.cursor], this.sourceSteps[this.cursor]);
   }
 
   get canUndo() {
@@ -1299,19 +1363,20 @@ export class EditorDoc extends EventTarget {
     this.commit();
     if (!this.canUndo) return;
     this.cursor--;
-    this.restore(this.history[this.cursor]);
+    this.restore(this.history[this.cursor], this.sourceSteps[this.cursor]);
   }
 
   redo() {
     if (!this.canRedo) return;
     this.cursor++;
-    this.restore(this.history[this.cursor]);
+    this.restore(this.history[this.cursor], this.sourceSteps[this.cursor]);
   }
 
-  private restore(snap: Snapshot) {
+  private restore(snap: Snapshot, sources: Map<string, Source>) {
     const before = this.state;
+    const swapped = this.restoreSources(sources);
     this.state = { ...snap, annots: { ...snap.annots } };
-    if (before.pages !== this.state.pages) {
+    if (swapped || before.pages !== this.state.pages) {
       this.emit({ kind: 'all', pageIds: this.state.pages.map((p) => p.id) });
     } else {
       // only repaint the pages whose marks actually differ
@@ -1326,18 +1391,35 @@ export class EditorDoc extends EventTarget {
   }
 
   /**
+   * Puts the sources a step was taken with back: one swapped in after it (an
+   * OCR text layer) is swapped out again for the one the step held. A source
+   * the step doesn't have is left alone - pages that came from it may still be
+   * in the document.
+   */
+  private restoreSources(sources: Map<string, Source>): boolean {
+    let swapped = false;
+    for (const [id, was] of sources) {
+      if (this.sources.get(id) === was) continue;
+      this.sources.set(id, was);
+      this.clearProjection(id);
+      swapped = true;
+    }
+    return swapped;
+  }
+
+  /**
    * Whether there is work the file doesn't have. The live state counts, not
    * just the last undo step: a value typed into a form field reaches the
    * document on the first keystroke, and the window must not say "Saved"
    * while that answer is only here.
    */
   get dirty(): boolean {
-    return !EditorDoc.same(this.state, this.savedAt) || this.sourceEdits !== this.sourceEditsSaved;
+    return this.unsaved || !EditorDoc.same(this.state, this.savedAt) || !EditorDoc.sameSources(this.sources, this.savedSources);
   }
 
   /** A document made in Inkleaf (converted, say) that exists nowhere on disk yet. */
   markUnsaved() {
-    this.sourceEdits++;
+    this.unsaved = true;
     this.dispatchEvent(new CustomEvent('history'));
   }
 
@@ -1345,18 +1427,19 @@ export class EditorDoc extends EventTarget {
    * Identifies the state a save is being made from. Saving takes a moment,
    * and edits made meanwhile mustn't be marked as saved.
    */
-  version(): { snapshot: Snapshot; sourceEdits: number } {
+  version(): { snapshot: Snapshot; sourceEdits: number; sources: Map<string, Source> } {
     // an answer still being typed is part of what a save writes, so it becomes
     // a step before the save reads the state
     this.commit();
-    return { snapshot: this.history[this.cursor], sourceEdits: this.sourceEdits };
+    return { snapshot: this.history[this.cursor], sourceEdits: this.sourceEdits, sources: new Map(this.sources) };
   }
 
   markSaved(name: string, path: string | null, at = this.version()) {
     this.name = name;
     this.path = path;
-    this.sourceEditsSaved = at.sourceEdits;
     this.savedAt = at.snapshot;
+    this.savedSources = at.sources;
+    this.unsaved = false;
     this.dispatchEvent(new CustomEvent('history'));
   }
 
