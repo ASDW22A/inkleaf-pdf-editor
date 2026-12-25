@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
-import { app, clipboard, ClipboardItem as ElectronClipboardItem, nativeImage, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, screen, session, shell } from 'electron';
+import { app, clipboard, ClipboardItem as ElectronClipboardItem, nativeImage, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, screen, session, shell } from 'electron';
 import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
@@ -861,6 +861,18 @@ function registerIpc() {
   ipcMain.handle('app:agree-terms', async () => {
     await fs.writeFile(legalFile(), JSON.stringify({ agreed: TERMS_VERSION, at: new Date().toISOString() }));
   });
+  // A background save that could not write: said on the desktop, so it does
+  // not depend on the window being watched. The renderer decides when that is
+  // worth doing (see app.ts); this only asks the system to show it.
+  ipcMain.handle('app:notify', (_event, title: unknown, body: unknown) => {
+    const wanted = { title: String(title ?? ''), body: String(body ?? '') };
+    // what the last request asked for, so a test can see it arrived
+    (globalThis as { lastNotify?: typeof wanted }).lastNotify = wanted;
+    if (!Notification.isSupported()) return false;
+    new Notification({ title: wanted.title, body: wanted.body, silent: false }).show();
+    return true;
+  });
+
   ipcMain.handle('app:info', (event) => ({
     needsAgreement: needsAgreement(),
     // a window that was handed a document has it queued until the page says

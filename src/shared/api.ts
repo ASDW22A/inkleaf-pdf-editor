@@ -240,6 +240,11 @@ export interface InkleafApi {
   packBase?: string;
 
   info(): Promise<AppInfo>;
+  /**
+   * Asks the desktop to show a notification. Present on the desktop apps only:
+   * a phone has its own way of saying a background save failed.
+   */
+  notify?(title: string, body: string): Promise<boolean>;
   /** Records that the person agreed to the terms and privacy policy. */
   agreeToTerms(): Promise<void>;
 

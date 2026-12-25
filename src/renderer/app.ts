@@ -19,6 +19,7 @@ import { NO_DECOR } from './document';
 import { DISCORD_URL, DONATE_URL, ISSUES_URL, REDDIT_URL, REPO_URL } from '../shared/config';
 import { isMobile, supports } from '../shared/platform';
 import { AutoSave, SaveState } from './autosave';
+import { exportWithOverride } from './export-anyway';
 import { Projections } from './projections';
 import type { Box, PageRef } from './types';
 import type { ReadingMode } from './viewer';
@@ -76,33 +77,6 @@ let packaged = true;
 async function exportPdf(target: EditorDoc, pageIds?: string[], options?: ExportOptions): Promise<ExportResult> {
   const { exportPdf } = await import('./exporter');
   return exportPdf(target, pageIds, options);
-}
-
-/**
- * An export for a save. When text needs a font this computer does not have,
- * the words would be written as glyphs no other reader can find, so the
- * person is asked before anything is written. A save that answers "anyway"
- * writes it and says so afterwards; cancel leaves the document unsaved.
- */
-async function exportForSave(target: EditorDoc, options: ExportOptions): Promise<ExportResult | null> {
-  const { exportPdf: run, MissingFaceError, UnreadableTextError } = await import('./exporter');
-  for (;;) {
-    try {
-      return await run(target, undefined, options);
-    } catch (err) {
-      if (!(err instanceof MissingFaceError) && !(err instanceof UnreadableTextError)) throw err;
-      const choice = await modal({
-        title: t('Some text will not be searchable'),
-        body: t('Part of this text would be saved as shapes, so no other program could read or search its words. That happens when the font it needs is not on this computer, or when the text cannot be written as letters. Save anyway, or wait and save again.'),
-        buttons: [
-          { label: t('Save Anyway'), value: 'anyway' },
-          { label: t('Wait and Save Later'), value: 'cancel', primary: true },
-        ],
-      });
-      if (choice !== 'anyway') return null;
-      options = { ...options, allowUnsearchableText: true };
-    }
-  }
 }
 
 // --- tabs -------------------------------------------------------------------
@@ -356,13 +330,27 @@ function progress(message: string) {
 
 // --- auto-save ------------------------------------------------------------------
 
+/** The failure each document has already been put on the desktop for. */
+const notifiedOf = new WeakMap<EditorDoc, string>();
+
 const autosave = new AutoSave({
   docs: () => tabs.map((t) => t.doc),
   busy: () => editor.text.active || editor.gesturing || isModalOpen(),
   write: async (target) => {
     const at = target.version();
-    const { exportPdf } = await import('./exporter');
-    const { bytes } = await exportPdf(target, undefined, { requireCleanUp: true });
+    const { exportPdf, MissingFaceError, UnreadableTextError } = await import('./exporter');
+    let bytes: Uint8Array;
+    try {
+      ({ bytes } = await exportPdf(target, undefined, { requireCleanUp: true }));
+    } catch (err) {
+      // in the background there is nobody to ask about text that would land as
+      // shapes, so the write stops and the reason is said in words: the way
+      // forward is File › Save, which asks
+      if (err instanceof MissingFaceError || err instanceof UnreadableTextError) {
+        throw new Error(t('Some text needs a font this computer doesn’t have.'), { cause: err });
+      }
+      throw err;
+    }
     try {
       await api.save(target.path!, bytes);
     } catch (err) {
@@ -375,6 +363,22 @@ const autosave = new AutoSave({
   },
   // a signed PDF saved in the background would lose its signature unasked
   keepForPerson: wouldBreakSignature,
+  // A background save that could not write is said out loud: a toast in the
+  // window, and a notification on the desktop when the window is not the one
+  // being looked at. A file he believes is saved, and isn't, is the worst
+  // thing a background save can leave behind.
+  failed: (target, message, fresh) => {
+    // once for each new reason: a write that fails every few seconds must not
+    // turn into a wall of the same sentence
+    if (fresh) toast(t('Auto Save couldn’t write “{name}”: {reason} Save it from File › Save to choose what to do.', { name: target.name, reason: message }), 'error', 15000);
+    // the desktop is told when the window is not the one being looked at, and
+    // once per reason: the window itself is enough when it is in front
+    const key = `${target.path ?? target.name}|${message}`;
+    if (!document.hasFocus() && notifiedOf.get(target) !== key) {
+      notifiedOf.set(target, key);
+      void api.notify?.(t('InkLeaf PDF couldn’t save {name}', { name: target.name }), t('{reason} Save it from File › Save to choose what to do.', { reason: message }));
+    }
+  },
   changed: () => updateSaveState(),
 });
 
@@ -1232,14 +1236,15 @@ async function flattenDoc(target: EditorDoc) {
   if (target.dirty && !(await confirmDialog(t('Flatten this document?'),
     t('Every annotation becomes part of the page, and that can’t be undone. Nothing is saved until you save.'), t('Flatten')))) return;
   const done = await withBusy(t('Flattening the annotations…'), async () => {
-    const { exportPdf } = await import('./exporter');
     const { flattenAnnotations } = await import('./pdf-clean');
     const { PDFDocument } = await import('pdf-lib');
-    const written = (await exportPdf(target, undefined, { requireCleanUp: true })).bytes;
+    const written = (await exportWithOverride(target, undefined, { requireCleanUp: true }))?.bytes;
+    if (!written) return null;
     const pdf = await PDFDocument.load(written);
     const report = flattenAnnotations(pdf);
     return { report, bytes: await pdf.save() };
   });
+  if (!done) return;
   const next = await EditorDoc.open(done.bytes, target.name, target.path);
   next.markUnsaved();
   replaceTabDoc(target, next);
@@ -1436,7 +1441,7 @@ async function save(saveAs = false): Promise<boolean> {
     const brokeSignatures = !kept && !xfaOf(current) && (await signatureState(current, trustedRoots)).checks.length > 0;
     const exported = kept
       ? { bytes: kept, warnings: [] as string[] }
-      : await withBusy(t('Saving…'), () => exportForSave(current, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
+      : await withBusy(t('Saving…'), () => exportWithOverride(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
     // in an unpackaged build a test may hold the save here, between the
     // snapshot above and the write below, so it can prove an answer typed in
     // that window still leaves the document dirty. A packaged build has no
@@ -1655,9 +1660,13 @@ async function signWithCertificate(target: EditorDoc, fixedField?: string) {
     const r = place.rect;
     const picture = r ? await signaturePicture(r[2] - r[0], r[3] - r[1], signatureLines(choice.identity.details.name, at, choice.reason, choice.location), choice.picture) : undefined;
     // the file's own bytes when nothing's been changed, so earlier signatures stay valid
-    const base = target.untouched ? signedFileBytes(target) : (await exportPdf(target)).bytes;
-    return signBytes(base, choice, place, picture, at);
+    if (target.untouched) return signBytes(signedFileBytes(target), choice, place, picture, at);
+    const made = await exportWithOverride(target);
+    // the person chose to wait: nothing is signed, and nothing is saved
+    if (!made) return null;
+    return signBytes(made.bytes, choice, place, picture, at);
   });
+  if (!signed) return;
   const name = `${target.name.replace(/\.pdf$/i, '')} (signed).pdf`;
   const path = await api.saveAs(signed, name);
   if (!path) {
@@ -1942,10 +1951,13 @@ function reversePages() {
 async function copyPages(ids: string[]) {
   const source = doc;
   if (!source || !ids.length) return;
-  const { exportPdf, CleanUpRefused, ExportRefused } = await import('./exporter');
+  const { CleanUpRefused, ExportRefused } = await import('./exporter');
   let bytes: Uint8Array;
   try {
-    ({ bytes } = await withBusy(t('Copying pages…'), () => exportPdf(source, ids, { requireCleanUp: true })));
+    const copy = await withBusy(t('Copying pages…'), () => exportWithOverride(source, ids, { requireCleanUp: true }));
+    // the person chose to wait rather than write words no reader could find
+    if (!copy) return;
+    bytes = copy.bytes;
   } catch (err) {
     // the window gets words about the copy; the console keeps what threw, so a
     // report of it still says which line and which file
@@ -2537,14 +2549,20 @@ async function runCommand(command: Command) {
       const current = doc!;
       if (editor.text.active) editor.text.finish();
       return tool(isMobile() ? t('Couldn’t send it to the computer') : t('Couldn’t send it to the phone'), async () =>
-        (await import('./link-ui')).sendToDevice(current.name, async () => (await withBusy(t('Making PDF…'), () => exportPdf(current, undefined, { requireCleanUp: true }))).bytes));
+        (await import('./link-ui')).sendToDevice(current.name, async () => {
+          const made = await withBusy(t('Making PDF…'), () => exportWithOverride(current, undefined, { requireCleanUp: true }));
+          // nothing to send when the person chose to wait
+          if (!made) throw new Error(t('Nothing was sent: the PDF was not made.'));
+          return made.bytes;
+        }));
     }
     case 'share': {
       const current = doc!;
       if (editor.text.active) editor.text.finish();
       return tool(t('Couldn’t share it'), async () => {
-        const { bytes } = await withBusy(t('Making PDF…'), () => exportPdf(current, undefined, { requireCleanUp: true }));
-        await api.shareFile?.(bytes, current.name);
+        const made = await withBusy(t('Making PDF…'), () => exportWithOverride(current, undefined, { requireCleanUp: true }));
+        if (!made) return;
+        await api.shareFile?.(made.bytes, current.name);
       });
     }
     case 'language': return tool(t('Couldn’t change the language'), chooseLanguage);
@@ -2791,8 +2809,8 @@ async function combineForShell(request: ShellJobRequest): Promise<{ bytes: Uint8
   if (!pdfs.length) return null;
   const combined = await combinedDoc(pdfs, listed.name);
   if (!combined) return null;
-  const { exportPdf } = await import('./exporter');
-  const bytes = (await withBusy(t('Making the PDF…'), async () => exportPdf(combined, undefined, { requireCleanUp: true }))).bytes;
+  const bytes = (await withBusy(t('Making the PDF…'), async () => exportWithOverride(combined, undefined, { requireCleanUp: true })))?.bytes;
+  if (!bytes) return null;
   if (notes.size) toast([...notes].join(' '), 'info', 9000);
   return { bytes, name: listed.name };
 }
@@ -2877,9 +2895,10 @@ async function convertFromPdf(target: EditorDoc, initial: ExportFormat = 'docx')
 async function saveAsPdfA(target: EditorDoc) {
   const result = await withBusy(t('Making a PDF/A…'), async () => {
     const [{ toPdfA }] = await Promise.all([import('./pdfa')]);
-    const { bytes } = await exportPdf(target, undefined, { requireCleanUp: true });
-    return toPdfA(bytes, target.name.replace(/\.pdf$/i, ''));
+    const made = await exportWithOverride(target, undefined, { requireCleanUp: true });
+    return made ? toPdfA(made.bytes, target.name.replace(/\.pdf$/i, '')) : null;
   });
+  if (!result) return;
   const path = await api.saveCopy(result.bytes, `${target.name.replace(/\.pdf$/i, '')} (PDF-A).pdf`, 'pdf');
   if (!path) return;
   if (result.warnings.length) {
@@ -2967,9 +2986,10 @@ async function unlockFile() {
       return 'none' as const;
     }
     const opened = await EditorDoc.open(bytes, file.name, null);
-    const { bytes: plain } = await withBusy(t('Unlocking…'), () => exportPdf(opened));
+    const plain = await withBusy(t('Unlocking…'), () => exportWithOverride(opened));
     opened.destroy();
-    const path = await api.saveCopy(plain, file.name.replace(/(\.pdf)?$/i, ' (unlocked).pdf'), 'pdf');
+    if (!plain) return 'none' as const;
+    const path = await api.saveCopy(plain.bytes, file.name.replace(/(\.pdf)?$/i, ' (unlocked).pdf'), 'pdf');
     return path ? ('saved' as const) : ('none' as const);
   });
   if (done === 'saved') toast(t('Saved an unlocked copy. The original still has its password.'), 'success');
@@ -3110,14 +3130,17 @@ async function runHubTool(command: string) {
 
 async function exportWord(target: EditorDoc) {
   const bytes = await withBusy(t('Reading the document…'), async () => {
-    const [{ pdfToWord }, { exportPdf }, { loadPdf }] = await Promise.all([import('./word'), import('./exporter'), import('./pdf')]);
-    const pdf = await loadPdf((await exportPdf(target)).bytes);
+    const [{ pdfToWord }, { loadPdf }] = await Promise.all([import('./word'), import('./pdf')]);
+    const made = await exportWithOverride(target);
+    if (!made) return null;
+    const pdf = await loadPdf(made.bytes);
     try {
       return await pdfToWord(pdf, (n, total) => progress(t('Converting page {n} of {total}…', { n, total })));
     } finally {
       void pdf.loadingTask.destroy();
     }
   });
+  if (!bytes) return;
   const path = await api.saveCopy(bytes, `${target.name.replace(/\.pdf$/i, '')}.docx`, 'docx');
   if (path) toast(t('Saved the Word document.'), 'success');
 }
@@ -3869,7 +3892,7 @@ function buildMenu(items: (MenuItem | 'separator')[], level: number): HTMLElemen
     const trailing = item.submenu ? icon('chevron-right')
       : item.checked ? icon('check')
           : item.hint ? h('span', { class: 'menu-hint' }, item.hint) : null;
-    const b = h('button', { class: `menu-item${item.submenu ? ' has-sub' : ''}`, role: 'menuitem', disabled: !!item.disabled },
+    const b = h('button', { class: `menu-item${item.submenu ? ' has-sub' : ''}`, role: 'menuitem', disabled: !!item.disabled, 'data-command': item.command },
       item.icon ? icon(item.icon) : h('span', { class: 'icon' }),
       h('span', { class: 'menu-label' }, item.label),
       trailing,
@@ -4045,8 +4068,14 @@ document.addEventListener('keydown', (e) => {
 const THEME_ICONS: Record<string, string> = { 'theme-system': 'monitor', 'theme-light': 'sun', 'theme-dark': 'moon' };
 
 function menuFromTable(entries: MenuEntry[]): (MenuItem | 'separator')[] {
-  return entries
+  const shown = entries
     .filter((entry) => entry === 'separator' || !(entry.devOnly && packaged))
+    // a command this device cannot do is not offered: an item that is clicked
+    // and does nothing reads as the app being broken
+    .filter((entry) => entry === 'separator' || supports(entry.command))
+    // and taking one out must not leave two lines where it used to be
+    .filter((entry, i, all) => entry !== 'separator' || (i > 0 && i < all.length - 1 && all[i - 1] !== 'separator'));
+  return shown
     .map((entry) => {
       if (entry === 'separator') return 'separator' as const;
       const key = commandKey(entry.command);

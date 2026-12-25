@@ -161,6 +161,8 @@ export class EditorDoc extends EventTarget {
   private projections = new Map<string, { key: string; pdf: PDFDocumentProxy }>();
   private savedAt!: Snapshot;
   private openedAt!: Snapshot;
+  /** The properties the file came with, to tell a save what was changed here. */
+  private openedInfo!: DocInfo;
 
   static async open(bytes: Uint8Array, name: string, path: string | null): Promise<EditorDoc> {
     const doc = new EditorDoc();
@@ -175,6 +177,7 @@ export class EditorDoc extends EventTarget {
     const properties = await propertiesOf(bytes);
     doc.state.lang = properties.lang;
     doc.state.info = properties.info;
+    doc.openedInfo = properties.info;
     // the files the PDF already carries, read from the file itself: the
     // Attachments window lists what a reader would see, and a save writes them
     // back, so attaching one and saving again doesn't quietly drop the rest
@@ -861,6 +864,16 @@ export class EditorDoc extends EventTarget {
   /** Title, author, subject and keywords, as the properties window shows them. */
   get documentInfo(): DocInfo {
     return this.state.info;
+  }
+
+  /**
+   * True when the properties were changed here rather than read from the file.
+   * A save writes them into the information dictionary either way, but only a
+   * change has to follow into the file's XMP packet: a packet rewritten for a
+   * file nobody touched is a file changed for no reason.
+   */
+  get propertiesEdited(): boolean {
+    return this.state.info !== this.openedInfo;
   }
 
   /**

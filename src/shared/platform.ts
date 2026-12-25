@@ -17,5 +17,14 @@ export const isMobile = (): boolean => !!host().mobile;
 /** False for commands this device can't do (opening a new window on a phone, say). */
 export const supports = (command: string): boolean => !(host().unsupported ?? []).includes(command);
 
+/**
+ * Commands the desktop apps cannot do, so they are not offered there: the
+ * system share sheet belongs to the phone apps. A menu item that is shown and
+ * does nothing is worse than one that is not shown, because it is clicked and
+ * the app looks broken. The phone bridge says the same thing in the window
+ * (see preload.ts), and both menus drop these.
+ */
+export const DESKTOP_UNSUPPORTED: readonly string[] = ['share'];
+
 /** Address of a language pack file (an OCR model or a font) for fetch(). */
 export const packUrl = (name: string): string => (host().packBase ?? './packs/') + name;
