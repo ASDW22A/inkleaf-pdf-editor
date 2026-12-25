@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const keepAt = process.argv.includes('--keep') ? process.argv[process.argv.indexOf('--keep') + 1] : null;
@@ -47,13 +47,45 @@ const VALUES = {
 function readBack(file) {
   const script = `
 import json, sys, pikepdf
+import xml.etree.ElementTree as ET
+
 pdf = pikepdf.open(sys.argv[1])
 info = {}
 for key, value in (pdf.docinfo or {}).items():
     info[str(key)] = str(value)
 root = pdf.Root
 raw = bytes(pdf.docinfo["/Title"]).hex() if "/Title" in (pdf.docinfo or {}) else ""
-print(json.dumps({"info": info, "lang": str(root.get("/Lang", "")), "pages": len(pdf.pages), "title_bytes": raw[:8]}))
+
+# the XMP packet, read as XML the way a reader that prefers it would
+meta = root.get("/Metadata")
+xmp = {"present": meta is not None, "parsed": False}
+if meta is not None:
+    data = meta.read_bytes().decode("utf-8", "replace")
+    xmp["has_rdf"] = "<rdf:RDF" in data
+    xmp["old_title_left"] = "Old title from Word" in data
+    ns = {"dc": "http://purl.org/dc/elements/1.1/", "pdf": "http://ns.adobe.com/pdf/1.3/",
+          "xmp": "http://ns.adobe.com/xap/1.0/", "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#"}
+    try:
+        body = data[data.index("<x:xmpmeta"):data.rindex("</x:xmpmeta>") + len("</x:xmpmeta>")]
+        tree = ET.fromstring(body)
+        def value_of(path):
+            el = tree.find(path, ns)
+            if el is None:
+                return None
+            li = el.find(".//rdf:li", ns)
+            text = li.text if li is not None else el.text
+            return (text or "").strip()
+        xmp["title"] = value_of(".//dc:title")
+        xmp["author"] = value_of(".//dc:creator")
+        xmp["subject"] = value_of(".//dc:description")
+        xmp["keywords"] = value_of(".//pdf:Keywords")
+        xmp["creator_tool"] = value_of(".//xmp:CreatorTool")
+        xmp["parsed"] = True
+    except Exception as err:
+        xmp["error"] = str(err)
+
+print(json.dumps({"info": info, "lang": str(root.get("/Lang", "")), "pages": len(pdf.pages),
+                  "title_bytes": raw[:8], "xmp": xmp}))
 `;
   const pdf = JSON.parse(execFileSync('python3', ['-c', script, file]).toString().trim());
   const info = execFileSync('pdfinfo', [file]).toString('utf8');
@@ -188,6 +220,130 @@ await win.keyboard.press('Escape');
 note('screenshot', shot);
 
 check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+
+// --- a file that came from Word: it carries an XMP packet ---------------------------
+//
+// Most files he opens come from Word or a browser print, and those carry an XMP
+// packet. Acrobat and Foxit believe the packet over the information dictionary,
+// so a title written only into the dictionary is a title no reader shows. The
+// packet has to say the same thing afterwards - and still say everything else
+// it said before.
+
+console.log('\nA file that came from Word, with an XMP packet');
+
+const WORD_XMP = `<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:pdf="http://ns.adobe.com/pdf/1.3/"
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Old title from Word</rdf:li></rdf:Alt></dc:title>
+   <dc:creator><rdf:Seq><rdf:li>Word User</rdf:li></rdf:Seq></dc:creator>
+   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">Old subject</rdf:li></rdf:Alt></dc:description>
+   <pdf:Keywords>old, words</pdf:Keywords>
+   <xmp:CreatorTool>Microsoft Word</xmp:CreatorTool>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>`;
+
+/** A PDF with an information dictionary and a /Metadata packet, as Word leaves one. */
+async function wordLike(name, packet) {
+  const pdf = await PDFDocument.create();
+  pdf.addPage([595, 842]);
+  pdf.setTitle('Old title from Word');
+  pdf.setAuthor('Word User');
+  pdf.setSubject('Old subject');
+  pdf.setKeywords(['old', 'words']);
+  const context = pdf.context;
+  const stream = context.flateStream(new TextEncoder().encode(packet), { Type: 'Metadata', Subtype: 'XML' });
+  pdf.catalog.set(PDFName.of('Metadata'), context.register(stream));
+  const file = path.join(work, name);
+  fs.writeFileSync(file, await pdf.save());
+  return file;
+}
+
+const wordFile = await wordLike('from-word.pdf', WORD_XMP);
+await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), wordFile);
+await win.waitForTimeout(2000);
+const wordOpened = await state();
+check('the app reads the properties the file came with', wordOpened.info.title === 'Old title from Word' && wordOpened.info.author === 'Word User', JSON.stringify(wordOpened.info));
+
+await editProperties([VALUES.title, VALUES.author, VALUES.subject, VALUES.keywords], 'ar');
+const wordSaved = await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes));
+const wordSavedFile = path.join(work, 'from-word-saved.pdf');
+fs.writeFileSync(wordSavedFile, Buffer.from(wordSaved));
+const wordBack = readBack(wordSavedFile);
+note('pikepdf', JSON.stringify(wordBack.info));
+note('the packet, parsed as XML', JSON.stringify(wordBack.xmp));
+
+check('the file still carries an XMP packet', wordBack.xmp.present === true, JSON.stringify(wordBack.xmp));
+check('and it is still well-formed XML', wordBack.xmp.parsed === true, JSON.stringify(wordBack.xmp.error));
+check('the packet states the new title', wordBack.xmp.title === VALUES.title, JSON.stringify(wordBack.xmp.title));
+check('the packet states the new author', wordBack.xmp.author === VALUES.author, JSON.stringify(wordBack.xmp.author));
+check('the packet states the new subject', wordBack.xmp.subject === VALUES.subject, JSON.stringify(wordBack.xmp.subject));
+check('the packet states the new keywords', wordBack.xmp.keywords === VALUES.keywords, JSON.stringify(wordBack.xmp.keywords));
+check('the old title is nowhere in the packet', wordBack.xmp.old_title_left === false, 'the old title is still there');
+check('the rest of the packet survived: the tool that made the file', wordBack.xmp.creator_tool === 'Microsoft Word', JSON.stringify(wordBack.xmp.creator_tool));
+check('the information dictionary says the same thing', wordBack.info['/Title'] === VALUES.title && wordBack.info['/Author'] === VALUES.author, JSON.stringify(wordBack.info));
+check('pdfinfo reports a metadata stream', wordBack.pdfinfo['Metadata Stream'] === 'yes', JSON.stringify(wordBack.pdfinfo['Metadata Stream']));
+
+console.log('\nThe subject cleared, with a packet in the file');
+await editProperties([VALUES.title, VALUES.author, '', VALUES.keywords], 'ar');
+const wordCleared = await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes));
+const wordClearedFile = path.join(work, 'from-word-subject-cleared.pdf');
+fs.writeFileSync(wordClearedFile, Buffer.from(wordCleared));
+const wordClearedBack = readBack(wordClearedFile);
+note('the packet, parsed as XML', JSON.stringify(wordClearedBack.xmp));
+check('the packet no longer states a subject', !wordClearedBack.xmp.subject, JSON.stringify(wordClearedBack.xmp.subject));
+check('and the dictionary has no subject either', !('/Subject' in wordClearedBack.info), JSON.stringify(wordClearedBack.info));
+check('the packet still states the title', wordClearedBack.xmp.title === VALUES.title, JSON.stringify(wordClearedBack.xmp.title));
+
+// --- a packet that says less than the document does --------------------------------
+//
+// A packet with no author, subject or keywords in it gets them added, in a
+// description of its own: the properties window and the packet must agree.
+
+console.log('\nA packet that says less than the document does');
+const THIN_XMP = `<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Old title from Word</rdf:li></rdf:Alt></dc:title>
+   <xmp:CreatorTool>LibreOffice</xmp:CreatorTool>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>`;
+const thinFile = await wordLike('thin-packet.pdf', THIN_XMP);
+await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), thinFile);
+await win.waitForTimeout(2000);
+await editProperties([VALUES.title, VALUES.author, VALUES.subject, VALUES.keywords], 'ar');
+const thinSaved = await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes));
+const thinSavedFile = path.join(work, 'thin-packet-saved.pdf');
+fs.writeFileSync(thinSavedFile, Buffer.from(thinSaved));
+const thinBack = readBack(thinSavedFile);
+note('the packet, parsed as XML', JSON.stringify(thinBack.xmp));
+check('the packet is still well-formed after the additions', thinBack.xmp.parsed === true, JSON.stringify(thinBack.xmp.error));
+check('the missing properties were added to the packet', thinBack.xmp.title === VALUES.title && thinBack.xmp.author === VALUES.author && thinBack.xmp.subject === VALUES.subject && thinBack.xmp.keywords === VALUES.keywords, JSON.stringify(thinBack.xmp));
+check('and what the packet already said is still there', thinBack.xmp.creator_tool === 'LibreOffice', JSON.stringify(thinBack.xmp.creator_tool));
+
+// --- a packet that cannot be edited safely is dropped, not left stale ----------------
+
+console.log('\nA /Metadata stream that is not XMP at all');
+const brokenFile = await wordLike('broken-metadata.pdf', 'this is not an XMP packet');
+await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), brokenFile);
+await win.waitForTimeout(2000);
+await editProperties(['Typed over a broken packet', VALUES.author, VALUES.subject, VALUES.keywords], 'ar');
+const brokenSaved = await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes));
+const brokenSavedFile = path.join(work, 'broken-metadata-saved.pdf');
+fs.writeFileSync(brokenSavedFile, Buffer.from(brokenSaved));
+const brokenBack = readBack(brokenSavedFile);
+note('pikepdf', JSON.stringify({ info: brokenBack.info, xmp: brokenBack.xmp, pdfinfo: brokenBack.pdfinfo['Metadata Stream'] }));
+check('the stale packet is gone rather than left disagreeing', brokenBack.xmp.present === false, JSON.stringify(brokenBack.xmp));
+check('pdfinfo agrees there is no metadata stream', brokenBack.pdfinfo['Metadata Stream'] === 'no', JSON.stringify(brokenBack.pdfinfo['Metadata Stream']));
+check('the title is still written into the dictionary', brokenBack.info['/Title'] === 'Typed over a broken packet', JSON.stringify(brokenBack.info['/Title']));
 
 // --- the same window in Arabic, with nothing left in English -------------------------
 //

@@ -3,6 +3,7 @@ import { t } from '../shared/i18n';
 import fontkit from '@pdf-lib/fontkit';
 import {
   BlendMode,
+  decodePDFRawStream,
   degrees,
   LineCapStyle,
   PDFContentStream,
@@ -1725,7 +1726,92 @@ function writeInfo(out: PDFDocument, info: DocInfo) {
   put('Keywords', info.keywords);
 }
 
-async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null, info: DocInfo | null = null): Promise<ExportResult> {
+/** The five characters that cannot appear raw in XML, as what they must be written as. */
+const XML_TEXT: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+const xmlText = (value: string) => value.replace(/[&<>"']/g, (ch) => XML_TEXT[ch]);
+
+/**
+ * The four properties XMP keeps, and where each one lives in the packet: the
+ * element, and the kind of RDF list inside it (a title is an alternative, an
+ * author is a sequence).
+ */
+const XMP_FIELDS = [
+  { key: 'title', element: 'dc:title', list: 'Alt' },
+  { key: 'author', element: 'dc:creator', list: 'Seq' },
+  { key: 'subject', element: 'dc:description', list: 'Alt' },
+  { key: 'keywords', element: 'pdf:Keywords', list: 'Alt' },
+] as const;
+
+/**
+ * An XMP packet with the four properties set to what the document says, or
+ * null when this is not a packet that can be edited safely.
+ *
+ * A reader that finds an XMP packet believes it over the information
+ * dictionary, so a stale packet is a title the person set and no reader shows.
+ * Each property is therefore rebuilt where it already stands, and a property
+ * the packet never had is added in a description of its own, with the names
+ * it needs declared there. Everything else in the packet - the tool that made
+ * the file, its dates, its other metadata - is left exactly as it was.
+ */
+function xmpWithProperties(xml: string, info: DocInfo): string | null {
+  if (!/<rdf:RDF[\s>]/.test(xml) || !/<\/rdf:RDF>/.test(xml)) return null;
+  let out = xml;
+  for (const { key, element, list } of XMP_FIELDS) {
+    const value = info[key];
+    const standing = new RegExp(`<${element}(\\s[^>]*)?>[\\s\\S]*?</${element}>`).exec(out);
+    if (standing) {
+      // a cleared property is taken out, not written empty
+      const replacement = value
+        ? `<${element}><rdf:${list}><rdf:li${list === 'Alt' ? ' xml:lang="x-default"' : ''}>${xmlText(value)}</rdf:li></rdf:${list}></${element}>`
+        : '';
+      out = out.replace(standing[0], replacement);
+      continue;
+    }
+    if (!value) continue;
+    const added = `<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">`
+      + `<${element}><rdf:${list}><rdf:li${list === 'Alt' ? ' xml:lang="x-default"' : ''}>${xmlText(value)}</rdf:li></rdf:${list}></${element}>`
+      + '</rdf:Description>';
+    out = out.replace(/<\/rdf:RDF>/, `${added}</rdf:RDF>`);
+  }
+  return out;
+}
+
+/**
+ * Keeps the file's XMP packet in step with its information dictionary.
+ *
+ * Most files that come from Word, a browser or an office suite carry an XMP
+ * packet, and Acrobat and Foxit show that packet rather than the dictionary:
+ * a new title written only into the dictionary is a title those readers never
+ * show. A packet that cannot be edited safely is dropped rather than left
+ * disagreeing with the dictionary, and a file with no packet is left with
+ * none.
+ */
+function syncXmp(out: PDFDocument, info: DocInfo) {
+  const ref = out.catalog.get(PDFName.of('Metadata'));
+  if (!(ref instanceof PDFRef)) return;
+  let xml: string | null = null;
+  try {
+    const stream = out.context.lookup(ref);
+    if (stream instanceof PDFRawStream) xml = new TextDecoder('utf-8').decode(decodePDFRawStream(stream).decode());
+  } catch {
+    xml = null;
+  }
+  const next = xml === null ? null : xmpWithProperties(xml, info);
+  if (next === null) {
+    out.catalog.delete(PDFName.of('Metadata'));
+    return;
+  }
+  out.context.assign(ref, out.context.flateStream(new TextEncoder().encode(next), { Type: 'Metadata', Subtype: 'XML' }));
+}
+
+/** The document's own properties, as the save needs them. */
+interface Properties {
+  info: DocInfo;
+  /** True when they were changed in this document, so the XMP packet has to follow. */
+  edited: boolean;
+}
+
+async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null, properties: Properties | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
   // the document's own language, in the catalog where a reader looks for it.
   // A document with none says nothing, rather than carrying the last file's.
@@ -1733,7 +1819,12 @@ async function finish(out: PDFDocument, writer: Writer, warnings: string[], need
   else out.catalog.delete(PDFName.of('Lang'));
   // and its own title, author, subject and keywords, in the information
   // dictionary: the properties window of every reader shows these
-  if (info) writeInfo(out, info);
+  if (properties) {
+    writeInfo(out, properties.info);
+    // the packet, where the file has one and these were changed: a reader
+    // believes it over the dictionary, so it has to say the same thing
+    if (properties.edited) syncXmp(out, properties.info);
+  }
   if (options.dropSignatureBoxes) hideSignatureBoxes(out);
   out.setProducer('InkLeaf PDF');
   out.setModificationDate(new Date());
@@ -1857,7 +1948,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       await finishPages(out, pages, doc, writer);
       writeAttachments(out, doc);
       keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang, doc.documentInfo));
+      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang, { info: doc.documentInfo, edited: doc.propertiesEdited }));
       continue;
     }
 
@@ -1877,7 +1968,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
     for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
     await finishPages(out, pages, doc, writer);
     keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-    const result = await finish(out, writer, warnings, true, options, doc.lang, doc.documentInfo);
+    const result = await finish(out, writer, warnings, true, options, doc.lang, { info: doc.documentInfo, edited: doc.propertiesEdited });
     if (formsWriter) result.warnings = [...new Set([...result.warnings, ...(formsWriter as Writer).warnings])];
     results.push(result);
   }
