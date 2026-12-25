@@ -267,25 +267,35 @@ export async function recognise(doc: EditorDoc, currentPageId: string | null, pr
       progress(t('Adding the text to the document…'));
       const { PDFDocument, degrees } = await import('pdf-lib');
       let pages = 0;
-      for (const [srcId, list] of layers) {
-        const source = doc.sources.get(srcId)!;
-        const out = await PDFDocument.load(source.bytes, { updateMetadata: false, parseSpeed: PDF_LIB_STEP });
-        for (const { ref, layer } of list) {
-          const [overlay] = await out.embedPdf(await textLayerPdf(layer, { face: faceBytes }), [0]);
-          const page = out.getPage(ref.index);
-          const [x0, y0, x1, y1] = source.pages[ref.index].view;
-          const rotation = doc.displayRotation(ref);
-          const sideways = rotation % 180 !== 0;
-          const width = sideways ? y1 - y0 : x1 - x0;
-          const height = sideways ? x1 - x0 : y1 - y0;
-          // the text was read from the page as displayed; turn it back into
-          // the page's own coordinates
-          const origin: Record<number, [number, number]> = { 0: [x0, y0], 90: [x1, y0], 180: [x1, y1], 270: [x0, y1] };
-          const [x, y] = origin[rotation] ?? [x0, y0];
-          page.drawPage(overlay, { x, y, width, height, rotate: degrees(rotation) });
-          pages++;
+      // the whole run is one undo step, so Ctrl+Z takes the text layer back out
+      // of the document the way it takes any other edit back
+      let replaced = 0;
+      try {
+        for (const [srcId, list] of layers) {
+          const source = doc.sources.get(srcId)!;
+          const out = await PDFDocument.load(source.bytes, { updateMetadata: false, parseSpeed: PDF_LIB_STEP });
+          for (const { ref, layer } of list) {
+            const [overlay] = await out.embedPdf(await textLayerPdf(layer, { face: faceBytes }), [0]);
+            const page = out.getPage(ref.index);
+            const [x0, y0, x1, y1] = source.pages[ref.index].view;
+            const rotation = doc.displayRotation(ref);
+            const sideways = rotation % 180 !== 0;
+            const width = sideways ? y1 - y0 : x1 - x0;
+            const height = sideways ? x1 - x0 : y1 - y0;
+            // the text was read from the page as displayed; turn it back into
+            // the page's own coordinates
+            const origin: Record<number, [number, number]> = { 0: [x0, y0], 90: [x1, y0], 180: [x1, y1], 270: [x0, y1] };
+            const [x, y] = origin[rotation] ?? [x0, y0];
+            page.drawPage(overlay, { x, y, width, height, rotate: degrees(rotation) });
+            pages++;
+          }
+          await doc.replaceSource(srcId, await out.save({ useObjectStreams: true, objectsPerTick: PDF_LIB_STEP }), { step: false });
+          replaced++;
         }
-        await doc.replaceSource(srcId, await out.save({ useObjectStreams: true, objectsPerTick: PDF_LIB_STEP }));
+      } finally {
+        // one step for the run even if it stopped half way: the pages it did
+        // read have to be undoable too
+        if (replaced) doc.commitSourceEdit();
       }
       return { pages, words };
     } finally {
