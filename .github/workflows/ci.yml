@@ -276,6 +276,13 @@ jobs:
       - name: The words under a replaced picture
         run: npm run test:cover-content
 
+      # editing a line of text rewrites the page it sits on, so the comments,
+      # links, stamps and form fields whose box touches that line have to come
+      # through the save with it: the fix shipped with this test, and nothing
+      # ran it until now
+      - name: An edit keeps the annotations it overlaps
+        run: npm run test:edit-annots
+
       # a deleted picture leaves the page it was on, not a black box: an
       # opaque picture, one with a soft mask, and one on a coloured band, each
       # saved and read back by poppler
