@@ -1786,11 +1786,14 @@ async function finish(out: PDFDocument, writer: Writer, warnings: string[], need
   else out.catalog.delete(PDFName.of('Lang'));
   // and its own title, author, subject and keywords, in the information
   // dictionary: the properties window of every reader shows these
-  if (properties) {
+  // only when they were changed here: a file that came with its own strings
+  // keeps them exactly as they are, byte for byte, and a title this code reads
+  // with the wrong encoding cannot be written back as something else
+  if (properties?.edited) {
     writeInfo(out, properties.info);
-    // the packet, where the file has one and these were changed: a reader
-    // believes it over the dictionary, so it has to say the same thing
-    if (properties.edited) syncXmp(out, properties.info);
+    // the packet, where the file has one: a reader believes it over the
+    // dictionary, so it has to say the same thing
+    syncXmp(out, properties.info);
   }
   if (options.dropSignatureBoxes) hideSignatureBoxes(out);
   out.setProducer('InkLeaf PDF');
