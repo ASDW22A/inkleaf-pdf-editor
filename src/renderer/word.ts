@@ -5,9 +5,11 @@
 
 import { AlignmentType, Document, HeadingLevel, ImageRun, Packer, PageBreak, Paragraph, TextRun } from 'docx';
 import type { PDFDocumentProxy } from './pdf';
-import { documentStructure, PageStructure, Span } from './pdf-structure';
+import { documentStructure, PageStructure, readsRtl, Span } from './pdf-structure';
 
-const run = (s: Span) => new TextRun({ text: s.text, bold: s.bold, italics: s.italic, size: Math.round(s.size * 2), font: s.font });
+// A run of Arabic is marked right to left so Word lays it out the way the page
+// does; the words themselves are already in reading order (pdf-structure.ts).
+const run = (s: Span) => new TextRun({ text: s.text, bold: s.bold, italics: s.italic, size: Math.round(s.size * 2), font: s.font, rightToLeft: readsRtl(s.text) || undefined });
 
 export async function pdfToWord(pdf: PDFDocumentProxy, progress: (page: number, total: number) => void): Promise<Uint8Array> {
   return structureToWord(await documentStructure(pdf, progress));
@@ -29,10 +31,14 @@ export async function structureToWord(pages: PageStructure[]): Promise<Uint8Arra
         children.push(new Paragraph({ children: [new ImageRun({ type: 'jpg', data: block.data, transformation: { width: (w * 96) / 72, height: (h * 96) / 72 } })] }));
         continue;
       }
+      const text = block.spans.map((s) => s.text).join('');
       children.push(new Paragraph({
         children: block.spans.map(run),
         heading: block.kind === 'heading' ? (block.level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2) : undefined,
         alignment: block.centred ? AlignmentType.CENTER : undefined,
+        // an Arabic paragraph is a right-to-left paragraph, so it starts at
+        // the right margin the way it does on the page
+        bidirectional: readsRtl(text) || undefined,
         spacing: { after: Math.round(block.size * 6) },
       }));
     }
