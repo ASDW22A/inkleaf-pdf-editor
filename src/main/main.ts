@@ -5,6 +5,7 @@ import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { printerSheetArgs, type PrinterSheet } from './printer-sheets';
 import { appendFileSync, createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -1452,20 +1453,24 @@ function registerIpc() {
     }
   });
 
-  // the driver's own properties window: the paper sources, the quality and the
-  // rest come from the driver, not from a copy of it here. Windows only, which
-  // is the only system this build ships for; elsewhere the window says so.
-  ipcMain.handle('print:properties', async (_event, name: string) => {
+  // The driver's own two windows. What a person printing a document wants is
+  // the printing preferences - the paper size, both sides, the quality - and
+  // what a person setting a printer up wants is its properties. Both come from
+  // the driver, not from a copy of them here. Windows only, which is the only
+  // system this build ships for; elsewhere the window says so.
+  const openPrinterSheet = async (sheet: PrinterSheet, name: string) => {
     if (process.platform !== 'win32') return { ok: false, reason: 'not-windows' };
     const printer = String(name ?? '').trim();
     if (!printer) return { ok: false, reason: 'no-printer' };
     try {
-      spawn('rundll32.exe', ['printui.dll,PrintUIEntry', '/p', '/n', printer], { detached: true, stdio: 'ignore' }).unref();
+      spawn('rundll32.exe', printerSheetArgs(sheet, printer), { detached: true, stdio: 'ignore' }).unref();
       return { ok: true };
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
-  });
+  };
+  ipcMain.handle('print:preferences', (_event, name: string) => openPrinterSheet('preferences', name));
+  ipcMain.handle('print:properties', (_event, name: string) => openPrinterSheet('properties', name));
 
   // A printer's own print settings, kept per printer. The window opens on the
   // values last used with that printer and writes every change back, so copies,
@@ -1493,13 +1498,17 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('window:print', (event, job?: {
+  /** A print job as the window sends it: the paper, the printer, the copies. */
+  type PrintJob = {
     widthMm: number; heightMm: number; deviceName?: string; copies?: number;
     marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short';
-  }) => new Promise((resolve) => {
-    const mm = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 50 && v <= 1500 ? Math.round(v * 1000) : 0);
-    const width = mm(job?.widthMm);
-    const height = mm(job?.heightMm);
+    collate?: boolean; name?: string;
+  };
+  const paperMm = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 50 && v <= 1500 ? Math.round(v * 1000) : 0);
+
+  ipcMain.handle('window:print', (event, job?: PrintJob) => new Promise((resolve) => {
+    const width = paperMm(job?.widthMm);
+    const height = paperMm(job?.heightMm);
     const copies = Math.max(1, Math.min(999, Math.round(Number(job?.copies) || 1)));
     // The window's page scaling: the sheets are drawn at the paper's size with
     // no margins of their own, so "none" keeps them as they are, "fit" shrinks
@@ -1514,9 +1523,10 @@ function registerIpc() {
       // Windows would only ask the same questions again
       silent: true,
       margins: { marginType },
-      // the printer chosen in the window, and how many copies of each page
+      // the printer chosen in the window, and how many copies of each page,
+      // whole pages together (collated) or all of page 1 then all of page 2
       ...(job?.deviceName ? { deviceName: String(job.deviceName) } : {}),
-      ...(copies > 1 ? { copies } : {}),
+      ...(copies > 1 ? { copies, ...(job?.collate === false ? { collate: false } : { collate: true }) } : {}),
       ...(duplexMode ? { duplexMode } : {}),
       // a wide sheet is given as upright paper turned sideways, as printers expect
       ...(width && height ? { pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape: width > height } : {}),
@@ -1539,6 +1549,51 @@ function registerIpc() {
     }
     event.sender.print(options, (ok, reason) => resolve({ ok, reason }));
   }));
+
+  // Print to file: the same pages, the same paper and the same layout, written
+  // to a PDF instead of sent to a printer. The window repeats the pages for
+  // each copy, because a PDF has no copies of its own.
+  ipcMain.handle('print:to-file', async (event, job?: PrintJob) => {
+    const ctx = contextFor(event.sender);
+    const width = paperMm(job?.widthMm);
+    const height = paperMm(job?.heightMm);
+    const base = safeFileName(String(job?.name ?? '')).replace(/\.pdf$/i, '') || t('Document');
+    // a test that drives this end to end cannot answer a native save dialog;
+    // unpackaged builds may name a folder to write into instead
+    const auto = !app.isPackaged ? process.env.INKLEAF_PRINT_TO : undefined;
+    let target: string;
+    if (auto) {
+      target = path.join(auto, `${base}.pdf`);
+    } else {
+      const suggested = path.join(openFolder() ?? app.getPath('documents'), `${base} (printed).pdf`);
+      const picked = await dialog.showSaveDialog(ctx.win, {
+        title: t('Print to file'),
+        defaultPath: suggested,
+        filters: [{ name: t('PDF document'), extensions: ['pdf'] }],
+      });
+      if (picked.canceled || !picked.filePath) return { ok: false, reason: 'cancelled' };
+      target = picked.filePath.toLowerCase().endsWith('.pdf') ? picked.filePath : `${picked.filePath}.pdf`;
+    }
+    try {
+      const data = await event.sender.printToPDF({
+        printBackground: true,
+        // no unprintable edge on paper that is not going to a printer
+        margins: { top: 0, right: 0, bottom: 0, left: 0 },
+        // the sheet the window laid the pages out on, in inches as this asks
+        ...(width && height
+          ? { pageSize: { width: Math.min(width, height) / 25400, height: Math.max(width, height) / 25400 }, landscape: width > height }
+          : {}),
+        // the window's own @page rule is the paper it drew on
+        preferCSSPageSize: true,
+      });
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, data);
+      return { ok: true, path: target };
+    } catch (err) {
+      logCaught('main.ts printToFile', err);
+      return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+  });
 
   // --- auto-save safety nets ---------------------------------------------------
   // Backups: the first time a file is auto-saved over in a session, the

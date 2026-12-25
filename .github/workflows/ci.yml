@@ -256,6 +256,17 @@ jobs:
       - name: The print window comes first
         run: npm run test:print-first
 
+      # the printer's name on screen, no dead buttons, Collate and Print to file
+      # doing something, and Preferences asking for the printing preferences
+      # rather than the properties sheet
+      - name: The printer block in the print window
+        run: npm run test:print-printer
+
+      # /e is the printing preferences and /p is the properties: the whole
+      # difference between the two windows a driver has
+      - name: The switch each printer window is opened with
+        run: npm run test:print-sheets
+
       - name: Prepare to send on a signed original
         run: npm run test:prepare-signed
 

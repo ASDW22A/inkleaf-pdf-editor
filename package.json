@@ -118,7 +118,9 @@
     "test:replace-picture": "node scripts/build.mjs && xvfb-run -a node tests/replace-picture.mjs",
     "test:xfa-undo": "node scripts/build.mjs && xvfb-run -a node tests/xfa-undo-display.mjs",
     "test:print-first": "node scripts/build.mjs && xvfb-run -a node tests/print-first.mjs",
-    "test:print-settings": "node scripts/build.mjs && xvfb-run -a node tests/print-settings.mjs"
+    "test:print-settings": "node scripts/build.mjs && xvfb-run -a node tests/print-settings.mjs",
+    "test:print-printer": "node scripts/build.mjs && xvfb-run -a node tests/print-printer.mjs",
+    "test:print-sheets": "esbuild tests/print-sheets.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/print-sheets.mjs && node node_modules/.test-build/print-sheets.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",
