@@ -6183,6 +6183,50 @@ async function findReplaceTest() {
   await quit(app, win);
 }
 
+/**
+ * A word the file drew as several runs - every Arabic word on a page Chrome
+ * printed, and every word on a page OCR has read - is one word on the page.
+ * Replace has to write it back: it retypes the line the word sits in.
+ */
+async function findRunsTest() {
+  console.log('\nReplace a word drawn as several runs (chrome-arabic.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'chrome-arabic.pdf'));
+  await waitForPages(win);
+  const annots = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.pages.flatMap((p) => d.annots(p.id).map((a) => ({ type: a.type, text: a.text, original: a.original })));
+  });
+  const count = () => win.textContent('.find-count');
+  await win.keyboard.press('Control+f');
+  await win.fill('.find-input', 'إيجار');
+  await win.waitForFunction(() => /of|No matches/.test(document.querySelector('.find-count')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => {});
+  check('a word the file drew a glyph at a time is found', /^1 of 1$/.test((await count()).trim()), await count());
+  await win.click('.find-btn[title="Replace"]');
+  const note = (await win.textContent('.find-note')).trim();
+  check('one line drawn as several runs is not called a match across two lines', !/run across two lines/.test(note), note);
+  check('that word can be replaced', !(await win.locator('.find-action').first().isDisabled()), note);
+  await win.fill('.find-replace-input', 'تمليك');
+  await win.locator('.find-action', { hasText: 'Replace' }).first().click();
+  await win.waitForTimeout(900);
+  const written = await annots();
+  check('the line is retyped once, with the new word in it',
+    written.length === 1 && /تمليك/.test(written[0].text) && /^عقد /.test(written[0].text) && !/إيجار/.test(written[0].text),
+    JSON.stringify(written));
+  // the file, not the window: the words that were not edited have to be there still
+  const file = path.join(out, 'chrome-arabic-replaced.pdf');
+  await save(win, file);
+  const lines = text(file).split('\n').map((l) => l.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()).filter(Boolean);
+  check('the saved text layer reads the new word in that line', lines[0] === 'عقد تمليك شقة سكنية بين الطرفين.', lines[0]);
+  check('the rest of the page is untouched',
+    lines.slice(1).join(' ').includes('هذا تقرير عن المشروع الجديد') && lines.at(-1).includes('Rent for the flat 2026'),
+    lines.join(' | '));
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(600);
+  check('one undo takes the whole line back', (await annots()).length === 0, JSON.stringify(await annots()));
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 async function findCjkTest() {
   console.log('\nFind in vertical Chinese (vertical.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'vertical.pdf'));
@@ -7604,7 +7648,7 @@ async function printWindowTest() {
 }
 
 const sections = {
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, ocrundo: ocrUndoTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, ocrundo: ocrUndoTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findruns: findRunsTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
 };
 
 // ONLY=a,b runs just those sections. A name that is not a section is a
