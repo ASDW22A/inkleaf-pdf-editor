@@ -134,7 +134,12 @@ const closeModal = async (win) => {
   check('the window said it was copying while it worked', log.includes('Copying pages…'), JSON.stringify(log));
   check('the document keeps its pages', (await pageCount(win)) === before, `${before} then ${await pageCount(win)}`);
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  // a window with an unsaved change asks before it closes, and a close that
+  // waits for an answer nobody gives is what kept this file from finishing
+  await win.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); }).catch(() => {});
+  // a close that never comes back must fail the run, not stall it: the
+  // process exits at the end either way
+  await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 }
 
 // --- a copy that works lands after the page it came from ---------------------
@@ -170,7 +175,12 @@ const closeModal = async (win) => {
   check('the copy sits after the page it was copied from, not after the page on screen',
     order.join('|') === 'Page 1|Page 2|Page 3|Page 3|Page 4|Page 5', order.join('|'));
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  // a window with an unsaved change asks before it closes, and a close that
+  // waits for an answer nobody gives is what kept this file from finishing
+  await win.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); }).catch(() => {});
+  // a close that never comes back must fail the run, not stall it: the
+  // process exits at the end either way
+  await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 }
 
 // --- a copy the file refuses says so ----------------------------------------
@@ -197,7 +207,12 @@ const closeModal = async (win) => {
   await closeModal(win);
   check('the document keeps its pages', (await pageCount(win)) === before, `${before} then ${await pageCount(win)}`);
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  // a window with an unsaved change asks before it closes, and a close that
+  // waits for an answer nobody gives is what kept this file from finishing
+  await win.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); }).catch(() => {});
+  // a close that never comes back must fail the run, not stall it: the
+  // process exits at the end either way
+  await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 }
 
 console.log(failures ? `\n${failures} failed` : '\nall checks passed');
