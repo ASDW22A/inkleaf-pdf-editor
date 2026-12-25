@@ -354,14 +354,21 @@ export interface InkleafApi {
    * Shows the system print dialog for the current page contents. `paper` is
    * the sheet size the pages were laid out on, when not each page on its own.
    */
-  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string }>;
+  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; collate?: boolean; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string }>;
+  /**
+   * The same job written to a PDF file instead of sent to a printer: the window
+   * asks where to save it, and the pages come back as the file's pages.
+   */
+  printToFile?(job?: { widthMm?: number; heightMm?: number; copies?: number; name?: string; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string; path?: string }>;
   /** The printers this machine has, as the system reports them. */
   printers?(): Promise<PrinterInfo[]>;
-  /** Opens the printer driver's own properties window, where the system has one. */
   /** The settings last used with this printer, so the window opens on them. */
   printerSettings?(name: string): Promise<Record<string, unknown> | null>;
   /** Writes this printer's settings back, so they are there next time. */
   savePrinterSettings?(name: string, settings: Record<string, unknown>): Promise<{ ok: boolean }>;
+  /** Opens the printer driver's printing preferences: paper, both sides, quality. */
+  printerPreferences?(name: string): Promise<{ ok: boolean; reason?: string }>;
+  /** Opens the printer's own properties window: ports, sharing, the driver. */
   printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
   /** Puts a picture, as PNG bytes, on the system clipboard (Snapshot): the size it took, or null. */
   copyImage?(data: Uint8Array): Promise<{ width: number; height: number } | null>;

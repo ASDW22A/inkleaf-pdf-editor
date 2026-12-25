@@ -3017,30 +3017,21 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-row-controls .field-input { width: 100%; min-width: 0; padding-block: 1px; font-size: 12px; }
 .print-row-controls .print-percent { width: 4.5em; flex: 0 0 auto; }
 .print-check { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.25; }
-/* A command Foxit's print window has and InkLeaf has not: it sits where Foxit
-   puts it, muted, with a dashed edge and no hover, and its title says why. */
-.print-gaps { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 3px; }
-/* a control the app cannot honour: a real disabled button, so it reads as one
-   and its reason is on hover */
-.print-gap { cursor: not-allowed; opacity: .55; }
+/* The printer's name takes a line of its own. It used to share one with two
+   buttons, and in a 198px column that left the select 22px: a 22px select
+   draws its arrow and nothing else, so the printer the job would go to was
+   nowhere on screen. */
+.print-printer-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.print-printer-row .print-printer { width: 100%; min-width: 0; }
+.print-printer-actions { display: flex; gap: 6px; }
+.print-printer-actions .btn { flex: 1 1 0; min-width: 0; }
+/* the print flags under the printer: a flag that is on stays lit, the way a
+   pressed button in the rest of the app does */
+.print-flags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 3px; }
+.print-toggle[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .print-copies-step { display: inline-flex; align-items: center; gap: 3px; }
 .print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
 .print-step-buttons .btn { padding: 0 4px; min-height: 0; line-height: 1; font-size: 8px; }
-.print-gap {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 0 6px;
-  border: 1px dashed var(--line);
-  border-radius: 5px;
-  font-size: 11.5px;
-  color: var(--ink-3);
-  cursor: default;
-  user-select: none;
-}
-.print-gap:hover { border-color: var(--line); color: var(--ink-3); }
-.print-printer-row { display: flex; align-items: center; gap: 6px; }
-.print-printer-row .print-printer { flex: 1; min-width: 0; }
 .print-row-controls .print-copies { width: 5em; flex: 0 0 auto; }
 .print-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden; }
 .print-facts { margin: 0; font-size: 12px; color: var(--ink-3); }

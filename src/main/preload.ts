@@ -87,7 +87,8 @@ const api: InkleafApi = {
     ipcRenderer.on('local-ai:event', listener);
     return () => ipcRenderer.removeListener('local-ai:event', listener);
   },
-  print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('window:print', job),
+  print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; collate?: boolean; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('window:print', job),
+  printToFile: (job?: { widthMm?: number; heightMm?: number; copies?: number; name?: string; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('print:to-file', job),
   printers: () => ipcRenderer.invoke('print:printers'),
   copyPages: (data: Uint8Array, count: number, after: number) => ipcRenderer.invoke('pages:copy', data, count, after),
   pageClipboard: () => ipcRenderer.invoke('pages:clipboard'),
@@ -95,6 +96,7 @@ const api: InkleafApi = {
   printerSettings: (name: string) => ipcRenderer.invoke('print:settings', name),
   savePrinterSettings: (name: string, settings: unknown) => ipcRenderer.invoke('print:settings:save', name, settings),
   printerProperties: (name: string) => ipcRenderer.invoke('print:properties', name),
+  printerPreferences: (name: string) => ipcRenderer.invoke('print:preferences', name),
   backupOriginal: (path) => ipcRenderer.invoke('backup:original', path),
   openBackups: () => ipcRenderer.send('backup:open'),
   writeRecovery: (id, name, path, data) => ipcRenderer.invoke('recovery:write', id, name, path, data),

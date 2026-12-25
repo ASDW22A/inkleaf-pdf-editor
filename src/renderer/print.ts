@@ -253,20 +253,28 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     const urls = Array.from({ length: pages.total }, (_, i) => picked.urls?.[i] ?? pages.url(i) ?? '');
     const printing = picked.pages;
     let paper: { w: number; h: number } | undefined;
+    // A file keeps every copy the window asked for. printToPDF has no copies of
+    // its own, so the pages go in as many times as the job asks; a printer is
+    // told the count and does the repeating itself.
+    const rounds = picked.toFile ? Math.max(1, picked.copies) : 1;
     if (isPlain(picked.settings)) {
       // each page on its own sheet, fitted to the paper
-      for (const i of printing) root.append(h('img', { src: urls[i], alt: '', 'data-pages': String(i + 1) }));
+      for (let round = 0; round < rounds; round++) {
+        for (const i of printing) root.append(h('img', { src: urls[i], alt: '', 'data-pages': String(i + 1) }));
+      }
     } else {
       // the pages laid out on sheets of the chosen paper, at print resolution
       const plan = planSheets(printing, picked.settings, sizes);
       const only = scaledPages(picked.settings, urls.length);
       const pictures = await loadPictures(urls, sizes, printing, (n, total) => progress(n, total));
       const canvas = document.createElement('canvas');
-      for (const sheet of plan.sheets) {
-        drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
-        const url = URL.createObjectURL(await jpeg(canvas));
-        spare.push(url);
-        root.append(h('img', { src: url, alt: '', 'data-pages': sheet.filter((p) => p !== null).map((p) => p + 1).join(',') }));
+      for (let round = 0; round < rounds; round++) {
+        for (const sheet of plan.sheets) {
+          drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
+          const url = URL.createObjectURL(await jpeg(canvas));
+          spare.push(url);
+          root.append(h('img', { src: url, alt: '', 'data-pages': sheet.filter((p) => p !== null).map((p) => p + 1).join(',') }));
+        }
       }
       canvas.width = canvas.height = 0;
       paper = plan.paper;
@@ -277,16 +285,23 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     document.body.append(root);
     await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
     document.documentElement.classList.add('printing');
-    const result = await window.inkleaf.print({
+    const job = {
       ...(paper ? { widthMm: paper.w, heightMm: paper.h } : {}),
-      ...(picked.deviceName ? { deviceName: picked.deviceName } : {}),
       copies: picked.copies,
       // how the sheet meets the printer's unprintable edges, and which way a
       // both-sided job turns the sheet; both are the printer's own business
       // unless the window was told otherwise
       ...(picked.settings.pageScaling !== 'none' ? { marginType: picked.settings.pageScaling } : {}),
       ...(picked.settings.duplex !== 'auto' ? { duplexMode: picked.settings.duplex } : {}),
-    });
+    };
+    const result = picked.toFile
+      ? await window.inkleaf.printToFile!({ ...job, name: doc.name })
+      : await window.inkleaf.print({
+        ...job,
+        ...(picked.deviceName ? { deviceName: picked.deviceName } : {}),
+        // one copy has nothing to collate; more than one does
+        ...(picked.copies > 1 ? { collate: picked.collate } : {}),
+      });
     if (!result.ok && result.reason && !/cancel/i.test(result.reason)) throw new Error(t('Printing didn’t work: {reason}', { reason: result.reason }));
   } finally {
     document.documentElement.classList.remove('printing');
@@ -337,6 +352,10 @@ interface Picked {
   /** The printer chosen in the window, empty when the system has none to list. */
   deviceName: string;
   copies: number;
+  /** All the copies of one page together, or a whole copy after another. */
+  collate: boolean;
+  /** Write the job to a PDF file instead of sending it to a printer. */
+  toFile: boolean;
   /** The pages as the toner choice leaves them, when one was chosen. */
   urls?: string[];
 }
@@ -579,10 +598,23 @@ async function choosePages(
 
   // --- the printer, which is where Foxit's window starts ----------------------
   const printerSelect = h('select', { class: 'field-input print-printer', 'aria-label': t('Printer') }) as HTMLSelectElement;
+  // The driver has two windows and they are not the same window. The printing
+  // preferences are what a job is printed with - paper, both sides, quality;
+  // the properties are what the printer is - ports, sharing, the driver. The
+  // button that opens the first used to open the second, which is the sheet
+  // with General, Sharing, Ports and Colour Management in it: the paper size
+  // was not in there, and the Preferences button inside it was two clicks
+  // further on. Each sheet has its own button now.
+  const preferences = h('button', { class: 'btn small print-preferences', type: 'button' }, t('Preferences'));
   const properties = h('button', { class: 'btn small print-properties', type: 'button' }, t('Properties'));
   const copies = h('input', { class: 'field-input print-copies', type: 'number', min: '1', max: '999', step: '1', value: '1', 'aria-label': t('Copies') }) as HTMLInputElement;
   const printerNote = h('p', { class: 'field-hint print-printer-note', hidden: true });
   let deviceName = '';
+  /** The chosen printer's whole name, on hover and for a screen reader. */
+  const showPrinterName = () => {
+    const chosen = printerSelect.options[printerSelect.selectedIndex];
+    printerSelect.title = chosen && chosen.value ? chosen.text : '';
+  };
   const loadPrinters = async () => {
     const list = (await window.inkleaf.printers?.().catch((err) => { logCaught('print.ts (anon)', err); return []; })) ?? [];
     printerSelect.replaceChildren();
@@ -590,6 +622,7 @@ async function choosePages(
       // nothing to choose: the system's own dialog is what asks for one
       printerSelect.append(new Option(t('No printer found on this system'), ''));
       printerSelect.disabled = true;
+      preferences.disabled = true;
       properties.disabled = true;
       printerNote.hidden = false;
       printerNote.textContent = t('No printer is installed, so the system’s own dialog asks for one.');
@@ -599,6 +632,7 @@ async function choosePages(
     const usual = list.find((one) => one.isDefault) ?? list[0];
     printerSelect.value = usual.name;
     deviceName = usual.name;
+    showPrinterName();
     void readPrinterSettings(deviceName);
   };
   // The settings a printer was last used with belong to that printer, not to
@@ -655,24 +689,62 @@ async function choosePages(
   };
   printerSelect.addEventListener('change', () => {
     deviceName = printerSelect.value;
+    showPrinterName();
     void readPrinterSettings(deviceName, true);
   });
-  copies.addEventListener('change', () => writePrinterSettings());
+  copies.addEventListener('change', () => { writePrinterSettings(); showFlags(); });
+  // the count as it is being typed, not only when the typing stops: the
+  // Collate flag follows the number, not the blur
+  copies.addEventListener('input', () => showFlags());
   const stepCopies = (by: number) => {
     const now = Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
     copies.value = String(Math.max(1, Math.min(999, now + by)));
     writePrinterSettings();
+    showFlags();
   };
-  properties.addEventListener('click', async () => {
-    // the driver's own window: paper source, quality and the rest come from it
-    const result = await window.inkleaf.printerProperties?.(printerSelect.value);
+  const openSheet = async (open?: (name: string) => Promise<{ ok: boolean; reason?: string }>) => {
+    const result = await open?.(printerSelect.value);
     if (result && !result.ok) {
       printerNote.hidden = false;
       printerNote.textContent = result.reason === 'not-windows'
-        ? t('The printer’s own properties open on Windows.')
-        : t('This printer’s properties could not be opened.');
+        ? t('The printer’s settings open on Windows.')
+        : t('This printer’s settings could not be opened.');
     }
-  });
+  };
+  preferences.addEventListener('click', () => void openSheet(window.inkleaf.printerPreferences));
+  properties.addEventListener('click', () => void openSheet(window.inkleaf.printerProperties));
+
+  // --- the print flags under the printer --------------------------------------
+  // Foxit keeps four flags there: Collate, Print as image, Bleed Marks and
+  // Print to file. Two of them have an answer here - the copies can be
+  // collated, and the job can be written to a PDF instead of printed - and two
+  // have not: every page InkLeaf prints is already a picture of the page, and
+  // there is no bleed area to put marks in. A flag that cannot do anything is
+  // not drawn, rather than drawn dead: the row of greyed-out buttons was the
+  // thing he reported.
+  let collate = true;
+  let toFile = false;
+  const collateButton = h('button', {
+    class: 'btn small print-toggle print-collate',
+    type: 'button',
+    title: t('Print all the copies of one page before the next page.'),
+  }, t('Collate'));
+  const toFileButton = h('button', {
+    class: 'btn small print-toggle print-to-file',
+    type: 'button',
+    title: t('Save the pages as a PDF file instead of sending them to a printer.'),
+  }, t('Print to file'));
+  const toFileNote = h('p', { class: 'field-hint print-to-file-note', hidden: true }, t('The pages are saved as a PDF file instead of being printed.'));
+  const copiesNow = () => Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
+  const showFlags = () => {
+    // one copy is nothing to collate, so the flag is not there to be pressed
+    collateButton.hidden = copiesNow() <= 1;
+    collateButton.setAttribute('aria-pressed', String(collate));
+    toFileButton.setAttribute('aria-pressed', String(toFile));
+    toFileNote.hidden = !toFile;
+  };
+  collateButton.addEventListener('click', () => { collate = !collate; showFlags(); });
+  toFileButton.addEventListener('click', () => { toFile = !toFile; showFlags(); });
 
   // --- the settings, in Foxit's groups and Foxit's order ----------------------
   const select = (cls: string, label: string, options: [string, string][]) =>
@@ -737,6 +809,7 @@ async function choosePages(
     mRight.value = String(toShown(settings.custom.right));
     unit.textContent = inches() ? t('inches') : t('mm');
     enable();
+    showFlags();
   };
   const enable = () => {
     percent.disabled = settings.scale !== 'custom';
@@ -807,42 +880,30 @@ async function choosePages(
   };
 
   // Foxit's window puts the driver's own buttons and a row of print flags in
-  // the printer block. InkLeaf has neither, and a slot that says so is more
-  // honest than an empty space: it names what Foxit has and this window has
-  // not, and it never pretends to be a button that works.
-  const notHere = (label: string, note: string) => h('button', {
-    class: 'btn small print-gap',
-    type: 'button',
-    disabled: true,
-    'aria-disabled': 'true',
-    // the reason is the one thing a disabled control owes the person: it says
-    // why it cannot be pressed, in one line, on hover
-    title: `${label}: ${note}`,
-  }, label);
-
+  // the printer block. What this window can do there it does; a command it
+  // cannot do is not drawn at all, because a button that is always greyed out
+  // reads as a broken window rather than as an honest "not yet".
   const printerGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Printer')),
-    h('div', { class: 'print-printer-row' }, printerSelect, properties, notHere(t('Advanced'), t('Not in InkLeaf PDF yet'))),
+    // The printer's name on a line of its own. Beside two buttons in a 198px
+    // column the select was left 22px wide, and a 22px select draws its arrow
+    // and nothing else - which is how the printer it would print to came to be
+    // nowhere on screen.
+    h('div', { class: 'print-printer-row' }, printerSelect),
+    h('div', { class: 'print-printer-actions' }, preferences, properties),
     row(t('Copies'), h('span', { class: 'print-copies-step' },
       copies,
       h('span', { class: 'print-step-buttons' },
         h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
         h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼')))),
     row(t('Duplex mode'), duplex),
-    // Foxit's flags under the printer. Collate, Print as image, Bleed Marks and
-    // Print to file have no equivalent here; "Print as grayscale" is left out on
-    // purpose, because Save toner already prints in black and white.
-    h('div', { class: 'print-gaps' },
-      notHere(t('Collate'), t('Not in InkLeaf PDF yet')),
-      notHere(t('Print as image'), t('Not in InkLeaf PDF yet')),
-      notHere(t('Bleed Marks'), t('Not in InkLeaf PDF yet')),
-      notHere(t('Print to file'), t('Not in InkLeaf PDF yet'))),
+    h('div', { class: 'print-flags' }, collateButton, toFileButton),
+    toFileNote,
     printerNote);
   (printerGroup.querySelector('.print-copies-up') as HTMLElement).addEventListener('click', () => stepCopies(1));
   (printerGroup.querySelector('.print-copies-down') as HTMLElement).addEventListener('click', () => stepCopies(-1));
   const rangeGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Range')),
-    h('div', { class: 'print-gaps' }, notHere(t('Current view'), t('Not in InkLeaf PDF yet'))),
     range.el);
   const pageGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Page Setting')),
@@ -854,13 +915,6 @@ async function choosePages(
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
-    // Foxit keeps these beside the handling, and they belong there: a paper
-    // source per page size is the driver's, and only the booklet pairs pages,
-    // setting its own flip edge. Both are said, neither is pretended.
-    h('div', { class: 'print-gaps' },
-      notHere(t('Tile Large Pages'), t('Not in InkLeaf PDF yet')),
-      notHere(t('Paper source by page size'), t('InkLeaf PDF prints one paper size for the whole job; a source per page size is the driver’s.')),
-      notHere(t('Binding'), t('Binding pairs the sides of a sheet. The booklet sets its own flip edge, and nothing else here pairs pages.'))),
     row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
     row(t('Scale applies to'), scaleFor),
     scaleRange,
@@ -874,7 +928,6 @@ async function choosePages(
     h('h3', { class: 'print-heading' }, t('Output')),
     row(t('Save toner'), tonerChoice),
     tonerHint,
-    h('div', { class: 'print-gaps' }, notHere(t('Summarize Comments'), t('Not in InkLeaf PDF yet'))),
     error);
   // two columns of settings, as Foxit's window has: the first reads down the
   // printer, the pages and the paper; the second the handling and the output
@@ -998,6 +1051,8 @@ async function choosePages(
         settings: { ...settings },
         deviceName,
         copies: Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1))),
+        collate,
+        toFile,
         urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => (chosen.includes(i) ? tonerUrl(toner, i).catch(() => '') : Promise.resolve('')))),
       }
     : null;
