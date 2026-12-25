@@ -14,6 +14,7 @@ import { OutlinePanel } from './outline';
 import { printDocument } from './print';
 import { compressDialog, decorDialog, imagesToPdf, pdfToImages, protectDialog, ToolHost } from './tools';
 import { watermarkDialog } from './watermark';
+import { documentProperties } from './doc-properties';
 import { NO_DECOR } from './document';
 import { DISCORD_URL, DONATE_URL, ISSUES_URL, REDDIT_URL, REPO_URL } from '../shared/config';
 import { isMobile, supports } from '../shared/platform';
@@ -2178,6 +2179,7 @@ async function runCommand(command: Command) {
     case 'save': return void save();
     case 'save-as': return void save(true);
     case 'save-regular': return tool(t('Couldn’t make a regular PDF'), () => saveRegular(doc!));
+    case 'document-properties': return void documentProperties(doc!);
     case 'form-data-import': return tool(t('Couldn’t import the form data'), () => importFormData(doc!));
     case 'form-data-export': return tool(t('Couldn’t export the form data'), () => exportFormData(doc!));
     case 'sign-certificate': return tool(t('Couldn’t sign'), () => signWithCertificate(doc!));

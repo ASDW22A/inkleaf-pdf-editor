@@ -8,7 +8,7 @@ import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
-import type { Annot, Attachment, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import type { Annot, Attachment, Box, Decor, DocInfo, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 import { logCaught } from './debug-log';
 import { measureText } from './fonts';
 
@@ -53,6 +53,9 @@ export interface Protection {
 }
 
 export const NO_DECOR: Decor = { watermark: null, background: null, numbers: null, header: null, footer: null };
+
+/** A document that says nothing about itself in its information dictionary. */
+export const NO_INFO: DocInfo = { title: null, author: null, subject: null, keywords: null };
 
 /** How a page's marks move when the page is given a new size: the scale, and the shift that centres them. */
 interface Fit {
@@ -123,7 +126,7 @@ export class EditorDoc extends EventTarget {
   /** How the original was locked, when the file itself was encrypted: what a copy keeps. */
   protection: Protection | null = null;
 
-  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [] };
+  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [], info: NO_INFO };
   /** Changes outside the undo history (OCR adds a text layer to a source). */
   private sourceEdits = 0;
   private sourceEditsSaved = 0;
@@ -161,9 +164,12 @@ export class EditorDoc extends EventTarget {
     const source = await doc.addSource(bytes, name);
     doc.mainSource = source.id;
     doc.state.pages = source.pages.map((_, index) => ({ id: newId('p'), src: source.id, index, rotation: 0 }));
-    // the file's own language, so the properties panel shows what the file
-    // says rather than a guess, and saving it again keeps it
-    doc.state.lang = await languageOf(bytes);
+    // the file's own language and its own properties, so the properties panel
+    // shows what the file says rather than a guess, and saving it again keeps
+    // both
+    const properties = await propertiesOf(bytes);
+    doc.state.lang = properties.lang;
+    doc.state.info = properties.info;
     // the files the PDF already carries, read from the file itself: the
     // Attachments window lists what a reader would see, and a save writes them
     // back, so attaching one and saving again doesn't quietly drop the rest
@@ -739,10 +745,36 @@ export class EditorDoc extends EventTarget {
    * document unsaved, it is undone with the rest, and it reaches the file's
    * catalog when the file is saved.
    */
-  setLang(code: string | null) {
+  setLang(code: string | null, commit = true) {
     if (this.state.lang === code) return;
     this.state.lang = code;
-    this.commit();
+    if (commit) this.commit();
+  }
+
+  /** Title, author, subject and keywords, as the properties window shows them. */
+  get documentInfo(): DocInfo {
+    return this.state.info;
+  }
+
+  /**
+   * Sets any of the document's own properties. A change like any other: it
+   * makes the document unsaved, it is undone with the rest, and it reaches the
+   * file's information dictionary when the file is saved. An empty value is
+   * the field taken out of the file, not an empty line left in it.
+   */
+  setInfo(patch: Partial<DocInfo>, commit = true) {
+    const next = { ...this.state.info };
+    let changed = false;
+    for (const key of ['title', 'author', 'subject', 'keywords'] as const) {
+      if (!(key in patch)) continue;
+      const value = clean(patch[key]);
+      if (value === this.state.info[key]) continue;
+      next[key] = value;
+      changed = true;
+    }
+    if (!changed) return;
+    this.state.info = next;
+    if (commit) this.commit();
   }
 
   /** Crops pages to `box` (clipped to each page), or uncrops them with null. */
@@ -1067,7 +1099,7 @@ export class EditorDoc extends EventTarget {
   }
 
   private static same(a: Snapshot, b: Snapshot): boolean {
-    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang) return false;
+    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang || a.info !== b.info) return false;
     if (!sameFiles(a.attachments, b.attachments)) return false;
     if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
@@ -1298,16 +1330,34 @@ async function attachmentsIn(pdf: PDFDocumentProxy): Promise<Attachment[]> {
   return list;
 }
 
-/** The language a file states in its catalog (ISO 639), or null. */
-async function languageOf(bytes: Uint8Array): Promise<string | null> {
+/** A property as the file should hold it: trimmed, and null when there is nothing there. */
+function clean(value: string | null | undefined): string | null {
+  const text = value?.trim();
+  return text ? text : null;
+}
+
+/**
+ * What a file says about itself: the language in its catalog, and the title,
+ * author, subject and keywords in its information dictionary. Read from the
+ * file's own bytes, once, when it is opened.
+ */
+async function propertiesOf(bytes: Uint8Array): Promise<{ lang: string | null; info: DocInfo }> {
   try {
     const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
-    const value = pdf.catalog.get(PDFName.of('Lang'));
-    return value instanceof PDFString ? value.decodeText().trim() || null : null;
+    const stated = pdf.catalog.get(PDFName.of('Lang'));
+    return {
+      lang: stated instanceof PDFString ? clean(stated.decodeText()) : null,
+      info: {
+        title: clean(pdf.getTitle()),
+        author: clean(pdf.getAuthor()),
+        subject: clean(pdf.getSubject()),
+        keywords: clean(pdf.getKeywords()),
+      },
+    };
   } catch (err) {
-    logCaught('document.ts languageOf', err);
-    return null;
+    logCaught('document.ts propertiesOf', err);
+    return { lang: null, info: NO_INFO };
   }
 }
 
