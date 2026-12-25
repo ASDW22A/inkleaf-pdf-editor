@@ -768,9 +768,9 @@ export class EditorDoc extends EventTarget {
 
   /**
    * True when the properties were changed here rather than read from the file.
-   * A save writes them into the information dictionary either way, but only a
-   * change has to follow into the file's XMP packet: a packet rewritten for a
-   * file nobody touched is a file changed for no reason.
+   * Only a change is written: a save leaves the file's own information
+   * dictionary and XMP packet exactly as they came, so a title stored in a way
+   * this code reads with the wrong encoding is never written back as garbage.
    */
   get propertiesEdited(): boolean {
     return this.state.info !== this.openedInfo;
