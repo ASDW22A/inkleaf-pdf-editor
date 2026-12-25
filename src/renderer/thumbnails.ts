@@ -152,11 +152,9 @@ export class Thumbnails extends EventTarget {
       return b;
     };
     const actions = h('div', { class: 'thumb-actions' },
-      // the arrows and the bin on a thumbnail are about that page: what's
-      // picked elsewhere in the strip doesn't come with them, as in Foxit
-      action('rotate-ccw', t('Rotate left'), () => this.doc?.rotatePages([id], -90)),
-      action('rotate-cw', t('Rotate right'), () => this.doc?.rotatePages([id], 90)),
-      action('trash-2', t('Delete page'), () => this.dispatchEvent(new CustomEvent('delete', { detail: [id] }))),
+      action('rotate-ccw', t('Rotate left'), () => this.doc?.rotatePages(this.targets(id), -90)),
+      action('rotate-cw', t('Rotate right'), () => this.doc?.rotatePages(this.targets(id), 90)),
+      action('trash-2', t('Delete page'), () => this.dispatchEvent(new CustomEvent('delete', { detail: this.targets(id) }))),
     );
     const el = h('div', { class: 'thumb', draggable: 'true', 'data-page-id': id, tabindex: '0', role: 'option', 'aria-selected': 'false' },
       h('div', { class: 'thumb-frame' }, canvas, actions),
@@ -285,21 +283,6 @@ export class Thumbnails extends EventTarget {
     }
     this.markSelection();
     this.viewer.scrollToPage(id);
-  }
-
-  /**
-   * Picks exactly these pages, the way a click on the last of them would: a
-   * paste calls it so what it brought in is what the panel shows as picked.
-   */
-  select(ids: readonly string[]) {
-    const doc = this.doc;
-    if (!doc) return;
-    const here = ids.filter((id) => doc.pageIndex(id) >= 0);
-    this.selected.clear();
-    for (const id of here) this.selected.add(id);
-    if (here.length) this.setAnchor(here[here.length - 1]);
-    this.markSelection();
-    if (here.length) this.viewer.scrollToPage(here[0]);
   }
 
   /** The page Shift counts from, or null before anything has been clicked. */
