@@ -4,17 +4,10 @@ import { core } from './core';
 import { mightBeEncrypted } from './pdf';
 import type { EditorDoc, Protection } from './document';
 import type { PageRef } from './types';
-import type { ExportOptions, ExportResult } from './exporter';
 import { h, icon, modal, promptDialog, toast } from './ui';
 import { exportBatchWithOverride, exportWithOverride } from './export-anyway';
 import { asShareCode, isDeviceLocked, openDeviceLocked } from './secure-share';
 import { qrFromPicture, scanQr } from './qr';
-
-// The PDF writer is loaded the first time it's needed, not at start-up.
-async function exportPdf(doc: EditorDoc, pageIds?: string[], options?: ExportOptions): Promise<ExportResult> {
-  const { exportPdf } = await import('./exporter');
-  return exportPdf(doc, pageIds, options);
-}
 
 /**
  * Parses "1-3, 5, 8-" into zero-based page indices (in the order written).
