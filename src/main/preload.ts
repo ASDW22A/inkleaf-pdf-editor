@@ -5,6 +5,8 @@ import type { LocalAiEvent } from '../shared/local-models';
 
 const api: InkleafApi = {
   info: () => ipcRenderer.invoke('app:info'),
+  // a desktop notification, for a background save that could not write
+  notify: (title: string, body: string) => ipcRenderer.invoke('app:notify', title, body),
   gestureLogFile: () => ipcRenderer.invoke('gesture:file'),
   agreeToTerms: () => ipcRenderer.invoke('app:agree-terms'),
   packStatus: () => ipcRenderer.invoke('packs:status'),

@@ -3,14 +3,8 @@ import { t } from '../shared/i18n';
 import { core } from './core';
 import { mightBeEncrypted } from './pdf';
 import type { EditorDoc, Protection } from './document';
-import type { ExportOptions, ExportResult } from './exporter';
-
-// The PDF writer is loaded the first time it's needed, not at start-up.
-async function exportPdf(doc: EditorDoc, pageIds?: string[], options?: ExportOptions): Promise<ExportResult> {
-  const { exportPdf } = await import('./exporter');
-  return exportPdf(doc, pageIds, options);
-}
 import { h, icon, modal, promptDialog, toast } from './ui';
+import { exportBatchWithOverride, exportWithOverride } from './export-anyway';
 import { asShareCode, isDeviceLocked, openDeviceLocked } from './secure-share';
 import { qrFromPicture, scanQr } from './qr';
 
@@ -270,7 +264,11 @@ export async function extractPages(doc: EditorDoc, chosen: string[]) {
   const groups = parseRanges(text, total) as number[][];
   const indices = [...new Set(groups.flat())].sort((a, b) => a - b);
   const ids = indices.map((i) => doc.pages[i].id);
-  const { bytes, warnings } = await exportPdf(doc, ids, { requireCleanUp: true });
+  // a page set with words no reader could find is asked about first, the same
+  // way a save asks
+  const made = await exportWithOverride(doc, ids, { requireCleanUp: true });
+  if (!made) return;
+  const { bytes, warnings } = made;
   const saved = await window.inkleaf.saveAs(bytes, `${baseName(doc.name)} (pages ${describePages(indices)}).pdf`);
   if (saved) {
     toast(t('{count, plural, one {Saved # page to a new file.} other {Saved # pages to a new file.}}', { count: indices.length }), 'success');
@@ -330,8 +328,9 @@ export async function splitDocument(doc: EditorDoc) {
   });
   if (result !== 'ok') return;
 
-  const { exportBatch } = await import('./exporter');
-  const outputs = await exportBatch(doc, groups.map((group) => group.map((i) => doc.pages[i].id)), { requireCleanUp: true });
+  const outputs = await exportBatchWithOverride(doc, groups.map((group) => group.map((i) => doc.pages[i].id)), { requireCleanUp: true });
+  // the person chose to wait: no file is written
+  if (!outputs) return;
   // Several files out of one document: the page numbers are written to the
   // width of the highest page in the split, so a file manager sorting by name
   // reads 001, 002, 003 … 010 … 240 instead of 1, 10, 100, 2. One file needs

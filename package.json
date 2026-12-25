@@ -85,6 +85,7 @@
     "test:translate-reading": "node scripts/build.mjs && xvfb-run -a node tests/translate-reading.mjs",
     "test:saved-text": "node scripts/build.mjs && xvfb-run -a node tests/saved-text-order.mjs",
     "test:doc-properties": "node scripts/build.mjs && xvfb-run -a node tests/doc-properties.mjs",
+    "test:save-anyway": "node scripts/build.mjs && xvfb-run -a node tests/save-anyway.mjs",
     "test:stamp-locale": "node scripts/build.mjs && xvfb-run -a node tests/stamp-locale.mjs",
     "test:wrapped-text": "node scripts/build.mjs && xvfb-run -a node tests/wrapped-line-saves-text.mjs",
     "test:doc-lang": "node scripts/build.mjs && xvfb-run -a node tests/document-language.mjs",
