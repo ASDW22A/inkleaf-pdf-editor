@@ -318,6 +318,89 @@ export class EditorDoc extends EventTarget {
     this.emit({ kind: 'annots', pageIds: [...found.keys()] });
   }
 
+  /**
+   * Picks up what pages that have just come in from another file carry, the way
+   * opening a file does: InkLeaf's own marks read back from the copy's own
+   * description (text boxes, pictures, drawn highlights), the marks other apps
+   * left on those pages, and their links. Without this a pasted page arrives as
+   * a picture of itself, with nothing on it that can be clicked or moved.
+   *
+   * `pages` are the pages just inserted from `srcId`, each one still saying
+   * which page of that file it came from. Comments are not here: insertPages
+   * adopts those as it puts the pages in.
+   */
+  async adoptPasted(srcId: string, pages: readonly PageRef[], options: { links?: boolean } = {}): Promise<void> {
+    const source = this.sources.get(srcId);
+    if (!source || !pages.length) return;
+    const meta = await source.pdf.getMetadata().catch(() => null);
+    const custom = (meta?.info as { Custom?: Map<string, unknown> | Record<string, unknown> } | undefined)?.Custom;
+    const flagged = !!(custom instanceof Map ? custom.get('InkLeafMarks') : custom?.InkLeafMarks);
+    const [own, others] = await Promise.all([
+      flagged ? readOwnMarks(source.bytes) : Promise.resolve(null),
+      otherMarksIn(source.pdf),
+    ]);
+    // pictures first: each one becomes an asset of this document
+    const assetFor = new Map<string, string>();
+    for (const [old, url] of own?.pictures ?? []) {
+      try {
+        assetFor.set(old, (await this.addAsset(url)).id);
+      } catch {
+        return; // a picture that won't load: leave these pages as they came in
+      }
+    }
+
+    const annots = { ...this.state.annots };
+    // ids already in play, so a mark read back from the copy cannot take one:
+    // pasting into the file the pages came from meets the very same ids again
+    const taken = new Set<string>();
+    for (const page of this.state.pages) for (const a of this.state.annots[page.id] ?? []) taken.add(a.id);
+    const keep = (a: Annot): string => {
+      const id = a.id && !taken.has(a.id) ? a.id : newId(a.type === 'image' ? 'img' : 'mk');
+      taken.add(id);
+      return id;
+    };
+
+    let found = false;
+    for (const page of pages) {
+      const mine = (own?.pages.get(page.index) ?? []).map((a): Annot => (
+        a.type === 'image' ? { ...a, id: keep(a), asset: assetFor.get(a.asset) ?? a.asset } : { ...a, id: keep(a) }
+      ));
+      // a text mark is saved as a real PDF annotation too, so it comes back as
+      // somebody's annotation as well; the description above already has it
+      const mineBoxes = (own?.pages.get(page.index) ?? []).filter((a) => a.type === 'markup').map(annotBounds);
+      const theirs = (others.get(page.index) ?? []).filter((t) => !mineBoxes.some((b) => sameBox(b, t)));
+      if (!mine.length && !theirs.length) continue;
+      annots[page.id] = [...theirs, ...mine, ...(annots[page.id] ?? [])];
+      found = true;
+    }
+
+    // then the links, which point at pages of the file they came from. A paste
+    // that knows where each page came from repoints them itself and says so.
+    const byIndex = new Map(pages.map((p) => [p.index, p] as const));
+    const links = options.links === false ? new Map<string, { box: Box; border: LinkAnnot['border']; target: LinkAnnot['target']; fileRef: string }[]>() : await fileLinksIn(source.pdf, {
+      srcId,
+      pages: this.state.pages,
+      place: (index, left, top) => {
+        const page = byIndex.get(index);
+        if (!page) return null;
+        const down = downThePage(this.viewBox(page), this.displayRotation(page), left, top);
+        return down === undefined ? { pageId: page.id } : { pageId: page.id, down };
+      },
+    });
+    for (const page of pages) {
+      const here = links.get(page.id);
+      if (!here?.length) continue;
+      annots[page.id] = [...(annots[page.id] ?? []), ...here.map((l): LinkAnnot => ({
+        id: newId('link'), type: 'link', ...l.box, target: l.target, border: l.border, fileRef: l.fileRef,
+      }))];
+      found = true;
+    }
+
+    if (!found) return;
+    this.state = { ...this.state, annots };
+    this.emit({ kind: 'all' });
+  }
+
   /** True when this page's links were read back in, so the saved file may replace them. */
   hasAdoptedLinks(pageId: string): boolean {
     return this.adoptedLinks.has(pageId);
@@ -847,8 +930,13 @@ export class EditorDoc extends EventTarget {
 
   // --- page edits (each is its own undo step) ---------------------------------
 
-  /** Adds pages; `notes` are comments already in those pages, by source index. */
-  insertPages(at: number, pages: Omit<PageRef, 'id'>[], notes?: Map<number, NoteAnnot[]>): PageRef[] {
+  /**
+   * Adds pages; `notes` are comments already in those pages, by source index.
+   * `commit: false` leaves the history to the caller, for pages that still have
+   * something to pick up once they are in: one undo step then covers the pages
+   * and what came with them, and redo brings both back.
+   */
+  insertPages(at: number, pages: Omit<PageRef, 'id'>[], notes?: Map<number, NoteAnnot[]>, options: { commit?: boolean } = {}): PageRef[] {
     const created = pages.map((p) => ({ ...p, id: newId('p') }));
     const list = [...this.state.pages];
     list.splice(at, 0, ...created);
@@ -856,7 +944,7 @@ export class EditorDoc extends EventTarget {
     this.adoptNotes(created, notes);
     this.emit({ kind: 'pages' });
     this.emit({ kind: 'annots', pageIds: created.map((p) => p.id) });
-    this.commit();
+    if (options.commit !== false) this.commit();
     return created;
   }
 
