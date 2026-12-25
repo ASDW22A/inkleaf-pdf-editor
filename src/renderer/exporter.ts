@@ -56,7 +56,7 @@ import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, neares
 import { placementsOn } from './placement';
 import { decorMarks } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
-import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, DocInfo, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
 
@@ -1707,12 +1707,42 @@ function dropDeadLinks(out: PDFDocument): void {
   }
 }
 
-async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null): Promise<ExportResult> {
+/**
+ * The document's own properties, written where a reader looks for them.
+ *
+ * Each value goes in as a UTF-16 hex string rather than a PDFDocEncoding one,
+ * so a title or an author in Arabic, Hindi or Chinese is the title a reader
+ * shows and not a save that stops on the first letter it cannot write. A field
+ * that was cleared is taken out of the dictionary instead of being written
+ * empty: an empty string is a blank line in every reader's properties window,
+ * which is not the same as the file saying nothing.
+ */
+function writeInfo(out: PDFDocument, info: DocInfo) {
+  // pdf-lib keeps the information dictionary behind a private method; it is
+  // the one place a property can be taken out of, so it is reached the way
+  // own-marks.ts reaches it
+  const dict = (out as unknown as { getInfoDict(): PDFDict }).getInfoDict();
+  const put = (key: string, value: string | null) => {
+    const name = PDFName.of(key);
+    const text = value?.trim();
+    if (text) dict.set(name, PDFHexString.fromText(text));
+    else dict.delete(name);
+  };
+  put('Title', info.title);
+  put('Author', info.author);
+  put('Subject', info.subject);
+  put('Keywords', info.keywords);
+}
+
+async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null, info: DocInfo | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
   // the document's own language, in the catalog where a reader looks for it.
   // A document with none says nothing, rather than carrying the last file's.
   if (lang) out.catalog.set(PDFName.of('Lang'), PDFString.of(lang));
   else out.catalog.delete(PDFName.of('Lang'));
+  // and its own title, author, subject and keywords, in the information
+  // dictionary: the properties window of every reader shows these
+  if (info) writeInfo(out, info);
   if (options.dropSignatureBoxes) hideSignatureBoxes(out);
   out.setProducer('InkLeaf PDF');
   out.setModificationDate(new Date());
@@ -1837,7 +1867,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       writeAttachments(out, doc);
       dropDeadLinks(out);
       keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang));
+      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang, doc.documentInfo));
       continue;
     }
 
@@ -1858,7 +1888,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
     await finishPages(out, pages, doc, writer);
     dropDeadLinks(out);
     keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-    const result = await finish(out, writer, warnings, true, options, doc.lang);
+    const result = await finish(out, writer, warnings, true, options, doc.lang, doc.documentInfo);
     if (formsWriter) result.warnings = [...new Set([...result.warnings, ...(formsWriter as Writer).warnings])];
     results.push(result);
   }

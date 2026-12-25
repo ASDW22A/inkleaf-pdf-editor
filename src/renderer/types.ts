@@ -524,6 +524,19 @@ export interface Attachment {
   description?: string;
 }
 
+/**
+ * The document's own properties: the words a reader shows in its title bar and
+ * in its own properties window. They live in the file's information
+ * dictionary, and null means the file says nothing there: a field cleared in
+ * the app is taken out of the file, not written as an empty line.
+ */
+export interface DocInfo {
+  title: string | null;
+  author: string | null;
+  subject: string | null;
+  keywords: string | null;
+}
+
 /** The undoable part of a document. */
 export interface Snapshot {
   pages: PageRef[];
@@ -547,6 +560,12 @@ export interface Snapshot {
   lang: string | null;
   /** The files attached to the document, in the order a reader lists them. */
   attachments: Attachment[];
+  /**
+   * Title, author, subject and keywords, as the file states them or as they
+   * were typed in the properties window. Written into the file's information
+   * dictionary at save, in whatever script they are in.
+   */
+  info: DocInfo;
 }
 
 export type Tool =
