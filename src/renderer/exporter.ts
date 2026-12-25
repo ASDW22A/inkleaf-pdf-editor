@@ -3,6 +3,7 @@ import { t } from '../shared/i18n';
 import fontkit from '@pdf-lib/fontkit';
 import {
   BlendMode,
+  decodePDFRawStream,
   degrees,
   LineCapStyle,
   PDFContentStream,
@@ -35,9 +36,10 @@ import {
   rgb,
   RGB,
 } from 'pdf-lib';
+import { markAlpha } from './mark-alpha';
 import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
-import { clearOwnMarks, contentsNow, describeMarks, flagMarks, INKLEAF_AUTHOR, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup } from './own-marks';
+import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup, replaceNotes, WrittenNotes } from './own-marks';
 import { namedDestinations, writeLinks } from './link-file';
 import type { LinkSpots } from './link-file';
 import { isLink } from './link-targets';
@@ -55,7 +57,7 @@ import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, neares
 import { placementsOn } from './placement';
 import { decorMarks } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
-import type { Annot, Box, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, DocInfo, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
 
@@ -329,6 +331,8 @@ class Writer {
   readonly warnings = new Set<string>();
   /** Pages given InkLeaf marks that can be read back (own-marks.ts). */
   markedPages = 0;
+  /** The comments this save writes, so a reply can point at the one it answers (own-marks.ts). */
+  readonly notes = new WrittenNotes();
 
   constructor(private out: PDFDocument, private doc: EditorDoc, private options: ExportOptions = {}) {}
 
@@ -954,7 +958,12 @@ class Writer {
         break;
       }
       case 'highlight':
-        page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color), blendMode: BlendMode.Multiply });
+        // see-through at the strength the screen shows it: a highlight is
+        // multiplied into the page, so the words under it stay readable
+        page.drawRectangle({
+          x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color),
+          opacity: markAlpha(a), blendMode: BlendMode.Multiply,
+        });
         break;
       case 'markup':
         // drawn by the reader: a text mark is a real PDF annotation
@@ -1168,7 +1177,7 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
   }
   newDrawing(page);
 
-  replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id));
+  replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id), writer.notes);
   // our own annotations make way for the marks as they are now, on a page
   // whose marks were read back in: elsewhere they are all the file has
   replaceMarkup(page, kept.filter((a): a is MarkupAnnot => a.type === 'markup'), doc.hasAdoptedMarks(ref.id));
@@ -1302,50 +1311,6 @@ function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   return notes.filter((n) => !dropped.has(n));
 }
 
-const hexColour = (hex: string) => {
-  const c = color(hex);
-  return [c.red, c.green, c.blue];
-};
-
-/**
- * Sticky notes become standard PDF comments, which every reader shows. The
- * file's own comments were read in when it was opened (and may have been
- * edited or deleted since), so the old ones are taken out first, but only on
- * pages where that happened. If the scan hadn't finished before the first
- * edit, or couldn't read a page, the file's comments are the only copy.
- */
-function replaceNotes(page: PDFPage, notes: NoteAnnot[], adopted: boolean) {
-  const ctx = page.doc.context;
-  const list = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
-  if (list && adopted) {
-    const subtype = (d: PDFDict | undefined) => d?.lookupMaybe(PDFName.of('Subtype'), PDFName)?.asString();
-    for (let i = list.size() - 1; i >= 0; i--) {
-      const annot = list.lookupMaybe(i, PDFDict);
-      const kind = subtype(annot);
-      const parent = annot?.lookupMaybe(PDFName.of('Parent'), PDFDict);
-      if (kind === '/Text' || (kind === '/Popup' && subtype(parent) === '/Text')) list.remove(i);
-    }
-  }
-  for (const n of notes) {
-    const when = PDFString.fromDate(new Date(n.created));
-    const dict = ctx.obj({
-      Type: 'Annot',
-      Subtype: 'Text',
-      Rect: [n.x, n.y, n.x + n.w, n.y + n.h],
-      Contents: PDFHexString.fromText(n.text),
-      T: PDFHexString.fromText(n.author || INKLEAF_AUTHOR),
-      C: hexColour(n.color),
-      CA: n.opacity ?? 1,
-      Name: 'Comment',
-      F: 4 | 16 | 8, // print, no zoom, no rotate: an icon that stays icon-sized
-      Open: false,
-    });
-    dict.set(PDFName.of('M'), when);
-    dict.set(PDFName.of('CreationDate'), when);
-    page.node.addAnnot(ctx.register(dict));
-  }
-}
-
 /** Form fields designed in Inkleaf become real, fillable AcroForm fields. */
 async function createFields(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, writer: Writer) {
   const wanted = pages.map((ref, i) => ({ i, fields: doc.annots(ref.id).filter((a): a is FieldAnnot => a.type === 'field') }))
@@ -1473,6 +1438,9 @@ function writeAttachments(out: PDFDocument, doc: EditorDoc) {
 
 /** Fields, bookmarks and links: things that need the finished page list of an output. */
 async function finishPages(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, writer: Writer) {
+  // every page is written now, so a reply can be pointed at the comment it
+  // answers, wherever in the file that comment sits
+  writer.notes.finish();
   await createFields(out, pages, doc, writer);
   flagMarks(out, writer.markedPages > 0);
   const refs = new Map(pages.map((p, i) => [p.id, out.getPage(i).ref] as const));
@@ -1698,12 +1666,135 @@ export class ExportRefused extends Error {}
  */
 export class CleanUpRefused extends ExportRefused {}
 
-async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null): Promise<ExportResult> {
+/**
+ * The document's own properties, written where a reader looks for them.
+ *
+ * Each value goes in as a UTF-16 hex string rather than a PDFDocEncoding one,
+ * so a title or an author in Arabic, Hindi or Chinese is the title a reader
+ * shows and not a save that stops on the first letter it cannot write. A field
+ * that was cleared is taken out of the dictionary instead of being written
+ * empty: an empty string is a blank line in every reader's properties window,
+ * which is not the same as the file saying nothing.
+ */
+function writeInfo(out: PDFDocument, info: DocInfo) {
+  // pdf-lib keeps the information dictionary behind a private method; it is
+  // the one place a property can be taken out of, so it is reached the way
+  // own-marks.ts reaches it
+  const dict = (out as unknown as { getInfoDict(): PDFDict }).getInfoDict();
+  const put = (key: string, value: string | null) => {
+    const name = PDFName.of(key);
+    const text = value?.trim();
+    if (text) dict.set(name, PDFHexString.fromText(text));
+    else dict.delete(name);
+  };
+  put('Title', info.title);
+  put('Author', info.author);
+  put('Subject', info.subject);
+  put('Keywords', info.keywords);
+}
+
+/** The five characters that cannot appear raw in XML, as what they must be written as. */
+const XML_TEXT: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+const xmlText = (value: string) => value.replace(/[&<>"']/g, (ch) => XML_TEXT[ch]);
+
+/**
+ * The four properties XMP keeps, and where each one lives in the packet: the
+ * element, and the kind of RDF list inside it (a title is an alternative, an
+ * author is a sequence).
+ */
+const XMP_FIELDS = [
+  { key: 'title', element: 'dc:title', list: 'Alt' },
+  { key: 'author', element: 'dc:creator', list: 'Seq' },
+  { key: 'subject', element: 'dc:description', list: 'Alt' },
+  { key: 'keywords', element: 'pdf:Keywords', list: 'Alt' },
+] as const;
+
+/**
+ * An XMP packet with the four properties set to what the document says, or
+ * null when this is not a packet that can be edited safely.
+ *
+ * A reader that finds an XMP packet believes it over the information
+ * dictionary, so a stale packet is a title the person set and no reader shows.
+ * Each property is therefore rebuilt where it already stands, and a property
+ * the packet never had is added in a description of its own, with the names
+ * it needs declared there. Everything else in the packet - the tool that made
+ * the file, its dates, its other metadata - is left exactly as it was.
+ */
+function xmpWithProperties(xml: string, info: DocInfo): string | null {
+  if (!/<rdf:RDF[\s>]/.test(xml) || !/<\/rdf:RDF>/.test(xml)) return null;
+  let out = xml;
+  for (const { key, element, list } of XMP_FIELDS) {
+    const value = info[key];
+    const standing = new RegExp(`<${element}(\\s[^>]*)?>[\\s\\S]*?</${element}>`).exec(out);
+    if (standing) {
+      // a cleared property is taken out, not written empty
+      const replacement = value
+        ? `<${element}><rdf:${list}><rdf:li${list === 'Alt' ? ' xml:lang="x-default"' : ''}>${xmlText(value)}</rdf:li></rdf:${list}></${element}>`
+        : '';
+      out = out.replace(standing[0], replacement);
+      continue;
+    }
+    if (!value) continue;
+    const added = `<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">`
+      + `<${element}><rdf:${list}><rdf:li${list === 'Alt' ? ' xml:lang="x-default"' : ''}>${xmlText(value)}</rdf:li></rdf:${list}></${element}>`
+      + '</rdf:Description>';
+    out = out.replace(/<\/rdf:RDF>/, `${added}</rdf:RDF>`);
+  }
+  return out;
+}
+
+/**
+ * Keeps the file's XMP packet in step with its information dictionary.
+ *
+ * Most files that come from Word, a browser or an office suite carry an XMP
+ * packet, and Acrobat and Foxit show that packet rather than the dictionary:
+ * a new title written only into the dictionary is a title those readers never
+ * show. A packet that cannot be edited safely is dropped rather than left
+ * disagreeing with the dictionary, and a file with no packet is left with
+ * none.
+ */
+function syncXmp(out: PDFDocument, info: DocInfo) {
+  const ref = out.catalog.get(PDFName.of('Metadata'));
+  if (!(ref instanceof PDFRef)) return;
+  let xml: string | null = null;
+  try {
+    const stream = out.context.lookup(ref);
+    if (stream instanceof PDFRawStream) xml = new TextDecoder('utf-8').decode(decodePDFRawStream(stream).decode());
+  } catch {
+    xml = null;
+  }
+  const next = xml === null ? null : xmpWithProperties(xml, info);
+  if (next === null) {
+    out.catalog.delete(PDFName.of('Metadata'));
+    return;
+  }
+  out.context.assign(ref, out.context.flateStream(new TextEncoder().encode(next), { Type: 'Metadata', Subtype: 'XML' }));
+}
+
+/** The document's own properties, as the save needs them. */
+interface Properties {
+  info: DocInfo;
+  /** True when they were changed in this document, so the XMP packet has to follow. */
+  edited: boolean;
+}
+
+async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null, properties: Properties | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
   // the document's own language, in the catalog where a reader looks for it.
   // A document with none says nothing, rather than carrying the last file's.
   if (lang) out.catalog.set(PDFName.of('Lang'), PDFString.of(lang));
   else out.catalog.delete(PDFName.of('Lang'));
+  // and its own title, author, subject and keywords, in the information
+  // dictionary: the properties window of every reader shows these
+  // only when they were changed here: a file that came with its own strings
+  // keeps them exactly as they are, byte for byte, and a title this code reads
+  // with the wrong encoding cannot be written back as something else
+  if (properties?.edited) {
+    writeInfo(out, properties.info);
+    // the packet, where the file has one: a reader believes it over the
+    // dictionary, so it has to say the same thing
+    syncXmp(out, properties.info);
+  }
   if (options.dropSignatureBoxes) hideSignatureBoxes(out);
   out.setProducer('InkLeaf PDF');
   out.setModificationDate(new Date());
@@ -1827,7 +1918,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       await finishPages(out, pages, doc, writer);
       writeAttachments(out, doc);
       keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang));
+      results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang, { info: doc.documentInfo, edited: doc.propertiesEdited }));
       continue;
     }
 
@@ -1847,7 +1938,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
     for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
     await finishPages(out, pages, doc, writer);
     keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
-    const result = await finish(out, writer, warnings, true, options, doc.lang);
+    const result = await finish(out, writer, warnings, true, options, doc.lang, { info: doc.documentInfo, edited: doc.propertiesEdited });
     if (formsWriter) result.warnings = [...new Set([...result.warnings, ...(formsWriter as Writer).warnings])];
     results.push(result);
   }

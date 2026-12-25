@@ -4,11 +4,11 @@ import { t } from '../shared/i18n';
 import { annotBounds, downThePage, newId } from './geometry';
 import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
-import { hideDeleted, otherMarksIn } from './other-marks';
-import { readOwnMarks } from './own-marks';
+import { hideAnnotations, otherMarksIn } from './other-marks';
+import { noteFromFile, readNoteOpacities, readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
-import type { Annot, Attachment, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import type { Annot, Attachment, Box, Decor, DocInfo, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 import { logCaught } from './debug-log';
 import { measureText } from './fonts';
 
@@ -53,6 +53,9 @@ export interface Protection {
 }
 
 export const NO_DECOR: Decor = { watermark: null, background: null, numbers: null, header: null, footer: null };
+
+/** A document that says nothing about itself in its information dictionary. */
+export const NO_INFO: DocInfo = { title: null, author: null, subject: null, keywords: null };
 
 /** How a page's marks move when the page is given a new size: the scale, and the shift that centres them. */
 interface Fit {
@@ -123,7 +126,7 @@ export class EditorDoc extends EventTarget {
   /** How the original was locked, when the file itself was encrypted: what a copy keeps. */
   protection: Protection | null = null;
 
-  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [] };
+  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [], info: NO_INFO };
   /** Changes outside the undo history (OCR adds a text layer to a source). */
   private sourceEdits = 0;
   private sourceEditsSaved = 0;
@@ -141,6 +144,11 @@ export class EditorDoc extends EventTarget {
   private adoptedMarks = new Set<string>();
   /** Other apps' marks as they were in the file, by page id (other-marks.ts). */
   private othersFound = new Map<string, OtherAnnot[]>();
+  /**
+   * The file's own text-mark annotations (own-marks.ts), which the reader must
+   * not draw: the marks are drawn here instead, at the same strength.
+   */
+  private ownAnnotations = new Set<string>();
   /** Pages whose links were read back from the file (link-targets.ts): the exporter replaces them. */
   private adoptedLinks = new Set<string>();
   /** The file's own links as they were, by page id, so a deleted one can go on save. */
@@ -153,6 +161,8 @@ export class EditorDoc extends EventTarget {
   private projections = new Map<string, { key: string; pdf: PDFDocumentProxy }>();
   private savedAt!: Snapshot;
   private openedAt!: Snapshot;
+  /** The properties the file came with, to tell a save what was changed here. */
+  private openedInfo!: DocInfo;
 
   static async open(bytes: Uint8Array, name: string, path: string | null): Promise<EditorDoc> {
     const doc = new EditorDoc();
@@ -161,9 +171,13 @@ export class EditorDoc extends EventTarget {
     const source = await doc.addSource(bytes, name);
     doc.mainSource = source.id;
     doc.state.pages = source.pages.map((_, index) => ({ id: newId('p'), src: source.id, index, rotation: 0 }));
-    // the file's own language, so the properties panel shows what the file
-    // says rather than a guess, and saving it again keeps it
-    doc.state.lang = await languageOf(bytes);
+    // the file's own language and its own properties, so the properties panel
+    // shows what the file says rather than a guess, and saving it again keeps
+    // both
+    const properties = await propertiesOf(bytes);
+    doc.state.lang = properties.lang;
+    doc.state.info = properties.info;
+    doc.openedInfo = properties.info;
     // the files the PDF already carries, read from the file itself: the
     // Attachments window lists what a reader would see, and a save writes them
     // back, so attaching one and saving again doesn't quietly drop the rest
@@ -254,8 +268,9 @@ export class EditorDoc extends EventTarget {
       // their marks sit under ours, as they do in the file
       annots[page.id] = [...theirs, ...mine, ...(annots[page.id] ?? [])];
     }
+    for (const id of own?.annotations ?? []) this.ownAnnotations.add(id);
     this.state = { ...this.state, annots, ...(own?.decor ? { decor: own.decor } : {}) };
-    if (others.size) hideDeleted(source.pdf, () => this.deletedOthers());
+    if (others.size || this.ownAnnotations.size) hideAnnotations(source.pdf, () => this.hiddenAnnotations());
     this.resetHistory();
     this.emit({ kind: 'all' });
   }
@@ -354,6 +369,13 @@ export class EditorDoc extends EventTarget {
   }
 
   /** Other apps' marks deleted from the main file, by their object there. */
+  /** Everything pdf.js must leave out of its drawing of the page (other-marks.ts). */
+  hiddenAnnotations(): Set<string> {
+    const hidden = this.deletedOthers();
+    for (const id of this.ownAnnotations) hidden.add(id);
+    return hidden;
+  }
+
   deletedOthers(): Set<string> {
     const present = new Set<string>();
     for (const list of Object.values(this.state.annots)) for (const a of list) if (a.type === 'other') present.add(a.fileRef);
@@ -383,32 +405,26 @@ export class EditorDoc extends EventTarget {
     await Promise.all(source.pages.map(async (_, index) => {
       try {
         const page = await source.pdf.getPage(index + 1);
-        const annots = (await page.getAnnotations({ intent: 'display' })) as {
-          subtype?: string; rect?: number[]; contentsObj?: { str?: string }; titleObj?: { str?: string };
-          id?: string; inReplyTo?: string | null;
-          color?: Uint8ClampedArray | null; modificationDate?: string | null; creationDate?: string | null;
-        }[];
-        const notes = annots.filter((a) => a.subtype === 'Text' && a.rect).map((a): NoteAnnot => {
-          const [x0, y0, x1, y1] = a.rect!;
-          const c = a.color && a.color.length >= 3 ? a.color : [255, 209, 102];
-          return {
-            id: newId('note'),
-            type: 'note',
-            // our icon is a fixed 20 pt square, anchored at the note's top-left
-            x: Math.min(x0, x1), y: Math.max(y0, y1) - 20, w: 20, h: 20,
-            text: a.contentsObj?.str ?? '',
-            author: a.titleObj?.str ?? '',
-            color: `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`,
-            created: parsePdfDate(a.creationDate ?? a.modificationDate) ?? Date.now(),
-            ...(a.id ? { fileRef: a.id } : {}),
-            ...(a.inReplyTo ? { replyTo: a.inReplyTo } : {}),
-          };
-        });
+        const annots = (await page.getAnnotations({ intent: 'display' })) as (Parameters<typeof noteFromFile>[0] & { subtype?: string })[];
+        // a comment as the file has it: its words, its author, the comment it
+        // replies to and the review state it carries (own-marks.ts)
+        const notes = annots.filter((a) => a.subtype === 'Text' && a.rect).map((a) => noteFromFile(a));
         if (notes.length) found.set(index, notes);
       } catch {
         // a page whose annotations can't be read just has no notes for us
       }
     }));
+    // A comment's icon is as solid as it was saved, and that is its own
+    // constant opacity: pdf.js doesn't hand /CA over for a comment, so the
+    // file is read for it (own-marks.ts)
+    const all = [...found.values()].flat();
+    if (all.length) {
+      const solid = await readNoteOpacities(source.bytes);
+      for (const n of all) {
+        const ca = n.fileRef ? solid.get(n.fileRef) : undefined;
+        if (ca !== undefined) n.opacity = ca;
+      }
+    }
     return found;
   }
 
@@ -739,10 +755,46 @@ export class EditorDoc extends EventTarget {
    * document unsaved, it is undone with the rest, and it reaches the file's
    * catalog when the file is saved.
    */
-  setLang(code: string | null) {
+  setLang(code: string | null, commit = true) {
     if (this.state.lang === code) return;
     this.state.lang = code;
-    this.commit();
+    if (commit) this.commit();
+  }
+
+  /** Title, author, subject and keywords, as the properties window shows them. */
+  get documentInfo(): DocInfo {
+    return this.state.info;
+  }
+
+  /**
+   * True when the properties were changed here rather than read from the file.
+   * Only a change is written: a save leaves the file's own information
+   * dictionary and XMP packet exactly as they came, so a title stored in a way
+   * this code reads with the wrong encoding is never written back as garbage.
+   */
+  get propertiesEdited(): boolean {
+    return this.state.info !== this.openedInfo;
+  }
+
+  /**
+   * Sets any of the document's own properties. A change like any other: it
+   * makes the document unsaved, it is undone with the rest, and it reaches the
+   * file's information dictionary when the file is saved. An empty value is
+   * the field taken out of the file, not an empty line left in it.
+   */
+  setInfo(patch: Partial<DocInfo>, commit = true) {
+    const next = { ...this.state.info };
+    let changed = false;
+    for (const key of ['title', 'author', 'subject', 'keywords'] as const) {
+      if (!(key in patch)) continue;
+      const value = clean(patch[key]);
+      if (value === this.state.info[key]) continue;
+      next[key] = value;
+      changed = true;
+    }
+    if (!changed) return;
+    this.state.info = next;
+    if (commit) this.commit();
   }
 
   /** Crops pages to `box` (clipped to each page), or uncrops them with null. */
@@ -1067,7 +1119,7 @@ export class EditorDoc extends EventTarget {
   }
 
   private static same(a: Snapshot, b: Snapshot): boolean {
-    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang) return false;
+    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang || a.info !== b.info) return false;
     if (!sameFiles(a.attachments, b.attachments)) return false;
     if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
@@ -1244,15 +1296,6 @@ function sameAnswers(a: Record<string, unknown>, b: Record<string, unknown>): bo
 }
 
 /** "D:20240131120000+05'30'" → milliseconds, or null. */
-export function parsePdfDate(text: string | null | undefined): number | null {
-  const m = text?.match(/^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?([Zz+-])?(\d{2})?'?(\d{2})?/);
-  if (!m) return null;
-  const [, y, mo = '01', d = '01', hh = '00', mi = '00', ss = '00', sign, oh = '00', om = '00'] = m;
-  let ms = Date.UTC(+y, +mo - 1, +d, +hh, +mi, +ss);
-  if (sign === '+' || sign === '-') ms -= (sign === '+' ? 1 : -1) * (+oh * 60 + +om) * 60000;
-  return Number.isFinite(ms) ? ms : null;
-}
-
 /** Two boxes in the same place, to a fraction of a point. */
 function sameBox(a: Box, b: Box): boolean {
   return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
@@ -1298,16 +1341,34 @@ async function attachmentsIn(pdf: PDFDocumentProxy): Promise<Attachment[]> {
   return list;
 }
 
-/** The language a file states in its catalog (ISO 639), or null. */
-async function languageOf(bytes: Uint8Array): Promise<string | null> {
+/** A property as the file should hold it: trimmed, and null when there is nothing there. */
+function clean(value: string | null | undefined): string | null {
+  const text = value?.trim();
+  return text ? text : null;
+}
+
+/**
+ * What a file says about itself: the language in its catalog, and the title,
+ * author, subject and keywords in its information dictionary. Read from the
+ * file's own bytes, once, when it is opened.
+ */
+async function propertiesOf(bytes: Uint8Array): Promise<{ lang: string | null; info: DocInfo }> {
   try {
     const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
-    const value = pdf.catalog.get(PDFName.of('Lang'));
-    return value instanceof PDFString ? value.decodeText().trim() || null : null;
+    const stated = pdf.catalog.get(PDFName.of('Lang'));
+    return {
+      lang: stated instanceof PDFString ? clean(stated.decodeText()) : null,
+      info: {
+        title: clean(pdf.getTitle()),
+        author: clean(pdf.getAuthor()),
+        subject: clean(pdf.getSubject()),
+        keywords: clean(pdf.getKeywords()),
+      },
+    };
   } catch (err) {
-    logCaught('document.ts languageOf', err);
-    return null;
+    logCaught('document.ts propertiesOf', err);
+    return { lang: null, info: NO_INFO };
   }
 }
 

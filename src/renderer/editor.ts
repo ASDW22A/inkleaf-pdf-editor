@@ -2362,7 +2362,9 @@ export class Editor extends EventTarget {
     const base = { id, x, y, w: 0, h: 0 };
     switch (this.tool) {
       case 'highlight':
-        return { ...base, type: 'highlight', color: this.styles.highlight.color };
+        // the tool's own strength goes with the box: a highlight dragged over
+        // a picture or empty space is as see-through as one over words
+        return { ...base, type: 'highlight', color: this.styles.highlight.color, opacity: this.styles.highlight.opacity };
       case 'whiteout':
         return { ...base, type: 'whiteout', color: this.styles.whiteout.color };
       case 'shade':

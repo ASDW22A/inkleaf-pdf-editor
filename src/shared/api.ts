@@ -129,7 +129,7 @@ export interface PickedFile {
 }
 
 export type MenuCommand =
-  | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
+  | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'document-properties' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
   | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all' | 'select-all-pages'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'rotate-pages' | 'delete-pages' | 'copy-pages' | 'paste-pages' | 'underline-text' | 'strike-text' | 'squiggly-text'
@@ -240,6 +240,11 @@ export interface InkleafApi {
   packBase?: string;
 
   info(): Promise<AppInfo>;
+  /**
+   * Asks the desktop to show a notification. Present on the desktop apps only:
+   * a phone has its own way of saying a background save failed.
+   */
+  notify?(title: string, body: string): Promise<boolean>;
   /** Records that the person agreed to the terms and privacy policy. */
   agreeToTerms(): Promise<void>;
 

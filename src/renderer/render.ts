@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, leadingOf, lineDirection, lineOffsets, lineTarget, lineWidth, measureText, needsShaping, boxLines } from './fonts';
 import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, HANDLE_BORDER, HANDLE_SIZE, imageLocalSize, inkStrokes, markupPath, nearestCorner, pictureFrame, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
+import { markAlpha } from './mark-alpha';
 import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -257,7 +258,7 @@ function drawStamp(ctx: CanvasRenderingContext2D, a: StampAnnot) {
 function drawNote(ctx: CanvasRenderingContext2D, a: NoteAnnot) {
   const { x, y, w, h } = a;
   ctx.save();
-  ctx.globalAlpha *= a.opacity ?? 1;
+  ctx.globalAlpha *= markAlpha(a);
   ctx.translate(x, y + h);
   ctx.scale(w / 20, -h / 20); // draw on a 20×20 grid, y down
   ctx.shadowColor = 'rgba(0,0,0,0.25)';
@@ -423,20 +424,29 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       }
       break;
     case 'highlight':
+      // the strength it is saved at, and multiplied into the page the same way
+      // (exporter.ts Writer.draw), so what is on screen is what is in the file
+      ctx.save();
+      ctx.globalAlpha *= markAlpha(a);
+      ctx.globalCompositeOperation = 'multiply';
       ctx.fillStyle = a.color;
       ctx.fillRect(a.x, a.y, a.w, a.h);
+      ctx.restore();
       break;
     case 'markup':
       if (a.kind === 'highlight') {
         // the same half-strength fill the saved file gets, so the page on
         // screen and the page in the file are the same page
         ctx.save();
-        ctx.globalAlpha *= a.opacity ?? 0.5;
+        ctx.globalAlpha *= markAlpha(a);
         ctx.fillStyle = a.color;
         for (const l of a.lines) ctx.fillRect(l.x, l.y, l.w, l.h);
         ctx.restore();
         break;
       }
+      ctx.save();
+      // a line under or through the words is as see-through as it is saved
+      ctx.globalAlpha *= markAlpha(a);
       ctx.strokeStyle = a.color;
       ctx.lineCap = 'butt';
       ctx.lineJoin = 'miter';
@@ -447,6 +457,7 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
         s.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
         ctx.stroke();
       }
+      ctx.restore();
       break;
     case 'whiteout':
     case 'redact':

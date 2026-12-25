@@ -19,7 +19,7 @@
 
 import { t } from '../shared/i18n';
 import type { PDFContext, PDFDict as PDFDictType, PDFDocument as PDFDocumentType, PDFName as PDFNameType, PDFNumber as PDFNumberType, PDFRef as PDFRefType } from 'pdf-lib';
-import { parsePdfDate } from './document';
+import { parsePdfDate } from './pdf-date';
 import { pdfText } from './pdf-text';
 import { PDF_LIB_STEP } from './pdf';
 import { stripAttachments, stripDangerousActions, stripDocumentScripts, stripRiskyAnnotations } from './pdf-clean';
