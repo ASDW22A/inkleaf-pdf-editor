@@ -3,6 +3,7 @@
 // list of every comment in the sidebar.
 
 import { t } from '../shared/i18n';
+import { commentThreads, stateLabel } from './comment-threads';
 import type { EditorDoc } from './document';
 import { commentAuthor, Editor } from './editor';
 import { NOTE_COLORS } from './styles';
@@ -156,25 +157,42 @@ export class CommentsPanel {
       }
     });
 
-    const items: HTMLElement[] = [];
+    // every comment in page order, and the replies to each one under it, even
+    // when a reply sits on another page (comment-threads.ts): the thread in the
+    // list is the thread in the file
+    const found: { note: NoteAnnot; pageId: string; index: number }[] = [];
     doc.pages.forEach((page, index) => {
-      for (const a of doc.annots(page.id)) {
-        if (a.type !== 'note') continue;
-        const selected = this.editor.selection?.id === a.id;
-        const item = h('button', { class: `comment-item${selected ? ' selected' : ''}` },
-          h('span', { class: 'comment-dot', style: `background:${a.color}` }),
-          h('span', { class: 'comment-body' },
-            h('span', { class: 'comment-meta' }, t('{author}, page {page}', { author: a.author || t('You'), page: index + 1 })),
-            h('span', { class: `comment-text${a.text.trim() ? '' : ' empty'}` }, a.text.trim() || t('Empty comment')),
-          ));
-        item.addEventListener('click', () => {
-          if (this.editor.tool !== 'select' && this.editor.tool !== 'note') this.editor.setTool('select');
-          this.viewer.scrollToPage(page.id, false);
-          this.editor.select({ pageId: page.id, id: a.id });
-        });
-        items.push(item);
-      }
+      for (const a of doc.annots(page.id)) if (a.type === 'note') found.push({ note: a, pageId: page.id, index });
     });
+    const where = new Map(found.map((f) => [f.note, f]));
+    const items: HTMLElement[] = [];
+    for (const row of commentThreads(found.map((f) => f.note))) {
+      const a = row.note;
+      const at = where.get(a);
+      if (!at) continue;
+      const selected = this.editor.selection?.id === a.id;
+      const meta = h('span', { class: 'comment-meta' },
+        t('{author}, page {page}', { author: a.author || t('You'), page: at.index + 1 }));
+      const state = a.state
+        ? h('span', { class: 'comment-state', 'data-state': a.state.toLowerCase() }, stateLabel(a.state))
+        : null;
+      const item = h('button', {
+        class: `comment-item${selected ? ' selected' : ''}${row.depth ? ' reply' : ''}`,
+        style: `--depth:${Math.min(row.depth, 4)}`,
+      },
+        h('span', { class: 'comment-dot', style: `background:${a.color}` }),
+        h('span', { class: 'comment-body' },
+          state ? h('span', { class: 'comment-head' }, meta, state) : meta,
+          row.orphan ? h('span', { class: 'comment-orphan' }, t('Reply to a comment that is not in this document')) : null,
+          h('span', { class: `comment-text${a.text.trim() ? '' : ' empty'}` }, a.text.trim() || t('Empty comment')),
+        ));
+      item.addEventListener('click', () => {
+        if (this.editor.tool !== 'select' && this.editor.tool !== 'note') this.editor.setTool('select');
+        this.viewer.scrollToPage(at.pageId, false);
+        this.editor.select({ pageId: at.pageId, id: a.id });
+      });
+      items.push(item);
+    }
 
     this.root.replaceChildren(
       h('label', { class: 'side-field' }, h('span', { class: 'field-label' }, t('Your name on comments')), name),

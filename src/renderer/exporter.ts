@@ -39,7 +39,7 @@ import {
 import { markAlpha } from './mark-alpha';
 import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
-import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup, replaceNotes } from './own-marks';
+import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing, pdfColour, putStreamsFirst, replaceMarkup, replaceNotes, WrittenNotes } from './own-marks';
 import { namedDestinations, writeLinks } from './link-file';
 import type { LinkSpots } from './link-file';
 import { isLink } from './link-targets';
@@ -331,6 +331,8 @@ class Writer {
   readonly warnings = new Set<string>();
   /** Pages given InkLeaf marks that can be read back (own-marks.ts). */
   markedPages = 0;
+  /** The comments this save writes, so a reply can point at the one it answers (own-marks.ts). */
+  readonly notes = new WrittenNotes();
 
   constructor(private out: PDFDocument, private doc: EditorDoc, private options: ExportOptions = {}) {}
 
@@ -1175,7 +1177,7 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
   }
   newDrawing(page);
 
-  replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id));
+  replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id), writer.notes);
   // our own annotations make way for the marks as they are now, on a page
   // whose marks were read back in: elsewhere they are all the file has
   replaceMarkup(page, kept.filter((a): a is MarkupAnnot => a.type === 'markup'), doc.hasAdoptedMarks(ref.id));
@@ -1436,6 +1438,9 @@ function writeAttachments(out: PDFDocument, doc: EditorDoc) {
 
 /** Fields, bookmarks and links: things that need the finished page list of an output. */
 async function finishPages(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, writer: Writer) {
+  // every page is written now, so a reply can be pointed at the comment it
+  // answers, wherever in the file that comment sits
+  writer.notes.finish();
   await createFields(out, pages, doc, writer);
   flagMarks(out, writer.markedPages > 0);
   const refs = new Map(pages.map((p, i) => [p.id, out.getPage(i).ref] as const));
