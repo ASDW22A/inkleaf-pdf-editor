@@ -944,6 +944,50 @@ async function ocrAndCompressTest() {
   await quit(app, win);
 }
 
+/**
+ * A run of OCR is an edit like any other. The words it reads go into the
+ * source's own bytes, which used to mean Ctrl+Z could not take them back out:
+ * the only way to be rid of the text layer was to close without saving. One
+ * undo takes the whole run back now, and the file that would be saved has none
+ * of it.
+ */
+async function ocrUndoTest() {
+  console.log('\nOCR can be undone (scan.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'scan.pdf'));
+  await waitForPages(win);
+  const find = async (query) => {
+    await win.keyboard.press('Control+f');
+    await win.fill('.find-input', '');
+    await win.fill('.find-input', query);
+    await win.waitForFunction(() => /of|No matches/.test(document.querySelector('.find-count')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {});
+    const said = (await win.textContent('.find-count')).trim();
+    await win.keyboard.press('Escape');
+    return said;
+  };
+  const dirty = () => win.evaluate(() => window.__inkleaf.getDoc().dirty);
+  check('the scan has no words to find yet', /No matches/.test(await find('Booking')));
+  await win.evaluate(() => { void window.__inkleaf.run('ocr'); });
+  await win.waitForSelector('.modal .lang-chips');
+  await modalButton(win, 'Recognise text');
+  await win.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('word')), null, { timeout: 180000 });
+  check('OCR puts words in the document', /^1 of 1$/.test(await find('Booking')));
+  check('the document is unsaved work now', await dirty());
+  // one Ctrl+Z takes the whole run back: the words leave the document
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(900);
+  check('undo takes the text layer back out', /No matches/.test(await find('Booking')));
+  check('and the document is the file it opened again', !(await dirty()));
+  const file = path.join(out, 'scan-undone.pdf');
+  await save(win, file);
+  check('the file that would be saved has no text layer in it', text(file).trim() === '', text(file).trim().slice(0, 80));
+  // a real step, not a one-way discard: redo puts the words back
+  await win.evaluate(() => void window.__inkleaf.run('redo'));
+  await win.waitForTimeout(900);
+  check('redo puts the words back', /^1 of 1$/.test(await find('Booking')));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 // --- 7. auto-save and crash recovery ----------------------------------------------------
 
 async function autosaveTest() {
@@ -7560,7 +7604,7 @@ async function printWindowTest() {
 }
 
 const sections = {
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, ocrundo: ocrUndoTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
 };
 
 // ONLY=a,b runs just those sections. A name that is not a section is a
