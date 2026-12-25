@@ -2,7 +2,7 @@
 // PDF → Excel, PowerPoint, plain text, Markdown and HTML.
 
 import type { PDFDocumentProxy } from './pdf';
-import { documentStructure, Line, lineSpans, pagePicture, PageStructure, pieces, Span, toLines } from './pdf-structure';
+import { documentStructure, gapBetween, Line, lineSpans, pagePicture, pageReadsRtl, PageStructure, pieces, readingOrderOf, readsRtl, Span, toLines } from './pdf-structure';
 
 type Progress = (page: number, total: number) => void;
 
@@ -102,20 +102,23 @@ ${body}
  */
 export function pageTable(lines: Line[]): string[][] {
   type Cell = { x0: number; x1: number; text: string };
-  const rows: Cell[][] = lines.map((line) => {
+  const rows = lines.map((line) => {
     const cells: Cell[] = [];
     let current: Cell | null = null;
-    for (const p of line.pieces) {
-      const gap = current ? p.x - current.x1 : Infinity;
+    // in reading order: on a right-to-left line the first cell is drawn last
+    for (const p of readingOrderOf(line)) {
+      const gap = current ? gapBetween(current, { x0: p.x, x1: p.x + p.width }) : Infinity;
       if (!current || gap > Math.max(p.size * 1.2, 8)) {
         current = { x0: p.x, x1: p.x + p.width, text: p.str };
         cells.push(current);
       } else {
         current.text += (gap > p.size * 0.15 && !/\s$/.test(current.text) ? ' ' : '') + p.str;
-        current.x1 = p.x + p.width;
+        // a right-to-left row grows leftwards, so both edges are taken
+        current.x0 = Math.min(current.x0, p.x);
+        current.x1 = Math.max(current.x1, p.x + p.width);
       }
     }
-    return cells.map((c) => ({ ...c, text: c.text.trim() })).filter((c) => c.text);
+    return { cells: cells.map((c) => ({ ...c, text: c.text.trim() })).filter((c) => c.text), rtl: readsRtl(cells.map((c) => c.text).join('')) };
   });
 
   // Columns are the horizontal bands that table cells occupy: cells that
@@ -123,7 +126,7 @@ export function pageTable(lines: Line[]): string[][] {
   // under their heading. Only rows with several cells shape the columns, so
   // a long title line doesn't swallow the whole table.
   const bands: { x0: number; x1: number }[] = [];
-  for (const c of rows.filter((r) => r.length > 1).flat().sort((a, b) => a.x0 - b.x0)) {
+  for (const c of rows.filter((r) => r.cells.length > 1).flatMap((r) => r.cells).sort((a, b) => a.x0 - b.x0)) {
     const last = bands[bands.length - 1];
     if (last && c.x0 <= last.x1 + 3) last.x1 = Math.max(last.x1, c.x1);
     else bands.push({ x0: c.x0, x1: c.x1 });
@@ -138,10 +141,13 @@ export function pageTable(lines: Line[]): string[][] {
     });
     return best;
   };
-  return rows.filter((r) => r.length).map((r) => {
+  return rows.filter((r) => r.cells.length).map((r) => {
     const out: string[] = new Array(bands.length).fill('');
-    for (const c of r) {
-      const i = columnOf(c);
+    for (const c of r.cells) {
+      // A right-to-left row's first cell is the rightmost one on the page, and
+      // the sheet is shown right to left too (pdfToExcel), so it belongs in
+      // the first column rather than the last.
+      const i = r.rtl ? bands.length - 1 - columnOf(c) : columnOf(c);
       out[i] = out[i] ? `${out[i]} ${c.text}` : c.text;
     }
     // trailing empty cells aren't worth keeping
@@ -167,8 +173,11 @@ export async function pdfToExcel(pdf: PDFDocumentProxy, progress: Progress): Pro
   for (let n = 1; n <= pdf.numPages; n++) {
     progress(n, pdf.numPages);
     const page = await pdf.getPage(n);
-    const table = pageTable(toLines(await pieces(page)));
+    const lines = toLines(await pieces(page));
+    const table = pageTable(lines);
     const sheet = book.addWorksheet(`Page ${n}`);
+    // an Arabic page reads right to left, so its first column is on the right
+    if (pageReadsRtl(lines)) sheet.views = [{ rightToLeft: true }];
     for (const row of table) {
       const added = sheet.addRow(row.map((cell) => {
         const num = asNumber(cell);
