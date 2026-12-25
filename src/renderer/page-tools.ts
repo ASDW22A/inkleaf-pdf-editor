@@ -3,6 +3,7 @@ import { t } from '../shared/i18n';
 import { core } from './core';
 import { mightBeEncrypted } from './pdf';
 import type { EditorDoc, Protection } from './document';
+import type { PageRef } from './types';
 import type { ExportOptions, ExportResult } from './exporter';
 
 // The PDF writer is loaded the first time it's needed, not at start-up.
@@ -218,6 +219,30 @@ export async function withUnlocked<T>(
   }
 }
 
+/**
+ * Puts the pages of a file this document already holds in at `at`, and picks up
+ * what they carry on the way: their comments as editable notes (insertPages),
+ * and their own marks, other apps' marks and their links (adoptPasted), so a
+ * page that comes in this way is as editable as the page it came from.
+ */
+export async function insertSourcePages(
+  doc: EditorDoc,
+  srcId: string,
+  at: number,
+  options: { links?: boolean; then?: (created: PageRef[]) => void } = {},
+): Promise<PageRef[]> {
+  const source = doc.sources.get(srcId);
+  if (!source) return [];
+  const notes = await doc.notesIn(srcId);
+  const created = doc.insertPages(at, source.pages.map((_, i) => ({ src: srcId, index: i, rotation: 0 })), notes, { commit: false });
+  await doc.adoptPasted(srcId, created, { links: options.links });
+  // whatever the caller still has to do with these pages, before the one step
+  // that undo takes them back with
+  options.then?.(created);
+  doc.commit();
+  return created;
+}
+
 export async function insertPdfFiles(doc: EditorDoc, files: { name: string; data: Uint8Array }[], at: number) {
   let index = at;
   let added = 0;
@@ -225,11 +250,9 @@ export async function insertPdfFiles(doc: EditorDoc, files: { name: string; data
     try {
       const source = await withUnlocked(file.data, file.name, (bytes) => doc.addSource(bytes, file.name));
       if (!source) continue;
-      // comments already in that file come along as editable notes
-      const notes = await doc.notesIn(source.id);
-      doc.insertPages(index, source.pages.map((_, i) => ({ src: source.id, index: i, rotation: 0 })), notes);
-      index += source.pages.length;
-      added += source.pages.length;
+      const created = await insertSourcePages(doc, source.id, index);
+      index += created.length;
+      added += created.length;
     } catch (err) {
       toast(t('Couldn’t insert “{name}”: {message}', { name: file.name, message: (err as Error).message }), 'error', 7000);
     }

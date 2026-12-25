@@ -19,7 +19,7 @@ import { DISCORD_URL, DONATE_URL, ISSUES_URL, REDDIT_URL, REPO_URL } from '../sh
 import { isMobile, supports } from '../shared/platform';
 import { AutoSave, SaveState } from './autosave';
 import { Projections } from './projections';
-import type { Box } from './types';
+import type { Box, PageRef } from './types';
 import type { ReadingMode } from './viewer';
 import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands';
 import { ChangeDetail, EditorDoc } from './document';
@@ -42,7 +42,7 @@ import { handlesFor, newId } from './geometry';
 import { installCopyOrder } from './copy-order';
 import { Inspector } from './inspector';
 import {
-  blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
+  blankPdf, extractPages, insertBlankPage, insertPdfFiles, insertSourcePages, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
 import { logCaught } from './debug-log';
 import type { PDFPageProxy } from './pdf';
@@ -1961,12 +1961,16 @@ async function copyPages(ids: string[]) {
     return;
   }
   // where the copy goes back to: straight after the last page that was copied
-  const last = Math.max(...ids.map((id) => source.pageIndex(id)));
+  const inOrder = [...ids].sort((a, b) => source.pageIndex(a) - source.pageIndex(b));
+  const last = source.pageIndex(inOrder[inOrder.length - 1]);
   const done = await window.inkleaf.copyPages?.(bytes, ids.length, last + 1);
   if (!done?.ok) {
     toast(t('Couldn’t copy those pages.'), 'error');
     return;
   }
+  // which pages went onto the clipboard, in the order the copy has them, so a
+  // paste in this window can put their links back where they belong
+  lastCopy = { doc: source, pageIds: inOrder };
   const first = source.pageIndex(ids[0]) + 1;
   toast(ids.length === 1
     ? t('Copied page {page}.', { page: first })
@@ -1980,6 +1984,65 @@ async function copyPages(ids: string[]) {
  * thing this document has to where it came from. Nothing on the clipboard is not
  * an error: it says so and leaves the document alone.
  */
+/** The pages the last copy in this window took, in the order the copy has them. */
+let lastCopy: { doc: EditorDoc; pageIds: string[] } | null = null;
+
+/**
+ * The source a copy's pages live in, made the first time those pages are pasted
+ * here and used again after that: a second paste of the same copy adds pages,
+ * not another file called "Copied pages.pdf" to the document.
+ */
+const pastedSources = new WeakMap<EditorDoc, Map<string, string>>();
+
+function clipFingerprint(data: Uint8Array): string {
+  // enough to tell one copy from another: its length, and a hash of the bytes
+  // sampled across it, which is all a clipboard needs to be recognised by
+  let h = 0x811c9dc5;
+  const step = Math.max(1, Math.floor(data.length / 2048));
+  for (let i = 0; i < data.length; i += step) {
+    h ^= data[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${data.length}:${h.toString(36)}`;
+}
+
+async function pastedSource(target: EditorDoc, clip: { data: Uint8Array; name: string }): Promise<string> {
+  let known = pastedSources.get(target);
+  if (!known) {
+    known = new Map();
+    pastedSources.set(target, known);
+  }
+  const key = clipFingerprint(clip.data);
+  const had = known.get(key);
+  if (had && target.sources.has(had)) return had;
+  const source = await target.addSource(clip.data, clip.name);
+  known.set(key, source.id);
+  return source.id;
+}
+
+/**
+ * Puts the links of a copied run of pages back on the pages they came with. A
+ * link that pointed at another page of the same copy now opens that page as it
+ * sits in this document; one that pointed at a page left behind is left out,
+ * because there is nothing here for it to open, and a link-shaped annotation
+ * that opens nothing is a trap; a web or email address comes across as it is.
+ */
+function repasteLinks(target: EditorDoc, from: readonly string[], created: readonly PageRef[]) {
+  const to = new Map(from.map((pageId, i) => [pageId, created[i]?.id] as const));
+  created.forEach((page, i) => {
+    for (const annot of target.annots(from[i]) ?? []) {
+      if (annot.type !== 'link') continue;
+      if (annot.target.kind === 'page') {
+        const landed = to.get(annot.target.pageId);
+        if (!landed) continue;
+        target.addAnnot(page.id, { ...annot, id: newId('link'), target: { ...annot.target, pageId: landed } });
+      } else {
+        target.addAnnot(page.id, { ...annot, id: newId('link') });
+      }
+    }
+  });
+}
+
 async function pastePages() {
   if (!doc) return;
   const clip = await window.inkleaf.pastePages?.();
@@ -1988,10 +2051,29 @@ async function pastePages() {
     return;
   }
   const target = doc;
-  const before = target.pages.length;
   const at = Math.min(Math.max(0, Math.round(Number(clip.after) || 0)), target.pages.length);
-  await withBusy(t('Pasting pages…'), () => insertPdfFiles(target, [{ name: clip.name, data: clip.data }], at));
-  if (target.pages.length > before && target === doc) viewer.scrollToPage(target.pages[Math.min(at, target.pages.length - 1)].id);
+  // a copy taken from this very document knows where each page came from, so
+  // the links between the copied pages can be put back on the pages they came
+  // with rather than left pointing at the ones they were copied from
+  const from = lastCopy && lastCopy.doc === target && lastCopy.pageIds.length === clip.count ? lastCopy.pageIds : null;
+  let created: PageRef[] = [];
+  try {
+    created = await withBusy(t('Pasting pages…'), async () => {
+      const srcId = await pastedSource(target, clip);
+      return insertSourcePages(target, srcId, at, {
+        links: !from,
+        then: from ? (pages) => repasteLinks(target, from, pages) : undefined,
+      });
+    });
+  } catch (err) {
+    toast(t('Couldn’t insert “{name}”: {message}', { name: clip.name, message: (err as Error).message }), 'error', 7000);
+    return;
+  }
+  if (!created.length || target !== doc) return;
+  // what came in is what the panel shows as picked, so the next thing done to
+  // "the pages" is done to these
+  viewer.scrollToPage(created[0].id);
+  thumbs.select(created.map((p) => p.id));
 }
 
 thumbs.addEventListener('delete', (e) => deletePages((e as CustomEvent<string[]>).detail));

@@ -1660,6 +1660,53 @@ export class ExportRefused extends Error {}
  */
 export class CleanUpRefused extends ExportRefused {}
 
+/**
+ * Links that lead nowhere. Copying some pages out of a file keeps the links
+ * drawn on them, but a link that pointed at a page left behind loses its
+ * destination on the way: what is left is an annotation shaped like a link that
+ * opens nothing, which some readers warn about and which a reader can neither
+ * follow nor repair. Such a link is left out of the file; a link that lands on
+ * a page of this file, or that opens a web address or a file, stays exactly as
+ * it is. A destination this cannot be sure about is left alone rather than
+ * guessed at.
+ */
+function dropDeadLinks(out: PDFDocument): void {
+  const live = new Set(out.getPages().map((page) => page.ref.toString()));
+  const lands = (dest: unknown): boolean => {
+    const value = dest instanceof PDFRef ? out.context.lookup(dest) : dest;
+    // a destination is [page /Fit] and the like; a name or a string is looked
+    // up in a tree of names this pass does not follow, so it is left alone
+    if (!(value instanceof PDFArray) || value.size() === 0) return true;
+    const first = value.get(0);
+    if (first instanceof PDFRef) return live.has(first.toString());
+    // nothing at all where the page should be: the page it named is gone
+    return false;
+  };
+  for (const page of out.getPages()) {
+    const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!annots) continue;
+    const kept: unknown[] = [];
+    let dropped = false;
+    for (const entry of annots.asArray()) {
+      const annot = entry instanceof PDFRef ? out.context.lookupMaybe(entry, PDFDict) : entry instanceof PDFDict ? entry : undefined;
+      const link = annot?.lookupMaybe(PDFName.of('Subtype'), PDFName)?.toString() === '/Link';
+      const action = link ? annot?.lookupMaybe(PDFName.of('A'), PDFDict) : undefined;
+      const kind = action?.get(PDFName.of('S'))?.toString();
+      const gone = link && (
+        // a link whose destination lost its page
+        (annot?.get(PDFName.of('Dest')) !== undefined && !lands(annot.get(PDFName.of('Dest'))))
+        // a jump written as an action: same destination, same question
+        || (kind === '/GoTo' && !lands(action?.get(PDFName.of('D'))))
+      );
+      if (gone) dropped = true;
+      else kept.push(entry);
+    }
+    if (!dropped) continue;
+    if (kept.length) page.node.set(PDFName.of('Annots'), out.context.obj(kept as Parameters<typeof out.context.obj>[0]));
+    else page.node.delete(PDFName.of('Annots'));
+  }
+}
+
 async function finish(out: PDFDocument, writer: Writer, warnings: string[], needsCleanUp: boolean, options: ExportOptions, lang: string | null = null): Promise<ExportResult> {
   if (typeof CompressionStream !== 'undefined') await compressNewContent(out);
   // the document's own language, in the catalog where a reader looks for it.
@@ -1788,6 +1835,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
       for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
       await finishPages(out, pages, doc, writer);
       writeAttachments(out, doc);
+      dropDeadLinks(out);
       keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
       results.push(await finish(out, writer, warnings, !unchanged, options, doc.lang));
       continue;
@@ -1808,6 +1856,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
     for (const page of copiedPages) out.addPage(page);
     for (let i = 0; i < pages.length; i++) await decoratePage(out.getPage(i), pages[i], doc, writer);
     await finishPages(out, pages, doc, writer);
+    dropDeadLinks(out);
     keepVersion(out, [...new Set(pages.map((p) => p.src))].map(bytesFor));
     const result = await finish(out, writer, warnings, true, options, doc.lang);
     if (formsWriter) result.warnings = [...new Set([...result.warnings, ...(formsWriter as Writer).warnings])];
