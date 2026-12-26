@@ -170,13 +170,22 @@ pub(crate) fn encode_jpeg(pixels: &[u8], w: usize, h: usize, ch: usize, quality:
 const SCAN_PIXELS: usize = 1240 * 1754;
 
 fn looks_like_photo(pixels: &[u8], ch: usize) -> bool {
+    // One channel can hold only 32 distinct values once the lowest three bits
+    // are dropped, so the count that tells a photo from flat artwork has to be
+    // scaled to what the channel can hold. With the colour count here no
+    // greyscale picture could ever be a photo: a greyscale photo was read as a
+    // scan and written out as a JPEG at the Light level's quality - the same
+    // damage 14a28e0 took out for colour, and against the line the window
+    // shows. A greyscale photo reaches nearly all 32; a two-tone scan, a line
+    // drawing or a screenshot a handful.
+    let enough: usize = if ch == 1 { 24 } else { 600 };
     let mut seen = std::collections::HashSet::new();
     let step = (pixels.len() / ch / 4000).max(1);
     for px in pixels.chunks_exact(ch).step_by(step) {
         // ignore the lowest bits so noise doesn't count as new colours
         let key: Vec<u8> = px.iter().map(|v| v >> 3).collect();
         seen.insert(key);
-        if seen.len() > 600 {
+        if seen.len() > enough {
             return true;
         }
     }
@@ -575,6 +584,20 @@ mod tests {
             })
             .collect();
         assert!(looks_like_photo(&noisy, 3));
+        // a greyscale photo: a smooth ramp with a little noise, so nearly every
+        // one of the 32 levels it can hold is there
+        let grey: Vec<u8> = (0..300 * 300)
+            .map(|i| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (((i / 300) * 255 / 300) as u8).wrapping_add((x >> 29) as u8)
+            })
+            .collect();
+        assert!(looks_like_photo(&grey, 1), "a greyscale photo has to count as one");
+        // a two-tone scan of text: paper and ink, and nothing in between
+        let scan: Vec<u8> = (0..300 * 300).map(|i| if ((i / 3600) & 1) == 0 { 255 } else { 0 }).collect();
+        assert!(!looks_like_photo(&scan, 1), "a two-tone scan is not a photo");
     }
 
     /// A scanned page of text, stored losslessly at 300 dpi: white paper, grey lines of "ink".

@@ -119,7 +119,16 @@ export async function pieces(page: PDFPageProxy): Promise<Piece[]> {
     // pdf.js bridges gaps with space-only items as wide as the gap; the gap
     // itself is what tells words and table columns apart, so skip them
     if (!('str' in item) || !item.str.trim()) return;
-    const [a, b, , d, e, f] = item.transform as number[];
+    // An XFA form's words come out of pdf.js's own layout of the form rather
+    // than off the page, so they carry no place on it: no transform, no
+    // width. Reading the transform of one threw "undefined is not iterable",
+    // which ended every export of every XFA file - Word, Excel and PowerPoint
+    // alike - with that message in a dialog. There is nothing to place, so
+    // they are left out; the app turns converting an XFA form away with a
+    // sentence the person can act on (app.ts).
+    const transform = (item as { transform?: number[] }).transform;
+    if (!Array.isArray(transform) || transform.length < 6) return;
+    const [a, b, , d, e, f] = transform;
     if (Math.abs(b) > 0.01 * Math.abs(a)) return; // turned text: skip
     const style = content.styles[item.fontName];
     const font = facts.get(item.fontName);

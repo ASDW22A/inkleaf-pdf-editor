@@ -70,6 +70,8 @@
     "test:zoom-settle": "node scripts/build.mjs && xvfb-run -a node tests/zoom-settle.mjs",
     "test:text-grows": "node scripts/build.mjs && xvfb-run -a node tests/text-grows.mjs",
     "test:compress-ladder": "node scripts/build.mjs && xvfb-run -a node tests/compress-ladder.mjs",
+    "test:compress-light": "node scripts/build.mjs && xvfb-run -a node tests/compress-light-photo.mjs",
+    "test:export-pages": "node scripts/build.mjs && xvfb-run -a node tests/export-pages-without-text.mjs",
     "test:ghost-marks": "node scripts/build.mjs && xvfb-run -a node tests/ghost-marks.mjs",
     "test:watermark": "node scripts/build.mjs && xvfb-run -a node tests/watermark-window.mjs",
     "test:panels-wired": "node scripts/build.mjs && xvfb-run -a node tests/panels-wired.mjs",
