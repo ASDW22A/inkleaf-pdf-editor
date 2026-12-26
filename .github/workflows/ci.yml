@@ -292,6 +292,11 @@ jobs:
       - name: What the printer row says about the printer
         run: npm run test:print-printer-state
 
+      # a page bigger than the paper keeps its edges only on screen: the facts
+      # line says how much of it the paper will cut off
+      - name: A page bigger than the paper
+        run: npm run test:print-bigger-than-paper
+
       # /e is the printing preferences and /p is the properties: the whole
       # difference between the two windows a driver has
       - name: The switch each printer window is opened with

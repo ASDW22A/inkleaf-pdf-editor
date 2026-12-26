@@ -14,7 +14,7 @@ import { pageRange } from './page-range';
 import { loadPdf, type PDFDocumentProxy } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
-  clampGrid, scaledPages, usesInches, type PagePicture, type PrintSettings,
+  clampGrid, scaleFor as pageScale, scaledPages, usesInches, type PagePicture, type PrintSettings,
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
@@ -655,6 +655,7 @@ async function choosePages(
       // the picture the page was drawn from, for anyone checking what it shows
       sheet.dataset.src = url;
       previewSize.textContent = '';
+      showFacts();
       return;
     }
     // laid out on paper: the sheet this page lands on, as it will print
@@ -683,6 +684,7 @@ async function choosePages(
     previewSize.textContent = t('{count, plural, one {# sheet} other {# sheets}} of {paper}, {orientation}', {
       count: plan.sheets.length, paper: plan.paper.name, orientation: plan.paper.landscape ? t('landscape') : t('portrait'),
     });
+    showFacts();
   };
 
   /** What the page on paper is, and the paper it is going on. */
@@ -695,15 +697,47 @@ async function choosePages(
     return turned ? { w: mm[1] * 72 / 25.4, h: mm[0] * 72 / 25.4 } : { w: mm[0] * 72 / 25.4, h: mm[1] * 72 / 25.4 };
   };
 
+  /** How much of the page on show the paper will cut off, in points: the page
+   * is drawn into its place on the sheet and everything past that place is
+   * clipped, so a page bigger than the sheet loses its edges without a word
+   * unless the window says so. Null when nothing is cut. */
+  const cutOff = (): { w: number; h: number } | null => {
+    if (isPlain(settings)) return null;
+    const size = pages.size(shown) ?? shapes[shown];
+    if (!size) return null;
+    const sizes = Array.from({ length: total() }, (_, i) => pages.size(i) ?? shapes[i] ?? { w: 595, h: 842 });
+    const plan = planSheets(chosen, settings, sizes);
+    const cellW = ((plan.paper.w - plan.margin.left - plan.margin.right - plan.gap * (plan.cols - 1)) / plan.cols) * 72 / 25.4;
+    const cellH = ((plan.paper.h - plan.margin.top - plan.margin.bottom - plan.gap * (plan.rows - 1)) / plan.rows) * 72 / 25.4;
+    // the same two decisions drawSheet makes: a page lying the other way is
+    // turned, and the scale is the one the settings chose for this page
+    const turned = settings.autoRotate && (size.w > size.h) !== (cellW > cellH);
+    const boxW = turned ? size.h : size.w, boxH = turned ? size.w : size.h;
+    const k = pageScale(settings, shown, scaledPages(settings, total()), boxW, boxH, cellW, cellH);
+    const overW = Math.max(0, boxW * k - cellW), overH = Math.max(0, boxH * k - cellH);
+    // under a millimetre is nothing anyone sees on paper
+    if (overW * 25.4 / 72 < 1 && overH * 25.4 / 72 < 1) return null;
+    return { w: overW, h: overH };
+  };
   const showFacts = () => {
     const size = pages.size(shown) ?? shapes[shown] ?? { w: 595, h: 842 };
     const inches = usesInches(settings.paper === 'auto' ? localPaper() : settings.paper);
     const one = (pt: number) => (inches ? (Math.round((pt / 72) * 100) / 100).toString() : (Math.round((pt / 72) * 25.4 * 10) / 10).toString());
     const unit = inches ? t('inch') : t('mm');
     const sheetSize = paperMm();
-    facts.textContent = sheetSize
+    const base = sheetSize
       ? t('Document: {w} × {h} {unit} · Paper: {pw} × {ph} {unit}', { w: one(size.w), h: one(size.h), pw: one(sheetSize.w), ph: one(sheetSize.h), unit })
       : t('Document: {w} × {h} {unit}', { w: one(size.w), h: one(size.h), unit });
+    // a page bigger than the paper keeps its edges on screen only: what the
+    // printer would lose is said here, before it is lost
+    const cut = cutOff();
+    const amount = (pt: number) => (inches
+      ? String(Math.max(1, Math.round((pt / 72) * 10) / 10))
+      : String(Math.max(1, Math.round((pt / 72) * 25.4))));
+    facts.textContent = !cut ? base
+      : cut.w > 0 && cut.h > 0 ? `${base} · ${t('Larger than the paper: {w} × {h} {unit} of this page will be cut off.', { w: amount(cut.w), h: amount(cut.h), unit })}`
+        : cut.w > 0 ? `${base} · ${t('Larger than the paper: {w} {unit} will be cut off the side of this page.', { w: amount(cut.w), unit })}`
+          : `${base} · ${t('Larger than the paper: {h} {unit} will be cut off the top and bottom of this page.', { h: amount(cut.h), unit })}`;
   };
 
   const goTo = (index: number) => {
