@@ -2900,9 +2900,16 @@ async function printLayoutTest() {
     return p;
   };
   const note = () => win.textContent('.print-paper-note');
+  // the preview describes one sheet at a time: "Sheet 1 of 2 - pages 1, 2 -
+  // Letter, landscape", and "Side 1 of 2 - sheet 1, front - pages blank, 1"
+  // for a booklet. The count is the "of N", and the pages are what that sheet
+  // holds - so read those two facts rather than the shape of the sentence.
+  const sheetsIn = (text) => Number((String(text).match(/(?:Sheet|Side) \d+ of (\d+)/) ?? [])[1] ?? 0);
+  const pagesIn = (text) => ((String(text).match(/pages ([^\u00b7]+)/) ?? [])[1] ?? '').trim();
   const waitSheets = (n) => win.waitForFunction((n) => {
-    const note = document.querySelector('.print-paper-note')?.textContent ?? '';
-    return new RegExp(`^${n} sheets? of`).test(note) && !!document.querySelector('.print-page[data-page]');
+    const text = document.querySelector('.print-paper-note')?.textContent ?? '';
+    const m = text.match(/(?:Sheet|Side) \d+ of (\d+)/);
+    return !!m && Number(m[1]) === n && !!document.querySelector('.print-page[data-page]');
   }, n, { timeout: 15000 }).then(() => true, () => false);
 
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
@@ -2926,15 +2933,17 @@ async function printLayoutTest() {
   // two pages side by side: two across, one down
   await grid(2, 1);
   check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await note()));
-  check('and says so', /2 sheets/.test(await note()), await note());
+  check('and the first sheet holds pages 1 and 2', pagesIn(await note()) === '1, 2' && sheetsIn(await note()) === 2, await note());
   check('two pages a sheet turn the paper sideways', /landscape/.test(await note()));
   if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
 
   await grid(2, 2);
-  check('four pages per sheet fit 3 pages on 1 sheet', await waitSheets(1), String(await note()));
+  check('four pages per sheet fit 3 pages on 1 sheet',
+    (await waitSheets(1)) && sheetsIn(await note()) === 1 && pagesIn(await note()) === '1, 2, 3, blank', await note());
 
   await win.check('.print-booklet');
-  check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2), String(await note()));
+  check('a booklet of 3 pages takes 2 sides (one left blank)',
+    (await waitSheets(2)) && sheetsIn(await note()) === 2 && /front/.test(await note()) && pagesIn(await note()) === 'blank, 1', await note());
   check('the booklet tip says how to print it', await win.locator('.print-booklet-hint').isVisible());
   check('pages per sheet is off for a booklet', await win.locator('.print-across').isDisabled() && await win.locator('.print-down').isDisabled());
   if (shots) await win.screenshot({ path: path.join(shots, 'print-booklet.png') });
@@ -2948,7 +2957,8 @@ async function printLayoutTest() {
   await win.selectOption('.print-margins', 'custom');
   check('custom margins show their boxes', await win.locator('.print-margins-custom').isVisible());
   check('A4 margins are in millimetres', (await win.textContent('.print-margins-custom .print-unit')) === 'mm');
-  check('landscape A4 shows 3 sheets', await waitSheets(3), String(await note()));
+  check('landscape A4 shows 3 sheets',
+    (await waitSheets(3)) && sheetsIn(await note()) === 3 && /A4/.test(await note()) && /landscape/.test(await note()), await note());
   const shape = await win.evaluate(() => { const c = document.querySelector('.print-page'); return c.width / c.height; });
   check('each sheet is A4 turned sideways', Math.abs(shape - 297 / 210) < 0.02, shape.toFixed(3));
 
