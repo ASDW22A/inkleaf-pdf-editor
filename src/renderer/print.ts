@@ -19,6 +19,7 @@ import {
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
 import { choiceList, h, icon, modal, type ModalHandle } from './ui';
+import { flipPicture, setFlipPictureMode } from './print-flip-art';
 
 /** How a page number is written in this window: one place, so the counter,
  * the progress line and the page field never disagree, and so changing the
@@ -862,6 +863,9 @@ async function choosePages(
     onChange: () => { readSettings(); writePrinterSettings(); void drawPage(); },
   });
   duplex.el.classList.add('print-duplex');
+  // the picture that explains the flip sits beside the flip choice, and the panel
+  // that is not the current choice is dimmed rather than taken away
+  const flipArt = flipPicture(t('Fold'), duplex.value());
   const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'number', min: '0', step: '0.5', 'aria-label': label }) as HTMLInputElement;
   const mTop = side('print-margin-top', t('Top margin'));
   const mBottom = side('print-margin-bottom', t('Bottom margin'));
@@ -901,6 +905,7 @@ async function choosePages(
     margins.value = settings.margins;
     pageScaling.value = settings.pageScaling;
     duplex.set(settings.duplex);
+    setFlipPictureMode(flipArt, settings.duplex);
     autoRotate.checked = settings.autoRotate;
     autoCenter.checked = settings.autoCenter;
     grayscaleBox.checked = settings.grayscale;
@@ -1015,6 +1020,8 @@ async function choosePages(
             h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼'))),
         collateChoice)),
     h('div', { class: 'print-row print-wide-row print-duplex-row' }, h('span', { class: 'print-row-label' }, t('Duplex mode')), duplex.el),
+    // the picture that explains the flip, under the choice it explains
+    h('div', { class: 'print-flip-row' }, flipArt),
     h('p', { class: 'field-hint print-duplex-note' }, t('If the printer can’t print on both sides, it prints one side.')),
     h('div', { class: 'print-flags' }, toFileButton),
     toFileNote,
@@ -1091,9 +1098,11 @@ async function choosePages(
   // printer and the range, then the handling and the output, then the page's own
   // settings, and the preview on the right.
   const options = h('div', { class: 'print-options' },
-    h('div', { class: 'print-col' }, printerGroup, rangeGroup),
+    // the printer column now carries the flip picture, so the print range moves
+    // to the third column and the three columns stay inside the window
+    h('div', { class: 'print-col' }, printerGroup),
     h('div', { class: 'print-col' }, handlingGroup, outputGroup),
-    h('div', { class: 'print-col' }, pageGroup));
+    h('div', { class: 'print-col' }, pageGroup, rangeGroup));
 
   options.addEventListener('input', (e) => {
     touched = true;

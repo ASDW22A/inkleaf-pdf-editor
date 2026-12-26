@@ -3075,6 +3075,21 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-collate-choice .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 /* one copy: nothing to put in order, said by the control rather than by taking it away */
 .print-collate-choice[data-idle="true"] { opacity: .5; }
+/* The flip picture, under the flip choice it explains, drawn at the width the
+   column actually has: the fold, the arrow and the word all stay legible there */
+.print-flip-row { margin: 2px 0 5px; }
+.print-flip-art { max-width: 198px; }
+.print-flip-art svg { display: block; width: 100%; height: auto; }
+.print-flip-ghost { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.print-flip-sheet { fill: var(--panel); stroke: var(--ink); stroke-width: 1.6; }
+.print-flip-hinge { fill: var(--accent); }
+.print-flip-arrow { fill: none; stroke: var(--accent); stroke-width: 2.8; stroke-dasharray: 7 4; stroke-linecap: round; }
+.print-flip-pill { fill: var(--accent); }
+.print-flip-label { fill: #fff; font-size: 10.5px; font-weight: 700; text-anchor: middle; font-family: var(--font-ui, inherit); }
+/* the panel that is not the current choice is dimmed, not taken away */
+.print-flip-art[data-mode="long"] .print-flip-panel[data-edge="short"],
+.print-flip-art[data-mode="short"] .print-flip-panel[data-edge="long"] { opacity: .3; }
+.print-flip-panel { transition: opacity .12s ease; }
 .print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
 .print-step-buttons .btn { padding: 0 4px; min-height: 0; line-height: 1; font-size: 8px; }
 .print-row-controls .print-copies { width: 5em; flex: 0 0 auto; }
