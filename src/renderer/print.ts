@@ -355,6 +355,7 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     document.body.append(root);
     await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
     document.documentElement.classList.add('printing');
+    const duplexMode = bookletDuplex(picked.settings);
     const job = {
       ...(paper ? { widthMm: paper.w, heightMm: paper.h } : {}),
       copies: picked.copies,
@@ -362,7 +363,7 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
       // both-sided job turns the sheet; both are the printer's own business
       // unless the window was told otherwise
       ...(picked.settings.pageScaling !== 'none' ? { marginType: picked.settings.pageScaling } : {}),
-      ...(picked.settings.duplex !== 'auto' ? { duplexMode: picked.settings.duplex } : {}),
+      ...(duplexMode !== 'auto' ? { duplexMode } : {}),
     };
     const result = picked.toFile
       ? await window.inkleaf.printToFile!({ ...job, name: doc.name })
@@ -381,6 +382,17 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     spare.length = 0;
     pages.release();
   }
+}
+
+/**
+ * Which way the printer turns the sheet for these settings. A booklet is only
+ * foldable if both sides are printed and the sheet is turned on its short edge,
+ * so that is asked for whatever the printer's own default is: the imposition
+ * puts the second half of the pages on the back, and a one-sided job puts them
+ * on sheets of their own, in an order nothing can be folded out of.
+ */
+export function bookletDuplex(s: PrintSettings): PrintSettings['duplex'] {
+  return s.booklet ? 'short' : s.duplex;
 }
 
 /** A picture made from one of the page pictures, at the size it was drawn. */
@@ -994,12 +1006,24 @@ async function choosePages(
     percent.disabled = settings.scale !== 'custom';
     scaleRange.hidden = scaleFor.value !== 'some';
     across.disabled = down.disabled = order.disabled = settings.booklet;
+    // a booklet is folded out of both sides, so the flip is not a choice there:
+    // the rows stay readable but stop taking presses, showing the edge it has to
+    // be printed on. The printer's own flip is kept, and shown again when the
+    // booklet is unticked.
+    const shownFlip = settings.booklet ? 'short' : settings.duplex;
+    duplex.set(shownFlip);
+    setFlipPictureMode(flipArt, shownFlip);
+    for (const input of duplex.el.querySelectorAll('input')) input.disabled = settings.booklet;
+    duplex.el.classList.toggle('print-duplex-locked', settings.booklet);
     order.disabled ||= settings.across * settings.down === 1;
     customMargins.hidden = settings.margins !== 'custom';
     bookletHint.hidden = !settings.booklet;
     reset.hidden = isPlain(settings) && !settings.grayscale;
   };
   const readSettings = () => {
+    // the flip the rows were showing before this read: while a booklet is on
+    // they show its short edge, which is not the person's own flip to read
+    const flipWasBooklet = settings.booklet;
     settings.paper = paper.value as PrintSettings['paper'];
     settings.orientation = orientation.value as PrintSettings['orientation'];
     const grid = clampGrid(numberIn(across, 1), numberIn(down, 1));
@@ -1018,7 +1042,10 @@ async function choosePages(
     settings.scaleOnly = scaleFor.value === 'some' ? scaleRange.value.trim() : '';
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
-    settings.duplex = duplex.value();
+    // while a booklet is on, the rows show its short edge rather than the
+    // printer's own flip, so there is nothing of the person's to read there:
+    // their flip stays as it was, and the job asks for the short edge itself
+    if (!flipWasBooklet) settings.duplex = duplex.value();
     settings.autoRotate = autoRotate.checked;
     settings.autoCenter = autoCenter.checked;
     settings.grayscale = grayscaleBox.checked;
