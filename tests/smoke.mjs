@@ -7927,7 +7927,12 @@ async function printControlsTest() {
     // range for the pages chosen, and the note under the preview for the sheets
     const summaryNow = () => win.evaluate(() => document.querySelector('.page-range-summary')?.textContent?.trim() ?? '');
     // the note under the preview counts the sheets, in the language's own words
-    const noteNow = () => win.evaluate(() => document.querySelector('.print-paper-note')?.textContent?.trim() ?? '');
+    // the note is written a moment after the setting changes, so wait for it
+    // rather than reading an empty element and calling the redraw a failure
+    const noteNow = async () => {
+      await win.waitForFunction(() => (document.querySelector('.print-paper-note')?.textContent ?? '').trim().length > 0, null, { timeout: 5000 }).catch(() => {});
+      return win.evaluate(() => document.querySelector('.print-paper-note')?.textContent?.trim() ?? '');
+    };
     // odd and even are the "which pages" select, the rest are the mode's radio
     const pickRange = async (mode, text) => {
       if (mode === 'odd' || mode === 'even') {
