@@ -146,11 +146,10 @@ function layerLines(blocks: readonly FoundBlock[] | null | undefined): LayerLine
 }
 
 /** The faces the text layer is written with: the app's own, one per script. */
-const faces = new Map<boolean, Promise<Uint8Array>>();
+const faces = new Map<string, Promise<Uint8Array>>();
 
-function faceBytes(arabic: boolean): Promise<Uint8Array> {
-  const script = arabic ? 'arabic' : 'latin';
-  let bytes = faces.get(arabic);
+function faceBytes(script: 'symbols' | 'latin' | 'arabic'): Promise<Uint8Array> {
+  let bytes = faces.get(script);
   if (!bytes) {
     bytes = (async () => {
       const face = await loadScriptFace(script, false, false);
@@ -161,10 +160,25 @@ function faceBytes(arabic: boolean): Promise<Uint8Array> {
       if (!fallback || fallback.unusable) throw new Error(`no font for ${script}`);
       return fallback.bytes ?? fallback.load();
     })();
-    faces.set(arabic, bytes);
+    faces.set(script, bytes);
   }
   return bytes;
 }
+
+/**
+ * The faces the layer's words are written with.
+ *
+ * Arabic is written with the symbol face (DejaVu Sans), which gives one letter
+ * one glyph: the face the app draws Arabic with builds a letter from a base
+ * glyph and its pieces, and two letters can share the base, so a layer written
+ * with it can say the wrong letter and Find misses the word on the page. The
+ * layer is invisible, so only what it says matters. Letters that face has no
+ * glyph for fall back to the Arabic one.
+ */
+const layerFaces = {
+  face: (arabic: boolean) => faceBytes(arabic ? 'symbols' : 'latin'),
+  spare: (arabic: boolean) => faceBytes(arabic ? 'arabic' : 'latin'),
+};
 
 /** Draws a page upright, as you see it, for reading. */
 async function picture(doc: EditorDoc, ref: PageRef): Promise<HTMLCanvasElement> {
@@ -275,7 +289,7 @@ export async function recognise(doc: EditorDoc, currentPageId: string | null, pr
           const source = doc.sources.get(srcId)!;
           const out = await PDFDocument.load(source.bytes, { updateMetadata: false, parseSpeed: PDF_LIB_STEP });
           for (const { ref, layer } of list) {
-            const [overlay] = await out.embedPdf(await textLayerPdf(layer, { face: faceBytes }), [0]);
+            const [overlay] = await out.embedPdf(await textLayerPdf(layer, layerFaces), [0]);
             const page = out.getPage(ref.index);
             const [x0, y0, x1, y1] = source.pages[ref.index].view;
             const rotation = doc.displayRotation(ref);
