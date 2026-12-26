@@ -16,6 +16,21 @@
 name: Release
 
 on:
+  # A tag he pushes starts this. That is the whole point: tagging is the act,
+  # and a tag that would leave the release page without installers must not
+  # stay quiet about it.
+  push:
+    tags:
+      - 'v[0-9]*-fork4'
+  # The "Release tag" workflow calls this, because a tag it makes with the
+  # bot token does not start a workflow (GitHub does not run workflows for
+  # events caused by GITHUB_TOKEN).
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag to build, attach to and check
+        required: true
+        type: string
   # on demand (a tag or branch can be picked in the Actions tab), and once a
   # week on its own so an installer is never far out of date
   workflow_dispatch:
@@ -28,9 +43,23 @@ on:
 permissions:
   contents: write
 
+# one build per tag: a tag push and the "Release tag" workflow must never
+# build the same tag twice at once
+concurrency:
+  group: release-build-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # the tag this run is about: the caller's input, or the tag that was
+      # pushed or picked. Empty for the weekly build and a branch build.
+      TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+      # true only when this run was asked to put the installers on a release.
+      # A tag push, a call from "Release tag" and a manual run on a tag all
+      # publish; the weekly build and a branch build never do.
+      PUBLISH: ${{ (github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'workflow_call' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -90,9 +119,23 @@ jobs:
           # built, named the way release-tag.yml names it
           version=$(jq -r .version package.json)
           tag="v${version}-fork4"
+          if [ -n "${TAG}" ] && [ "${TAG}" != "$tag" ]; then
+            if [ "${PUBLISH}" = "true" ]; then
+              echo "::error::This run is for ${TAG}, but the code says ${tag}: the installers would go on the wrong release."
+              exit 1
+            fi
+            echo "::warning::This run is for ${TAG}, but the code says ${tag}: nothing is published."
+          fi
+          if [ -n "${TAG}" ]; then tag="${TAG}"; fi
           # releases are made by hand (release-tag.yml, Run workflow); a build
-          # never creates one, so nothing is published without being asked for
+          # never creates one, so nothing is published without being asked for.
+          # A run that was asked to publish and finds no release fails: the
+          # installers would be quietly missing from a page that looks finished.
           if ! gh release view "$tag" > /dev/null 2>&1; then
+            if [ "${PUBLISH}" = "true" ]; then
+              echo "::error::Tag ${tag} has no release: run the \"Release tag\" workflow for this commit, then build again. A tag never creates a release by itself."
+              exit 1
+            fi
             echo "::warning::No release for ${tag} yet: nothing is published."
             {
               printf '**Not published.**\n\n'
@@ -115,6 +158,10 @@ jobs:
           # commit: overwriting a release with a build from another commit is
           # how a release stops matching its own source
           if [ "$tagged" != "$GITHUB_SHA" ]; then
+            if [ "${PUBLISH}" = "true" ]; then
+              echo "::error::${tag} points at ${tagged}, but this build is from ${GITHUB_SHA}: the installers would not match the tag, so nothing was published."
+              exit 1
+            fi
             echo "::warning::${tag} points at ${tagged}, this build is ${GITHUB_SHA}: the installers stay run artifacts."
             {
               printf '**Not published to the release.**\n\n'
@@ -133,3 +180,32 @@ jobs:
             dist/latest.yml dist/Inkleaf-Setup.exe.blockmap --clobber
           echo "Attached both installers, latest.yml and the blockmap to ${tag}."
           echo "https://github.com/${{ github.repository }}/releases/tag/${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The four files an installed copy needs, checked on the release itself
+      # rather than on dist/. A release page can look finished with a tag and
+      # no Setup.exe, and then the in-app updater quietly finds nothing - the
+      # failure this step exists to make loud.
+      - name: The release carries its four files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version package.json)
+          tag="v${version}-fork4"
+          if [ -n "${TAG}" ]; then tag="${TAG}"; fi
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            if [ "${PUBLISH}" = "true" ]; then
+              echo "::error::There is no release ${tag} to check, though this run was asked to publish."
+              exit 1
+            fi
+            echo "::warning::No release for ${tag}: nothing to check, the installers are run artifacts."
+            exit 0
+          fi
+          yml=""
+          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx 'latest.yml'; then
+            gh release download "$tag" --pattern latest.yml --dir checked --clobber
+            yml="checked/latest.yml"
+          fi
+          gh release view "$tag" --json assets,body \
+            | node scripts/release-assets.mjs --tag "$tag" --version "$version" ${yml:+--latest-yml "$yml"}

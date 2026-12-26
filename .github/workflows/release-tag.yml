@@ -3,7 +3,8 @@
 # Nothing is published by itself. This runs from the Actions tab (Run workflow)
 # and nowhere else: no push, no merge, no version bump starts it. That is
 # deliberate - a release is a promise to whoever downloads it, and it should be
-# made on purpose.
+# made on purpose. A tag he pushes does not create a release either; it only
+# builds and attaches to one that is already here.
 #
 # The app's version lives in package.json and follows upstream's: the weekly
 # sync merges upstream's "Release X.Y.Z" commit. When the maintainer runs this,
@@ -11,7 +12,13 @@
 # `inkleaf vX.Y.Z -fork4`. The number is upstream's, unchanged, so the mirror is
 # obvious; the -fork4 suffix says which fork cut it.
 #
-# It is idempotent: a version that already has a release is left alone.
+# It is idempotent: a version that already has a release is left alone, and its
+# notes are not rewritten over whatever the maintainer wrote by hand.
+#
+# The body is the real changelog, from the commits since the previous tag
+# (scripts/release-notes.mjs). The Arabic lists cannot be generated from commit
+# subjects, so the body carries the heading with a placeholder and the run
+# summary says it is still to be written.
 name: Release tag
 
 on:
@@ -28,6 +35,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.rel.outputs.tag }}
+      created: ${{ steps.rel.outputs.created }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,14 +57,62 @@ jobs:
             echo "created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          {
-            printf 'Built on Inkleaf, the open-source PDF editor by Priyansh Das (`priyanshdas/inkleaf`). The version numbers in this fork are its own and do not track upstream.\n\n'
-            printf 'This fork ships for Windows only, so no Linux, Android or Flatpak builds are part of it.\n'
-            printf 'The Windows installers are built by the Release workflow for this tag.\n'
-          } > notes.md
+          # the body is written by the job below; this is only so the release
+          # exists for the build to attach to
           gh release create "$tag" \
             --target "$GITHUB_SHA" \
             --title "inkleaf v${version} -fork4" \
-            --notes-file notes.md
+            --notes "The changelog is being written from the commits since the last tag."
           echo "Released ${tag}."
           echo "created=true" >> "$GITHUB_OUTPUT"
+
+  notes:
+    needs: release
+    # only for a release this run made: rewriting the notes of one that already
+    # exists would throw away the Arabic lists written by hand
+    if: needs.release.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Write the changelog from the commits since the last tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.release.outputs.tag }}"
+          version="${tag#v}"
+          version="${version%-fork4}"
+          # the tag before this one, so the bullets are this release's work and
+          # not the whole history
+          if ! git rev-parse --verify "${tag}^{commit}" > /dev/null; then
+            echo "::error::The tag ${tag} is not in this clone, so the changelog cannot be written."
+            exit 1
+          fi
+          prev=$(git describe --tags --abbrev=0 --match 'v*-fork4' "${tag}^" 2>/dev/null || true)
+          if [ -n "$prev" ]; then
+            git log --no-merges --pretty=format:'%s' "${prev}..${tag}" \
+              | node scripts/release-notes.mjs --version "$version" --tag "$tag" --previous "$prev" > notes.md
+          else
+            git log --no-merges --pretty=format:'%s' "${tag}" \
+              | node scripts/release-notes.mjs --version "$version" --tag "$tag" > notes.md
+          fi
+          gh release edit "$tag" --notes-file notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            printf '\n**Still to write by hand:** the Arabic lists under the Arabic heading. '
+            printf 'The body carries the placeholder until someone writes them.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # the same build a pushed tag gets: one definition, so the two paths cannot
+  # drift apart. It attaches the installers and fails the run when the release
+  # ends up without its four files.
+  build:
+    needs: [release, notes]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
