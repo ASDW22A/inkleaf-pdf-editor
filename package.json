@@ -120,7 +120,10 @@
     "test:print-first": "node scripts/build.mjs && xvfb-run -a node tests/print-first.mjs",
     "test:print-settings": "node scripts/build.mjs && xvfb-run -a node tests/print-settings.mjs",
     "test:print-printer": "node scripts/build.mjs && xvfb-run -a node tests/print-printer.mjs",
-    "test:print-sheets": "esbuild tests/print-sheets.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/print-sheets.mjs && node node_modules/.test-build/print-sheets.mjs"
+    "test:print-sheets": "esbuild tests/print-sheets.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/print-sheets.mjs && node node_modules/.test-build/print-sheets.mjs",
+    "test:print-duplex": "node scripts/build.mjs && xvfb-run -a node tests/print-duplex.mjs",
+    "test:print-auto-grey": "node scripts/build.mjs && xvfb-run -a node tests/print-auto-grey.mjs",
+    "test:print-grid": "esbuild tests/print-grid.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/print-grid.mjs && node node_modules/.test-build/print-grid.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

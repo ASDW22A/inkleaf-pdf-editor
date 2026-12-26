@@ -256,6 +256,21 @@ jobs:
       - name: The print window comes first
         run: npm run test:print-first
 
+      # the flip picture follows the duplex choice, and the copies line keeps
+      # its order in both languages
+      - name: Duplex and the flip picture
+        run: npm run test:print-duplex
+
+      # Auto-Rotate, Auto-Center and grayscale, control by control
+      - name: Auto-rotate, auto-center and grayscale
+        run: npm run test:print-auto-grey
+
+      # pages per sheet is a grid, not a combo: across x down, and the product
+      # is what lands on the paper. It has to be bundled first - it imports the
+      # layout module's TS, which node cannot resolve on its own.
+      - name: Pages per sheet is a grid
+        run: npm run test:print-grid
+
       # the printer's name on screen, no dead buttons, Collate and Print to file
       # doing something, and Preferences asking for the printing preferences
       # rather than the properties sheet
