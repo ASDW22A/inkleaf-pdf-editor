@@ -137,7 +137,7 @@ const read = (win) => win.evaluate(() => {
   s = await read(win);
   check('and leaving the field writes them in Latin digits', s.fieldValue === '2-4', s.fieldValue);
 
-  await win.click('.modal button:has-text("Cancel")');
+  await win.click('.modal-actions button:has-text("Cancel")');
   await win.waitForTimeout(300);
   await closeApp(app);
 }
@@ -186,7 +186,7 @@ const read = (win) => win.evaluate(() => {
   const bad = await read(win);
   check('the Arabic error is a sentence, not a code', bad.error === 'يحتوي هذا المستند على 12 صفحة.', bad.error);
   await win.screenshot({ path: '/downloads/page-range-past-end-ar.png' });
-  await win.click('.modal button:has-text("إلغاء"), .modal button:has-text("Cancel")');
+  await win.click('.modal-actions button:has-text("إلغاء"), .modal-actions button:has-text("Cancel")');
   await win.waitForTimeout(300);
 
   // the state a window with no document open shows (header & footer, Bates)

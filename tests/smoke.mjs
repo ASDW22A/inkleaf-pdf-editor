@@ -761,7 +761,10 @@ w.write(sys.argv[2])
   await app.evaluate(() => { globalThis.__printedPages = undefined; });
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog', { timeout: 30000 });
-  await win.click('.modal button:has-text("Cancel")');
+  // the print window's Cancel is not the only one in the modal: while it is
+  // preparing the pages it also carries "Stop preparing the pages", so click the
+  // footer's button rather than whichever Cancel Playwright finds first
+  await win.click('.modal-actions button:has-text("Cancel")');
   await win.waitForTimeout(500);
   printed = await app.evaluate(() => globalThis.__printedPages);
   check('cancelling the preview prints nothing', printed === undefined && !(await win.locator('#print-root').count()), `pages ${printed}`);
