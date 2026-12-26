@@ -3066,6 +3066,15 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 @media (max-width: 1180px) { .choice-glyph { display: none; } }
 .print-toggle[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .print-copies-step { display: inline-flex; align-items: center; gap: 3px; }
+/* the copies and the order of the copies, side by side on one line: a number
+   with its steppers, then two words that say how the copies come out */
+.print-copies-controls { gap: 8px; flex-wrap: nowrap; }
+.print-collate-choice { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 0 0 auto; }
+.print-collate-choice .btn { border: 0; border-radius: 0; padding: 1px 8px; font-size: 11.5px; background: transparent; }
+.print-collate-choice .btn + .btn { border-inline-start: 1px solid var(--line-strong); }
+.print-collate-choice .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+/* one copy: nothing to put in order, said by the control rather than by taking it away */
+.print-collate-choice[data-idle="true"] { opacity: .5; }
 .print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
 .print-step-buttons .btn { padding: 0 4px; min-height: 0; line-height: 1; font-size: 8px; }
 .print-row-controls .print-copies { width: 5em; flex: 0 0 auto; }

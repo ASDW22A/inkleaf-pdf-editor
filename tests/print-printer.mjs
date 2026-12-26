@@ -9,7 +9,8 @@
 //    the name it is showing (it was 22px wide beside two buttons, and a 22px
 //    select draws its arrow and nothing else);
 //  - no button in the window is a dead one: what the app cannot do is not drawn;
-//  - Collate is a real flag, only there when there is more than one copy, and
+//  - copies and the order of the copies sit on one line, and the order is two
+//    words that stay on screen, marked as not in play when there is one copy, and
 //    it reaches the job;
 //  - Print to file is a real flag: the job is written as a PDF of the same
 //    pages, with the copies it asked for, and nothing reaches a printer;
@@ -197,7 +198,7 @@ await section('No button in the print window is a dead one', async () => {
     check('and no button is marked unusable', dead.excused.length === 0, dead.excused.join(', '));
     check('the only disabled buttons are the page arrows', dead.disabled.every((b) => /print-(prev|next)/.test(b.cls)), JSON.stringify(dead.disabled));
     note('the buttons in the window', dead.labels.join(' · '));
-    for (const label of ['Preferences', 'Properties', 'Collate', 'Print to file']) {
+    for (const label of ['Preferences', 'Properties', 'Collated', 'Grouped', 'Print to file']) {
       check(`"${label}" is a button in the window`, dead.labels.includes(label), dead.labels.join(', '));
     }
     await win.screenshot({ path: path.join(shots, 'print-no-dead-buttons.png') });
@@ -213,19 +214,30 @@ await section('Collate, and the state it is for', async () => {
     await openPrint(win);
     const oneCopy = await win.evaluate(() => {
       const button = document.querySelector('.print-collate');
-      return { exists: !!button, shown: !!button && button.offsetParent !== null, copies: document.querySelector('.print-copies').value };
+      const choice = document.querySelector('.print-collate-choice');
+      return {
+        exists: !!button,
+        shown: !!button && button.offsetParent !== null,
+        idle: choice?.dataset.idle ?? null,
+        copies: document.querySelector('.print-copies').value,
+      };
     });
-    check('one copy: there is nothing to collate, so the flag is not there', oneCopy.exists && oneCopy.shown === false, JSON.stringify(oneCopy));
+    check('one copy: the order is still on screen, marked as not in play', oneCopy.exists && oneCopy.shown && oneCopy.idle === 'true', JSON.stringify(oneCopy));
 
     await win.fill('.print-copies', '3');
     await win.waitForTimeout(300);
     const threeCopies = await win.evaluate(() => {
       const button = document.querySelector('.print-collate');
-      return button
-        ? { shown: button.offsetParent !== null, pressed: button.getAttribute('aria-pressed'), disabled: button.disabled }
-        : { shown: false, pressed: null, disabled: true };
+      const choice = document.querySelector('.print-collate-choice');
+      return {
+        shown: !!button && button.offsetParent !== null,
+        pressed: button?.getAttribute('aria-pressed') ?? null,
+        disabled: button?.disabled ?? true,
+        idle: choice?.dataset.idle ?? null,
+        grouped: document.querySelector('.print-collate-grouped')?.getAttribute('aria-pressed') ?? null,
+      };
     });
-    check('three copies: the flag appears, pressed', threeCopies.shown && threeCopies.pressed === 'true' && !threeCopies.disabled, JSON.stringify(threeCopies));
+    check('three copies: the order is in play and reads as collated', threeCopies.shown && threeCopies.pressed === 'true' && !threeCopies.disabled && threeCopies.idle === 'false' && threeCopies.grouped === 'false', JSON.stringify(threeCopies));
 
     const collated = await jobAfterPrint(win);
     check('the job reaches the printer', !!collated, record);
@@ -243,13 +255,16 @@ await section('Collate turned off', async () => {
     await openPrint(win);
     await win.fill('.print-copies', '2');
     await win.waitForTimeout(200);
-    const present = await win.evaluate(() => !!document.querySelector('.print-collate'));
-    check('there is a Collate flag to turn off', present, '.print-collate is missing');
+    const present = await win.evaluate(() => !!document.querySelector('.print-collate-grouped'));
+    check('there is a Grouped choice to press', present, '.print-collate-grouped is missing');
     if (present) {
-      await win.click('.print-collate');
+      await win.click('.print-collate-grouped');
       await win.waitForTimeout(200);
-      const off = await win.evaluate(() => ({ pressed: document.querySelector('.print-collate').getAttribute('aria-pressed') }));
-      check('the flag reads as off', off.pressed === 'false', JSON.stringify(off));
+      const off = await win.evaluate(() => ({
+        pressed: document.querySelector('.print-collate').getAttribute('aria-pressed'),
+        grouped: document.querySelector('.print-collate-grouped').getAttribute('aria-pressed'),
+      }));
+      check('the pair reads as grouped', off.pressed === 'false' && off.grouped === 'true', JSON.stringify(off));
     }
     const job = await jobAfterPrint(win);
     check('the job carries the choice: a whole copy after another', job?.collate === false, String(job?.collate));

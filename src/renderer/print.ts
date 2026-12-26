@@ -779,11 +779,22 @@ async function choosePages(
   // thing he reported.
   let collate = true;
   let toFile = false;
+  // How many copies and in what order are one question, so they are answered on
+  // one line and the order is two words on screen rather than a button whose
+  // state you have to remember. The words stay put at one copy, marked as not in
+  // play: a control that vanishes and takes the row with it is one he has to go
+  // looking for every time the count changes.
   const collateButton = h('button', {
     class: 'btn small print-toggle print-collate',
     type: 'button',
     title: t('Print all the copies of one page before the next page.'),
-  }, t('Collate'));
+  }, t('Collated'));
+  const groupedButton = h('button', {
+    class: 'btn small print-toggle print-collate-grouped',
+    type: 'button',
+    title: t('Print all the copies of a page together, then move to the next page.'),
+  }, t('Grouped'));
+  const collateChoice = h('span', { class: 'print-collate-choice', role: 'group', 'aria-label': t('Collate') }, collateButton, groupedButton);
   const toFileButton = h('button', {
     class: 'btn small print-toggle print-to-file',
     type: 'button',
@@ -792,13 +803,16 @@ async function choosePages(
   const toFileNote = h('p', { class: 'field-hint print-to-file-note', hidden: true }, t('The pages are saved as a PDF file instead of being printed.'));
   const copiesNow = () => Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
   const showFlags = () => {
-    // one copy is nothing to collate, so the flag is not there to be pressed
-    collateButton.hidden = copiesNow() <= 1;
+    // one copy is nothing to collate: the choice stays where it is and says so,
+    // instead of disappearing from the row
+    collateChoice.dataset.idle = String(copiesNow() <= 1);
     collateButton.setAttribute('aria-pressed', String(collate));
+    groupedButton.setAttribute('aria-pressed', String(!collate));
     toFileButton.setAttribute('aria-pressed', String(toFile));
     toFileNote.hidden = !toFile;
   };
-  collateButton.addEventListener('click', () => { collate = !collate; showFlags(); });
+  collateButton.addEventListener('click', () => { collate = true; showFlags(); });
+  groupedButton.addEventListener('click', () => { collate = false; showFlags(); });
   toFileButton.addEventListener('click', () => { toFile = !toFile; showFlags(); });
 
   // --- the settings, in Foxit's groups and Foxit's order ----------------------
@@ -990,14 +1004,19 @@ async function choosePages(
     // nowhere on screen.
     h('div', { class: 'print-printer-row' }, printerSelect),
     h('div', { class: 'print-printer-actions' }, preferences, properties),
-    row(t('Copies'), h('span', { class: 'print-copies-step' },
-      copies,
-      h('span', { class: 'print-step-buttons' },
-        h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
-        h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼')))),
+    // copies and the order of the copies, on one line, both readable at once
+    h('div', { class: 'print-row print-wide-row print-copies-row' },
+      h('span', { class: 'print-row-label' }, t('Copies')),
+      h('span', { class: 'print-row-controls print-copies-controls' },
+        h('span', { class: 'print-copies-step' },
+          copies,
+          h('span', { class: 'print-step-buttons' },
+            h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
+            h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼'))),
+        collateChoice)),
     h('div', { class: 'print-row print-wide-row print-duplex-row' }, h('span', { class: 'print-row-label' }, t('Duplex mode')), duplex.el),
     h('p', { class: 'field-hint print-duplex-note' }, t('If the printer can’t print on both sides, it prints one side.')),
-    h('div', { class: 'print-flags' }, collateButton, toFileButton),
+    h('div', { class: 'print-flags' }, toFileButton),
     toFileNote,
     printerNote);
   (printerGroup.querySelector('.print-copies-up') as HTMLElement).addEventListener('click', () => stepCopies(1));
