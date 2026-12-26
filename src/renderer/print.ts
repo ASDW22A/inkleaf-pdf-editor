@@ -895,7 +895,9 @@ async function choosePages(
       { value: 'long', label: t('Both sides, flip long edge'), glyph: DUPLEX_GLYPH.long },
       { value: 'short', label: t('Both sides, flip short edge'), glyph: DUPLEX_GLYPH.short },
     ],
-    onChange: () => { readSettings(); writePrinterSettings(); void drawPage(); },
+    // the picture follows the choice the moment it is made, not only when the
+    // rest of the window is filled in again
+    onChange: () => { readSettings(); setFlipPictureMode(flipArt, settings.duplex); writePrinterSettings(); void drawPage(); },
   });
   duplex.el.classList.add('print-duplex');
   // the picture that explains the flip sits beside the flip choice, and the panel

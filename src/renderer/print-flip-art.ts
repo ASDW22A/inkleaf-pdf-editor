@@ -20,15 +20,17 @@ function svg(tag: string, attrs: Record<string, string | number>): SVGElement {
   return el;
 }
 
-/** One panel: its name, the sheet, the ghost of the second side, the fold and its arrow. */
-function panel(kind: 'long' | 'short', fold: string, name: string): SVGElement {
-  const g = svg('g', {});
+/** One panel's name, above the panel and above its ghost. */
+function nameOf(kind: 'long' | 'short', text: string): SVGElement {
+  const title = svg('text', { x: 82, y: kind === 'long' ? 24 : 118, class: 'print-flip-name' });
+  title.textContent = text;
+  return title;
+}
+
+/** One panel's drawing: the sheet, the ghost of the second side, the fold and its arrow. */
+function panel(kind: 'long' | 'short', fold: string): SVGElement {
+  const g = svg('g', { class: 'print-flip-draw' });
   const long = kind === 'long';
-  // the panel's name, above the panel and above its ghost, so the two can be
-  // compared while one of them is dimmed
-  const title = svg('text', { x: 82, y: long ? 24 : 118, class: 'print-flip-name' });
-  title.textContent = name;
-  g.append(title);
   // the ghost of the second side: same size as the sheet, same clear of the fold
   // in both panels, only the side it shows on changes
   g.append(svg('rect', { ...(long
@@ -83,9 +85,9 @@ export function flipPicture(words: FlipWords, mode: string): HTMLElement {
   const head = svg('text', { x: rtl ? 198 : 0, y: 9, class: 'print-flip-head', 'text-anchor': 'start' });
   head.textContent = words.head;
   const a = svg('g', { class: 'print-flip-panel', 'data-edge': 'long' });
-  a.append(panel('long', words.fold, words.long));
+  a.append(nameOf('long', words.long), panel('long', words.fold));
   const b = svg('g', { class: 'print-flip-panel', 'data-edge': 'short' });
-  b.append(panel('short', words.fold, words.short));
+  b.append(nameOf('short', words.short), panel('short', words.fold));
   pic.append(head, a, b);
   wrap.append(pic);
   wrap.dataset.mode = mode;
