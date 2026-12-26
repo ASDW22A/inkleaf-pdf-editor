@@ -1433,8 +1433,14 @@ function registerIpc() {
   // what reached the printer - so a job can be read back without paper. Only
   // in a build that is not packaged, and only when the variable is set.
   const fakePrinterFile = () => (app.isPackaged ? '' : String(process.env.INKLEAF_FAKE_PRINTER ?? '').trim());
+  // the status a fake printer reports, so a test can hand the window an
+  // offline, paused or out-of-paper printer without one being plugged in
+  const fakeStatus = () => {
+    const asked = Number(process.env.INKLEAF_FAKE_PRINTER_STATUS ?? 0);
+    return Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : 0;
+  };
   const fakePrinters = () => ['Inkleaf Fake Printer', 'Inkleaf Fake Printer 2'].map((name, i) => ({
-    name, displayName: name, description: '', status: 0, isDefault: i === 0,
+    name, displayName: name, description: '', status: fakeStatus(), isDefault: i === 0,
   }));
   ipcMain.handle('print:printers', async (event) => {
     if (fakePrinterFile()) return { printers: fakePrinters() };
@@ -1445,7 +1451,10 @@ function registerIpc() {
           name: p.name,
           displayName: p.displayName || p.name,
           description: p.description ?? '',
-          status: 0,
+          // the printer's own state, as the system reports it: a bit mask on
+          // Windows (offline, out of paper, paused, jam, no toner). It used to
+          // be thrown away here, so the window could not say it.
+          status: Number.isFinite(Number(p.status)) ? Math.floor(Number(p.status)) : 0,
           isDefault: (p as { isDefault?: boolean }).isDefault ?? false,
         })),
       };

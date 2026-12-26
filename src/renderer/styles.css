@@ -3034,6 +3034,10 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-printer-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .print-printer-row .print-printer { width: 100%; min-width: 0; }
 .print-printer-actions { display: flex; gap: 6px; }
+/* what the printer says about itself: one line under its name, and nothing at
+   all while it is working */
+.print-printer-state { margin: 1px 0 3px; color: var(--ink); font-weight: 600; }
+.print-printer-state[data-state~="offline"], .print-printer-state[data-state~="error"], .print-printer-state[data-state~="paper-out"], .print-printer-state[data-state~="jam"] { color: var(--danger, var(--ink)); }
 .print-printer-actions .btn { flex: 1 1 0; min-width: 0; }
 /* the print flags under the printer: a flag that is on stays lit, the way a
    pressed button in the rest of the app does */

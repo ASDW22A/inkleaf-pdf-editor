@@ -18,6 +18,7 @@ import {
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
+import { printerStates, type PrinterState } from '../shared/printer-state';
 import { choiceList, h, icon, modal, type ModalHandle } from './ui';
 import { flipPicture, setFlipPictureMode } from './print-flip-art';
 
@@ -751,11 +752,41 @@ async function choosePages(
   const copies = h('input', { class: 'field-input print-copies', type: 'text', inputmode: 'numeric', value: shownNumber(1), 'aria-label': t('Copies') }) as HTMLInputElement;
   stepOnArrows(copies, { min: 1, max: 999, step: 1, fallback: 1 });
   const printerNote = h('p', { class: 'field-hint print-printer-note', hidden: true });
+  // What the chosen printer says about itself: offline, out of paper, paused,
+  // jammed, no toner. A printer that is working says nothing at all - a line
+  // that is always there is a line nobody reads.
+  const printerState = h('p', { class: 'field-hint print-printer-state', hidden: true, role: 'status' });
+  const STATE_WORDS: Record<PrinterState, () => string> = {
+    offline: () => t('Offline: the job waits in the queue until it is back.'),
+    unavailable: () => t('Not available to this computer.'),
+    paused: () => t('Paused.'),
+    'paper-out': () => t('Out of paper.'),
+    jam: () => t('Paper jam.'),
+    'paper-problem': () => t('It reports a problem with the paper.'),
+    'door-open': () => t('Its door is open.'),
+    'no-toner': () => t('No toner.'),
+    'out-of-memory': () => t('Out of memory.'),
+    'tray-full': () => t('The output tray is full.'),
+    'needs-someone': () => t('Someone has to look at it.'),
+    'server-unknown': () => t('Its print server can’t be reached.'),
+    error: () => t('It reports an error.'),
+    removing: () => t('It is being removed from this computer.'),
+    'toner-low': () => t('Toner is low.'),
+    'manual-feed': () => t('It is set to feed paper by hand.'),
+  };
   let deviceName = '';
+  /** The printers as the system last answered: the name to show and the state it is in. */
+  const known = new Map<string, { name: string; status: number }>();
+  const showPrinterState = (status: number) => {
+    const states = printerStates(status);
+    printerState.textContent = states.map((one) => STATE_WORDS[one]()).join(' ');
+    printerState.hidden = states.length === 0;
+    printerState.dataset.state = states.join(' ');
+  };
   /** The chosen printer's whole name, on hover and for a screen reader. */
   const showPrinterName = () => {
-    const chosen = printerSelect.options[printerSelect.selectedIndex];
-    printerSelect.title = chosen && chosen.value ? chosen.text : '';
+    const shown = known.get(printerSelect.value);
+    printerSelect.title = shown?.name ?? '';
   };
   const loadPrinters = async () => {
     // the answer says whether the list is empty because there is no printer or
@@ -778,11 +809,20 @@ async function choosePages(
         : t('No printer is installed, so the system’s own dialog asks for one.');
       return;
     }
-    for (const one of list) printerSelect.append(new Option(one.displayName || one.name, one.name));
+    for (const one of list) {
+      const shown = one.displayName || one.name;
+      known.set(one.name, { name: shown, status: one.status });
+      // which one the system prints to by default, said in the list rather than
+      // only used to pick the opening selection. A mark in front rather than a
+      // word after: the column is 198px, and " (default)" pushed the name out
+      // of it, so the printer was drawn as "Inkleaf Fake Printer (defau".
+      printerSelect.append(new Option(one.isDefault ? `✓ ${shown}` : shown, one.name));
+    }
     const usual = list.find((one) => one.isDefault) ?? list[0];
     printerSelect.value = usual.name;
     deviceName = usual.name;
     showPrinterName();
+    showPrinterState(usual.status);
     void readPrinterSettings(deviceName);
   };
   // The settings a printer was last used with belong to that printer, not to
@@ -840,8 +880,21 @@ async function choosePages(
   printerSelect.addEventListener('change', () => {
     deviceName = printerSelect.value;
     showPrinterName();
+    showPrinterState(known.get(deviceName)?.status ?? 0);
     void readPrinterSettings(deviceName, true);
   });
+  /** Asks the system again about the chosen printer, and nothing else: the list
+   * is not rebuilt, so a printer that comes back or goes away never moves the
+   * choice the person has already made. */
+  let stateTimer = 0;
+  const rereadPrinterState = async () => {
+    if (!window.inkleaf.printers) return;
+    const answer = await window.inkleaf.printers().catch(() => null);
+    const one = answer?.printers.find((p) => p.name === deviceName);
+    if (!one) return;
+    known.set(one.name, { name: one.displayName || one.name, status: one.status });
+    showPrinterState(one.status);
+  };
   copies.addEventListener('change', () => { writePrinterSettings(); showFlags(); });
   // the count as it is being typed, not only when the typing stops: the
   // Collate flag follows the number, not the blur
@@ -1127,6 +1180,7 @@ async function choosePages(
     // and nothing else - which is how the printer it would print to came to be
     // nowhere on screen.
     h('div', { class: 'print-printer-row' }, printerSelect),
+    printerState,
     h('div', { class: 'print-printer-actions' }, preferences, properties),
     // copies and the order of the copies, on one line, both readable at once
     h('div', { class: 'print-row print-wide-row print-copies-row' },
@@ -1315,6 +1369,11 @@ async function choosePages(
       // the page on show first, then the rest: the copy is made from here, so
       // the window is already on screen when any of it starts
       void loadPrinters();
+      // a printer that goes offline, runs out of paper or is paused while the
+      // window is open says so here, without closing it to find out
+      stateTimer = window.setInterval(() => {
+        if (!waitingToPrint) void rereadPrinterState();
+      }, 6000);
       void drawPage();
       void prepare()
         .then(() => drawPage())
@@ -1324,6 +1383,7 @@ async function choosePages(
         });
     },
   });
+  window.clearInterval(stateTimer);
   pages.stopped = true;
   waitingToPrint = false;
   drawing++;

@@ -143,7 +143,8 @@ await section('The printer the job would go to is named on screen', async () => 
       const ctx = canvas.getContext('2d');
       ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       const shown = select.options[select.selectedIndex];
-      const name = shown ? shown.text : '';
+      // the default printer is marked in the list; the name is the name
+      const name = shown ? shown.text.replace(/^✓\s*/, '') : '';
       const below = document.querySelector('.print-preferences');
       return {
         name,
