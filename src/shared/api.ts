@@ -14,6 +14,12 @@ export interface PrinterInfo {
   isDefault: boolean;
 }
 
+/** The printers the system lists, or the reason it could not be asked. */
+export interface PrinterList {
+  printers: PrinterInfo[];
+  error?: string;
+}
+
 export interface AiStatus {
   ready: boolean;
   provider: AiProviderId;
@@ -360,8 +366,13 @@ export interface InkleafApi {
    * asks where to save it, and the pages come back as the file's pages.
    */
   printToFile?(job?: { widthMm?: number; heightMm?: number; copies?: number; name?: string; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string; path?: string }>;
-  /** The printers this machine has, as the system reports them. */
-  printers?(): Promise<PrinterInfo[]>;
+  /**
+   * The printers this machine has, as the system reports them, and why the list
+   * is empty when the question itself failed: a machine with no printer and a
+   * printer list that could not be read are not the same thing, and the window
+   * says which one it is looking at.
+   */
+  printers?(): Promise<PrinterList>;
   /** The settings last used with this printer, so the window opens on them. */
   printerSettings?(name: string): Promise<Record<string, unknown> | null>;
   /** Writes this printer's settings back, so they are there next time. */

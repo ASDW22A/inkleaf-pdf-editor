@@ -33,6 +33,13 @@ const shownNumber = (n: number) => countText(n, currentLocale());
 const numberIn = (el: HTMLInputElement, fallback: number) => parseNumber(el.value) ?? fallback;
 
 /**
+ * A failure as the window can say it. A message that came back through the
+ * bridge carries the bridge's own wrapper around the cause, and the wrapper is
+ * not what went wrong.
+ */
+const causeOf = (message: string) => message.replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/, '');
+
+/**
  * The arrows on a number field step it the way a number box did: one step up or
  * down, never below its floor or above its ceiling, and written in the window's
  * own digits. A text box has no spinner of its own, and a print window that
@@ -372,7 +379,14 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
         // one copy has nothing to collate; more than one does
         ...(picked.copies > 1 ? { collate: picked.collate } : {}),
       });
-    if (!result.ok && result.reason && !/cancel/i.test(result.reason)) throw new Error(t('Printing didn’t work: {reason}', { reason: result.reason }));
+    if (!result.ok && !/cancel/i.test(result.reason ?? '')) {
+      // a job that failed without a word is worse than a failed job: it is said
+      // here, with the printer's name, rather than the window closing as if the
+      // pages had gone to paper
+      throw new Error(result.reason
+        ? t('Printing didn’t work: {reason}', { reason: causeOf(result.reason) })
+        : t('{name} did not take the job and gave no reason. It may be offline, out of paper or busy, and the job is in its queue. You can also print to a file.', { name: picked.deviceName || t('The printer') }));
+    }
   } finally {
     document.documentElement.classList.remove('printing');
     root.remove();
@@ -732,16 +746,24 @@ async function choosePages(
     printerSelect.title = chosen && chosen.value ? chosen.text : '';
   };
   const loadPrinters = async () => {
-    const list = (await window.inkleaf.printers?.().catch((err) => { logCaught('print.ts (anon)', err); return []; })) ?? [];
+    // the answer says whether the list is empty because there is no printer or
+    // because the question could not be asked, and the window says which
+    const answer = await window.inkleaf.printers?.().catch((err) => {
+      logCaught('print.ts printers', err);
+      return { printers: [], error: err instanceof Error ? err.message : String(err) };
+    });
+    const list = answer?.printers ?? [];
     printerSelect.replaceChildren();
     if (!list.length) {
       // nothing to choose: the system's own dialog is what asks for one
-      printerSelect.append(new Option(t('No printer found on this system'), ''));
+      printerSelect.append(new Option(answer?.error ? t('Printer list unavailable') : t('No printer found on this system'), ''));
       printerSelect.disabled = true;
       preferences.disabled = true;
       properties.disabled = true;
       printerNote.hidden = false;
-      printerNote.textContent = t('No printer is installed, so the system’s own dialog asks for one.');
+      printerNote.textContent = answer?.error
+        ? t('The printer list could not be read: {reason}. Nothing is wrong with the document; try again, or print to a file.', { reason: causeOf(answer.error) })
+        : t('No printer is installed, so the system’s own dialog asks for one.');
       return;
     }
     for (const one of list) printerSelect.append(new Option(one.displayName || one.name, one.name));
