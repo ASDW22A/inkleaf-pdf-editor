@@ -3800,7 +3800,13 @@ function setLayout(useRibbon: boolean, remember: boolean) {
  * beyond the document itself.
  */
 function disabledReason(command: Command): string {
-  if (command === 'rearrange-pages' && doc && doc.pages.length < 2) return t('This document has one page, so there is nothing to rearrange.');
+  if (!doc || doc.pages.length >= 2) return '';
+  // the commands that change the order of the pages have nothing to do in a
+  // document of one page, and each one says so on its own greyed button
+  if (command === 'rearrange-pages') return t('This document has one page, so there is nothing to rearrange.');
+  if (command === 'reverse-pages') return t('This document has one page, so there is nothing to reverse.');
+  if (command === 'move-pages') return t('This document has one page, so there is nothing to move.');
+  if (command === 'swap-pages') return t('This document has one page, so there is nothing to swap.');
   return '';
 }
 

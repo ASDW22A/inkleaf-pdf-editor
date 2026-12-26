@@ -215,6 +215,39 @@ check('the other pages keep their sizes', afterResize.pages.map((p, i) => (i ===
 
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 300));
 await Promise.race([app.close(), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+
+// --- a document of one page: the three order commands say why they are grey -
+// Reverse, Move and Swap cannot run on a single page, so they are greyed out.
+// A greyed button that says nothing is a button that looks broken, so each one
+// carries its reason in the card under it.
+console.log('a document of one page');
+{
+  const one = path.join(out, 'one.pdf');
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const page = pdf.addPage([500, 700]);
+  page.drawText('Only page', { x: 40, y: 640, size: 24, font });
+  fs.writeFileSync(one, await pdf.save());
+  const solo = await electron.launch({
+    args: ['--no-sandbox', root, one],
+    cwd: root,
+    env: { ...process.env, INKLEAF_USER_DATA: fs.mkdtempSync(path.join(out, 'solo-')) },
+  });
+  const soloWin = await solo.firstWindow();
+  await soloWin.setViewportSize({ width: 1440, height: 960 });
+  await soloWin.waitForFunction(() => !!window.__inkleaf?.viewer && document.querySelectorAll('.thumb').length === 1, null, { timeout: 30000 });
+  await soloWin.click('[data-tab="pages"]');
+  await soloWin.waitForTimeout(400);
+  const greyed = await soloWin.evaluate(() => ['reverse-pages', 'move-pages', 'swap-pages'].map((command) => {
+    const button = document.querySelector(`[data-command="${command}"]`);
+    return { command, disabled: !!button?.disabled, tip: button?.dataset.tip ?? '' };
+  }));
+  for (const item of greyed) {
+    check(`${item.command} is greyed and says why`, item.disabled && /one page/.test(item.tip), JSON.stringify(item));
+  }
+  await Promise.race([solo.close(), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+}
+
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);
