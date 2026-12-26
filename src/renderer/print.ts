@@ -1086,7 +1086,7 @@ async function choosePages(
       h('span', { class: 'print-row-controls' }, scale, percent, h('span', { class: 'print-unit' }, '%'))),
     wideRow(t('Scale applies to'), scaleFor),
     scaleRange,
-    h('div', { class: 'print-row print-grid-row' },
+    h('div', { class: 'print-row print-wide-row print-grid-row' },
       h('span', { class: 'print-row-label' }, t('Pages per sheet')),
       h('span', { class: 'print-row-controls print-grid-controls' },
         // one compound control: the two fields touch, so it reads as "2 × 1"

@@ -3018,12 +3018,12 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-row-controls .print-percent { width: 4.5em; flex: 0 0 auto; }
 /* pages per sheet: two fields that touch, read as one "2 × 1" */
 .print-grid-controls { gap: 8px; }
-.print-grid-unit { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 0 0 auto; }
-.print-grid-cell { display: flex; flex-direction: column; justify-content: center; padding: 1px 5px 2px; min-width: 2.9em; }
+.print-grid-unit { display: flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 1 1 100%; min-width: 0; }
+.print-grid-cell { display: flex; flex-direction: column; justify-content: center; padding: 1px 6px 2px; min-width: 0; flex: 1 1 0; }
 .print-grid-cell + .print-grid-times + .print-grid-cell { border-inline-start: 1px solid var(--line); }
 .print-grid-label { font-size: 9.5px; line-height: 1.15; color: var(--ink-3); }
-.print-grid-cell .field-input { border: 0; background: transparent; width: 2.4em; padding: 0; font-size: 12.5px; text-align: center; }
-.print-grid-times { display: flex; align-items: flex-end; padding: 0 4px 3px; font-size: 11px; color: var(--ink-3); border-inline-start: 1px solid var(--line); }
+.print-grid-cell .field-input { border: 0; background: transparent; width: 100%; min-width: 0; padding: 0; font-size: 12.5px; text-align: center; }
+.print-grid-times { display: flex; align-items: center; padding: 0 4px; font-size: 11px; color: var(--ink-3); border-inline-start: 1px solid var(--line); flex: 0 0 auto; }
 .print-per-sheet-count { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
 
 .print-check { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.25; }
