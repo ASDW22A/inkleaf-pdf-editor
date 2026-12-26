@@ -276,6 +276,11 @@ jobs:
       - name: The print window's numbers in its own digits
         run: npm run test:print-arabic-digits
 
+      # a printer list that cannot be read, and a job that did not print, both
+      # say what happened instead of showing nothing
+      - name: A print that failed says why
+        run: npm run test:print-failure-reasons
+
       # the printer's name on screen, no dead buttons, Collate and Print to file
       # doing something, and Preferences asking for the printing preferences
       # rather than the properties sheet

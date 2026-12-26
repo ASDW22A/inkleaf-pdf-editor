@@ -1437,19 +1437,24 @@ function registerIpc() {
     name, displayName: name, description: '', status: 0, isDefault: i === 0,
   }));
   ipcMain.handle('print:printers', async (event) => {
-    if (fakePrinterFile()) return fakePrinters();
+    if (fakePrinterFile()) return { printers: fakePrinters() };
     try {
       const printers = await event.sender.getPrintersAsync();
-      return printers.map((p) => ({
-        name: p.name,
-        displayName: p.displayName || p.name,
-        description: p.description ?? '',
-        status: 0,
-        isDefault: (p as { isDefault?: boolean }).isDefault ?? false,
-      }));
+      return {
+        printers: printers.map((p) => ({
+          name: p.name,
+          displayName: p.displayName || p.name,
+          description: p.description ?? '',
+          status: 0,
+          isDefault: (p as { isDefault?: boolean }).isDefault ?? false,
+        })),
+      };
     } catch (err) {
       logCaught('main.ts listPrinters', err);
-      return [];
+      // an empty list and a question that failed are two different answers: the
+      // window says which, so a printer that is installed but could not be
+      // asked about is never reported as missing
+      return { printers: [], error: err instanceof Error ? err.message : String(err) };
     }
   });
 
@@ -1547,7 +1552,14 @@ function registerIpc() {
         });
       return;
     }
-    event.sender.print(options, (ok, reason) => resolve({ ok, reason }));
+    try {
+      event.sender.print(options, (ok, reason) => resolve({ ok, reason }));
+    } catch (err) {
+      // the call itself can refuse - no such printer, no driver for it - and
+      // that refusal is the reason the job did not print
+      logCaught('main.ts print', err);
+      resolve({ ok: false, reason: err instanceof Error ? err.message : String(err) });
+    }
   }));
 
   // Print to file: the same pages, the same paper and the same layout, written
