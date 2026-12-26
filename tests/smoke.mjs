@@ -2900,24 +2900,39 @@ async function printLayoutTest() {
 
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
-  check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && (await note()) === '');
+  // a stepper is typed in: the field is set and told it changed, the way a
+  // person's keystroke reaches the window
+  const grid = async (a, d) => {
+    await win.evaluate(([x, y]) => {
+      for (const [sel, v] of [['.print-across', x], ['.print-down', y]]) {
+        const el = document.querySelector(sel);
+        el.value = String(v);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }, [a, d]);
+    await win.waitForTimeout(200);
+  };
+  check('the layout starts as usual: each page on its own sheet',
+    (await win.inputValue('.print-across')) === '1' && (await win.inputValue('.print-down')) === '1' && (await note()) === '');
 
-  await win.selectOption('.print-per-sheet', '2');
+  // two pages side by side: two across, one down
+  await grid(2, 1);
   check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await note()));
   check('and says so', /2 sheets/.test(await note()), await note());
   check('two pages a sheet turn the paper sideways', /landscape/.test(await note()));
   if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
 
-  await win.selectOption('.print-per-sheet', '4');
+  await grid(2, 2);
   check('four pages per sheet fit 3 pages on 1 sheet', await waitSheets(1), String(await note()));
 
   await win.check('.print-booklet');
   check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2), String(await note()));
   check('the booklet tip says how to print it', await win.locator('.print-booklet-hint').isVisible());
-  check('pages per sheet is off for a booklet', await win.locator('.print-per-sheet').isDisabled());
+  check('pages per sheet is off for a booklet', await win.locator('.print-across').isDisabled() && await win.locator('.print-down').isDisabled());
   if (shots) await win.screenshot({ path: path.join(shots, 'print-booklet.png') });
   await win.uncheck('.print-booklet');
-  await win.selectOption('.print-per-sheet', '1');
+  await grid(1, 1);
 
   await win.selectOption('.print-paper', 'A4');
   await win.selectOption('.print-orientation', 'landscape');
@@ -7647,8 +7662,474 @@ async function printWindowTest() {
   await run('ar', 'dark');
 }
 
+// --- the print window, control by control -----------------------------------
+async function printControlsTest() {
+  // The whole window, driven the way a person drives it: every control in the
+  // three setting columns, the rule that turns Page order on, and the job that
+  // actually reaches the printer, read back from the fake printer. A wrong page
+  // on a sheet has to fail here rather than in someone's hands.
+  console.log('The print window, control by control');
+  const jobLines = (file) => {
+    try {
+      return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    } catch { return []; }
+  };
+  const pagesOf = (job) => (job?.pages ?? []);
+
+  const run = async (language, theme, width, height, full) => {
+    const profile = fs.mkdtempSync(path.join(out, `pc-${language}-${width}-`));
+    fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language, theme }));
+    const fake = path.join(out, `pc-${language}-${width}.jsonl`);
+    fs.writeFileSync(fake, '');
+    const { app, win, errors } = await launch(path.join(fixtures, 'mixed.pdf'), { profile, env: { INKLEAF_FAKE_PRINTER: fake } });
+    await waitForPages(win);
+    await win.setViewportSize({ width, height });
+    const at = `${language} at ${width}`;
+    // the digits the window uses for a number: Arabic-Indic in Arabic, Latin otherwise
+    const digit = (n) => (language === 'ar' ? String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]) : String(n));
+
+    const open = async () => {
+      await win.evaluate(() => { void window.__inkleaf.run('print'); });
+      await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
+      await win.waitForFunction(() => {
+        const s = document.querySelector('.print-printer');
+        return s && s.options.length > 0 && !s.disabled;
+      }, null, { timeout: 20000 });
+      await win.waitForTimeout(350);
+    };
+    // a number typed into a stepper, told to the window the way a keystroke is
+    const type = async (sel, value) => {
+      await win.evaluate(([s, v]) => {
+        const el = document.querySelector(s);
+        el.value = String(v);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.blur();
+      }, [sel, value]);
+      await win.waitForTimeout(250);
+    };
+    const grid = async (a, d) => { await type('.print-across', a); await type('.print-down', d); };
+    const box = (sel) => win.evaluate((s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
+    }, sel);
+
+    // what the printer was handed, after the window closed on a real Print
+    const doPrint = async (setup) => {
+      await open();
+      if (setup) await setup();
+      await win.waitForTimeout(350);
+      const before = jobLines(fake).length;
+      await win.click('.modal-actions .btn-primary');
+      await win.waitForFunction(() => !document.querySelector('.print-dialog'), null, { timeout: 30000 }).catch(() => {});
+      for (let i = 0; i < 80 && jobLines(fake).length === before; i++) await win.waitForTimeout(100);
+      const all = jobLines(fake);
+      return all.length > before ? all[all.length - 1] : null;
+    };
+
+    await open();
+
+    // --- every control is there and alive ------------------------------------
+    const there = await win.evaluate(() => {
+      const has = (s) => !!document.querySelector(s);
+      const visible = (s) => { const el = document.querySelector(s); return !!el && el.offsetParent !== null; };
+      return {
+        across: has('.print-across'), down: has('.print-down'), order: has('.print-order'),
+        border: has('.print-border'), booklet: has('.print-booklet'), toner: has('.print-toner'),
+        grayscale: has('.print-grayscale'), asImage: has('.print-as-image'),
+        scale: has('.print-scale'), percent: has('.print-percent'),
+        scaleFor: has('.print-scale-for'), scaleRange: visible('.print-scale-range'),
+        margins: has('.print-margins'), pageScaling: has('.print-page-scaling'),
+        autoRotate: has('.print-auto-rotate'), autoCenter: has('.print-auto-center'),
+        paper: has('.print-paper'), orientation: has('.print-orientation'),
+        range: has('.print-dialog .page-range'), subset: has('.page-range-subset'), reverse: has('.page-range-reverse'),
+        copies: has('.print-copies'), collate: has('.print-collate'), grouped: has('.print-collate-grouped'),
+        duplex: document.querySelectorAll('.print-duplex-row label.choice-row').length,
+        flip: has('.print-flip-art'), printButton: has('.modal-actions .btn-primary'),
+      };
+    });
+    check(`${at}: the handling column has its controls`,
+      there.across && there.down && there.order && there.border && there.booklet && there.toner && there.scale &&
+      there.percent && there.scaleFor && there.margins && there.pageScaling && there.autoRotate && there.autoCenter,
+      JSON.stringify(there));
+    check(`${at}: the page column has its controls`, there.paper && there.orientation, JSON.stringify(there));
+    check(`${at}: the range column has its controls`, there.range && there.subset && there.reverse, JSON.stringify(there));
+    check(`${at}: copies, the order of the copies and the Print button`, there.copies && there.collate && there.grouped && there.printButton, JSON.stringify(there));
+    check(`${at}: the four ways to print a side, and the flip picture`, there.duplex === 4 && there.flip, JSON.stringify({ duplex: there.duplex, flip: there.flip }));
+
+    // --- the rule that turns Page order on -----------------------------------
+    const orderState = () => win.evaluate(() => {
+      const o = document.querySelector('.print-order');
+      return { disabled: o.disabled, value: o.value, text: o.selectedOptions[0]?.textContent ?? '' };
+    });
+    const rules = [[1, 1, true], [2, 1, false], [1, 2, false], [2, 2, false], [4, 4, false]];
+    for (const [a, d, off] of rules) {
+      await grid(a, d);
+      const got = await orderState();
+      check(`${at}: Page order is ${off ? 'off' : 'on'} at ${a} x ${d}`, got.disabled === off, JSON.stringify(got));
+    }
+    await grid(1, 1);
+    await win.check('.print-booklet');
+    await win.waitForTimeout(300);
+    const book = await win.evaluate(() => ({
+      order: document.querySelector('.print-order').disabled,
+      across: document.querySelector('.print-across').disabled,
+      down: document.querySelector('.print-down').disabled,
+      hint: !!document.querySelector('.print-booklet-hint') && !document.querySelector('.print-booklet-hint').hidden,
+    }));
+    check(`${at}: a booklet turns the grid and Page order off`, book.order && book.across && book.down, JSON.stringify(book));
+    check(`${at}: and says how to print it`, book.hint, JSON.stringify(book));
+    await win.uncheck('.print-booklet');
+    await win.waitForTimeout(300);
+    await grid(2, 2);
+    check(`${at}: unticking the booklet gives them back`, !(await orderState()).disabled);
+
+    // --- the pages-per-sheet stepper -----------------------------------------
+    await grid(1, 1);
+    await type('.print-across', 2);
+    const two = await win.evaluate(() => ({
+      across: document.querySelector('.print-across').value,
+      count: document.querySelector('.print-per-sheet-count').textContent,
+    }));
+    check(`${at}: typing 2 across says 2 on the sheet`, two.across === '2' && two.count.includes(digit(2)), JSON.stringify(two));
+    await type('.print-across', 9);
+    check(`${at}: a number past 4 is cut back to 4`, (await win.inputValue('.print-across')) === '4');
+    await type('.print-across', 0);
+    check(`${at}: a zero becomes one place`, (await win.inputValue('.print-across')) === '1');
+    await type('.print-down', 4);
+    await type('.print-across', 4);
+    const sixteen = await win.evaluate(() => ({
+      across: document.querySelector('.print-across').value,
+      down: document.querySelector('.print-down').value,
+      count: document.querySelector('.print-per-sheet-count').textContent,
+      sheets: document.querySelector('.print-paper-note')?.textContent ?? '',
+    }));
+    check(`${at}: four by four is 16 on the sheet`, sixteen.across === '4' && sixteen.down === '4' && sixteen.count.includes(digit(16)), JSON.stringify(sixteen));
+    // the arrows on the field: a step up and a step down, and no step below one
+    await type('.print-across', 2);
+    await win.focus('.print-across');
+    await win.keyboard.press('ArrowUp');
+    await win.evaluate(() => document.querySelector('.print-across').dispatchEvent(new Event('change', { bubbles: true })));
+    await win.waitForTimeout(250);
+    const stepped = await win.inputValue('.print-across');
+    await type('.print-across', 1);
+    await win.focus('.print-across');
+    await win.keyboard.press('ArrowDown');
+    await win.evaluate(() => document.querySelector('.print-across').dispatchEvent(new Event('change', { bubbles: true })));
+    await win.waitForTimeout(250);
+    const floor = await win.inputValue('.print-across');
+    check(`${at}: the arrows step the number up and stop at one`, stepped === '3' && floor === '1', JSON.stringify({ stepped, floor }));
+    // the unit and its two labels stay inside the column
+    const unitBox = await box('.print-grid-unit');
+    const colBox = await box('.print-row.print-grid-row');
+    const labelBoxes = await win.evaluate(() => [...document.querySelectorAll('.print-grid-label')].map((l) => {
+      const r = l.getBoundingClientRect();
+      return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom) };
+    }));
+    const inside = (b, o) => b && o && b.l >= o.l - 1 && b.r <= o.r + 1 && b.t >= o.t - 1 && b.b <= o.b + 1;
+    check(`${at}: the unit keeps to its own column`, inside(unitBox, colBox), JSON.stringify({ unitBox, colBox }));
+    check(`${at}: and its two labels stay inside it`, labelBoxes.length === 2 && labelBoxes.every((b) => inside(b, unitBox)), JSON.stringify({ labelBoxes, unitBox }));
+
+    // --- the four ways to print a side, and the picture that explains them ---
+    const flip = async (value) => {
+      await win.click(`.print-duplex-row label.choice-row[data-value="${value}"]`);
+      await win.waitForTimeout(300);
+      return win.evaluate(() => {
+        const art = document.querySelector('.print-flip-art');
+        const pressed = [...document.querySelectorAll('.print-duplex-row label.choice-row')]
+          .filter((r) => r.querySelector('input')?.checked)
+          .map((r) => r.getAttribute('data-value'));
+        const panel = (edge) => {
+          const g = art.querySelector(`.print-flip-panel[data-edge="${edge}"]`);
+          const name = g.querySelector('.print-flip-name');
+          const draw = g.querySelector('.print-flip-draw');
+          return { name: name.textContent, nameOpacity: Number(getComputedStyle(name).opacity), sheetOpacity: Number(getComputedStyle(draw).opacity) };
+        };
+        return { mode: art.dataset.mode, pressed, long: panel('long'), short: panel('short'),
+          head: art.querySelector('.print-flip-head')?.textContent ?? '' };
+      });
+    };
+    const long = await flip('long');
+    check(`${at}: choosing the long edge lights the long panel`, long.mode === 'long' && long.pressed.includes('long'), JSON.stringify(long));
+    check(`${at}: and dims the short one without hiding its name`, long.short.sheetOpacity < 0.5 && long.short.nameOpacity === 1 && long.long.sheetOpacity === 1, JSON.stringify(long));
+    const short = await flip('short');
+    check(`${at}: choosing the short edge turns it round`, short.mode === 'short' && short.long.sheetOpacity < 0.5 && short.long.nameOpacity === 1, JSON.stringify(short));
+    const names = language === 'ar'
+      ? { long: 'الطويل', short: 'القصير', head: 'الحرف' }
+      : { long: 'Long edge', short: 'Short edge', head: 'Edge folded' };
+    check(`${at}: the picture names each edge`, short.long.name === names.long && short.short.name === names.short && short.head === names.head, JSON.stringify({ got: short, want: names }));
+    const oneSide = await flip('simplex');
+    check(`${at}: one side leaves neither panel lit`, oneSide.mode === 'simplex' && oneSide.long.sheetOpacity === 1 && oneSide.short.sheetOpacity === 1, JSON.stringify(oneSide));
+    await flip('long');
+
+    // --- the rest of the handling --------------------------------------------
+    await win.check('.print-border');
+    check(`${at}: the border flag can be set`, await win.isChecked('.print-border'));
+    await win.uncheck('.print-border');
+    const toner = await win.evaluate(() => {
+      const s = document.querySelector('.print-toner');
+      return { count: s.options.length, values: [...s.options].map((o) => o.value) };
+    });
+    check(`${at}: saving toner offers three strengths`, toner.count === 3 && toner.values.join() === 'off,light,text', JSON.stringify(toner));
+    const tonerHint = async (value) => {
+      await win.selectOption('.print-toner', value);
+      await win.waitForTimeout(250);
+      return win.evaluate(() => document.querySelector('.print-toner').closest('.print-group').querySelector('.field-hint').textContent.trim());
+    };
+    const offHint = await tonerHint('off');
+    const textHint = await tonerHint('text');
+    check(`${at}: and says what each one does`, offHint.length > 10 && textHint.length > 10 && offHint !== textHint, JSON.stringify({ offHint, textHint }));
+    await tonerHint('off');
+    await win.check('.print-grayscale');
+    check(`${at}: greyscale can be turned on`, await win.isChecked('.print-grayscale'));
+    await win.uncheck('.print-grayscale');
+    const asImage = await win.evaluate(() => {
+      const b = document.querySelector('.print-as-image');
+      return { checked: b.checked, disabled: b.disabled };
+    });
+    check(`${at}: print as image is shown on and cannot be switched off`, asImage.checked && asImage.disabled, JSON.stringify(asImage));
+    await win.selectOption('.print-scale', 'custom');
+    await win.waitForTimeout(250);
+    check(`${at}: a custom scale opens the percentage box`, !(await win.isDisabled('.print-percent')));
+    await win.selectOption('.print-scale', 'fit');
+    await win.waitForTimeout(250);
+    check(`${at}: any other scale closes it`, await win.isDisabled('.print-percent'));
+    await win.selectOption('.print-scale-for', 'some');
+    await win.waitForTimeout(250);
+    check(`${at}: "only pages" shows the field for the pages`, await win.isVisible('.print-scale-range'));
+    await win.selectOption('.print-scale-for', 'all');
+    await win.waitForTimeout(250);
+    check(`${at}: "all pages" hides it again`, !(await win.isVisible('.print-scale-range')));
+    await win.selectOption('.print-margins', 'custom');
+    await win.waitForTimeout(250);
+    check(`${at}: custom margins show their four boxes`, await win.isVisible('.print-margins-custom'));
+    await win.selectOption('.print-margins', 'default');
+    await win.selectOption('.print-page-scaling', 'fit');
+    check(`${at}: the page scaling choice sticks`, (await win.inputValue('.print-page-scaling')) === 'fit');
+    await win.selectOption('.print-page-scaling', 'default');
+    await win.uncheck('.print-auto-rotate');
+    await win.uncheck('.print-auto-center');
+    check(`${at}: auto-rotate and auto-center can be turned off`, !(await win.isChecked('.print-auto-rotate')) && !(await win.isChecked('.print-auto-center')));
+    await win.check('.print-auto-rotate');
+    await win.check('.print-auto-center');
+
+    // --- the range, and the copies ------------------------------------------
+    // what the window says will print, in its own words: the line under the
+    // range for the pages chosen, and the note under the preview for the sheets
+    const summaryNow = () => win.evaluate(() => document.querySelector('.page-range-summary')?.textContent?.trim() ?? '');
+    // the note under the preview counts the sheets, in the language's own words
+    const noteNow = () => win.evaluate(() => document.querySelector('.print-paper-note')?.textContent?.trim() ?? '');
+    // odd and even are the "which pages" select, the rest are the mode's radio
+    const pickRange = async (mode, text) => {
+      if (mode === 'odd' || mode === 'even') {
+        await win.check('.print-dialog .page-range input[value="all"]');
+        await win.selectOption('.page-range-subset', mode);
+        await win.waitForTimeout(350);
+        return;
+      }
+      await win.check(`.print-dialog .page-range input[value="${mode}"]`);
+      await win.selectOption('.page-range-subset', 'all');
+      if (text !== undefined) {
+        await win.fill('.print-dialog .page-range-field', text);
+        await win.evaluate(() => document.querySelector('.page-range-field').blur());
+      }
+      await win.waitForTimeout(350);
+    };
+    await grid(1, 1);
+    await pickRange('all');
+    const allSheets = await summaryNow();
+    await pickRange('odd');
+    const oddSheets = await summaryNow();
+    await pickRange('even');
+    const evenSheets = await summaryNow();
+    await pickRange('range', '2-4');
+    const rangeSheets = await summaryNow();
+    const summary = await win.textContent('.page-range-summary');
+    await pickRange('range', '9');
+    const errorText = await win.textContent('.page-range-error');
+    check(`${at}: all, odd, even and a typed range pick the right pages`,
+      allSheets.includes(digit(6)) && oddSheets.includes(digit(3)) && evenSheets.includes(digit(3)) && rangeSheets.includes(digit(3)),
+      JSON.stringify({ allSheets, oddSheets, evenSheets, rangeSheets }));
+    check(`${at}: and the line under it says how many will print`, summary.trim().length > 0, summary);
+    check(`${at}: a range past the last page is refused in words`, errorText.trim().length > 0, errorText);
+    await pickRange('range', '2-4');
+    await win.check('.page-range-reverse');
+    check(`${at}: reverse order can be ticked`, await win.isChecked('.page-range-reverse'));
+    await win.uncheck('.page-range-reverse');
+    await pickRange('all');
+    await type('.print-copies', 3);
+    const live = await win.evaluate(() => {
+      const pair = document.querySelector('.print-collate-choice');
+      const c = document.querySelector('.print-collate'); const g = document.querySelector('.print-collate-grouped');
+      return { idle: pair.getAttribute('data-idle'), collate: c.getAttribute('aria-pressed'), grouped: g.getAttribute('aria-pressed'), visible: pair.offsetParent !== null };
+    });
+    check(`${at}: with more than one copy the order of the copies is live`, live.idle === 'false' && live.visible, JSON.stringify(live));
+    await win.click('.print-collate-grouped');
+    await win.waitForTimeout(200);
+    const grouped = await win.evaluate(() => ({
+      collate: document.querySelector('.print-collate').getAttribute('aria-pressed'),
+      grouped: document.querySelector('.print-collate-grouped').getAttribute('aria-pressed'),
+    }));
+    check(`${at}: and switching to grouped moves the pressed state`, grouped.grouped === 'true' && grouped.collate === 'false', JSON.stringify(grouped));
+    await win.click('.print-collate');
+    await type('.print-copies', 1);
+    const idle = await win.evaluate(() => {
+      const pair = document.querySelector('.print-collate-choice');
+      return { idle: pair.getAttribute('data-idle'), visible: pair.offsetParent !== null };
+    });
+    check(`${at}: at one copy it stays on screen but dimmed`, idle.idle === 'true' && idle.visible, JSON.stringify(idle));
+    await type('.print-copies', 1);
+
+    // --- the preview --------------------------------------------------------
+    const previewNow = () => win.evaluate(() => ({
+      total: document.querySelector('.print-total')?.textContent?.trim() ?? '',
+      field: document.querySelector('.print-page-number')?.value ?? '',
+      pageWidth: Math.round(document.querySelector('.print-page')?.getBoundingClientRect().width ?? 0),
+    }));
+    await grid(1, 1);
+    await pickRange('all');
+    const first = await previewNow();
+    check(`${at}: the preview counts the pages`, first.total === digit(6) && first.field === digit(1), JSON.stringify(first));
+    await win.click('.print-next');
+    await win.waitForTimeout(400);
+    const next = await previewNow();
+    check(`${at}: the arrow moves to the next page`, next.field === digit(2), JSON.stringify(next));
+    await win.fill('.print-page-number', '5');
+    await win.evaluate(() => document.querySelector('.print-page-number').blur());
+    await win.waitForTimeout(500);
+    const jumped = await previewNow();
+    check(`${at}: a page typed in is the page shown`, jumped.field === digit(5) && jumped.pageWidth > 0, JSON.stringify(jumped));
+    await win.selectOption('.print-zoom', '200');
+    await win.waitForTimeout(600);
+    const zoomed = await previewNow();
+    check(`${at}: the zoom slider grows the page`, zoomed.pageWidth > first.pageWidth, JSON.stringify({ before: first.pageWidth, after: zoomed.pageWidth }));
+    await win.selectOption('.print-zoom', '100');
+    await win.waitForTimeout(400);
+    await grid(2, 1);
+    const noteBefore = await noteNow();
+    await grid(2, 2);
+    const noteAfter = await noteNow();
+    // English says the count in digits; Arabic says two sheets with a dual word,
+    // so there the check is that the line was written again for the new grid
+    const redrew = language === 'ar'
+      ? noteBefore !== noteAfter && noteBefore.includes('Letter') && noteAfter.includes('Letter')
+      : noteBefore.includes('3') && noteAfter.includes('2');
+    check(`${at}: changing a setting redraws the preview`, redrew, JSON.stringify({ noteBefore, noteAfter }));
+    await grid(1, 1);
+
+    // --- what actually reaches the printer -----------------------------------
+    if (full) {
+      const reset = async () => {
+        await grid(1, 1);
+        if (await win.isChecked('.print-booklet')) await win.uncheck('.print-booklet');
+        if (await win.isChecked('.print-border')) await win.uncheck('.print-border');
+        await win.click('.print-duplex-row label.choice-row[data-value="auto"]');
+        await pickRange('all');
+        await type('.print-copies', 1);
+        // Page order is off at 1 x 1, so it is set while the sheet still has
+        // room for it, then the grid goes back to one page
+        await grid(2, 2);
+        await win.selectOption('.print-order', 'rows');
+        await grid(1, 1);
+        await win.waitForTimeout(250);
+      };
+      const shoot = (setup) => doPrint(async () => { await reset(); if (setup) await setup(); });
+      const pages = (job) => pagesOf(job).join('|');
+      const plain = await shoot(null);
+      check('the printer is handed one page per sheet at 1 x 1', pages(plain) === '1|2|3|4|5|6' && plain.sheets === 6, JSON.stringify({ pages: pages(plain), sheets: plain?.sheets }));
+      const twoUp = await shoot(() => grid(2, 1));
+      check('two across puts two pages on each sheet', pages(twoUp) === '1,2|3,4|5,6' && twoUp.sheets === 3, JSON.stringify({ pages: pages(twoUp), sheets: twoUp?.sheets }));
+      check('and asks the printer for sideways paper', twoUp.landscape === true && twoUp.pageSize.width < twoUp.pageSize.height, JSON.stringify(twoUp?.pageSize));
+      const rows = await shoot(() => grid(2, 2));
+      check('four on a sheet, filled across first', pages(rows) === '1,2,3,4|5,6', pages(rows));
+      const cols = await shoot(async () => { await grid(2, 2); await win.selectOption('.print-order', 'columns'); await win.waitForTimeout(300); });
+      check('and filled down first when Page order says so', pages(cols) === '1,3,2,4|5,6', pages(cols));
+      const sixteen = await shoot(() => grid(4, 4));
+      check('sixteen places take the whole document on one sheet', pages(sixteen) === '1,2,3,4,5,6' && sixteen.sheets === 1, JSON.stringify({ pages: pages(sixteen), sheets: sixteen?.sheets }));
+      const duplex = async (value) => shoot(() => win.click(`.print-duplex-row label.choice-row[data-value="${value}"]`));
+      const long = await duplex('long');
+      const short = await duplex('short');
+      const simplex = await duplex('simplex');
+      const auto = await duplex('auto');
+      check('the flip choice is what the printer is told', long.duplexMode === 'longEdge' && short.duplexMode === 'shortEdge' && simplex.duplexMode === 'simplex' && auto.duplexMode === undefined,
+        JSON.stringify({ long: long.duplexMode, short: short.duplexMode, simplex: simplex.duplexMode, auto: auto.duplexMode }));
+      const picked = await shoot(() => pickRange('range', '2-4'));
+      check('a typed range prints only those pages, in order', pages(picked) === '2|3|4', pages(picked));
+      const back = await shoot(async () => { await pickRange('range', '2-4'); await win.check('.page-range-reverse'); });
+      check('reverse order turns the same pages round', pages(back) === '4|3|2', pages(back));
+      const odd = await shoot(() => pickRange('odd'));
+      check('odd pages only prints the odd ones', pages(odd) === '1|3|5', pages(odd));
+      const three = await shoot(async () => { await type('.print-copies', 3); await win.click('.print-collate'); });
+      check('three collated copies are asked for as three copies', three.copies === 3 && three.collate === true, JSON.stringify({ copies: three?.copies, collate: three?.collate }));
+      const grouped = await shoot(async () => { await type('.print-copies', 3); await win.click('.print-collate-grouped'); });
+      check('grouped copies are asked for uncollated', grouped.copies === 3 && grouped.collate === false, JSON.stringify({ copies: grouped?.copies, collate: grouped?.collate }));
+      const single = await shoot(() => type('.print-copies', 1));
+      check('one copy is not sent as a copies count at all', single.copies === undefined, JSON.stringify({ copies: single?.copies }));
+      const booklet = await shoot(async () => { await win.check('.print-booklet'); await win.waitForTimeout(500); });
+      const sides = pagesOf(booklet);
+      const seen = sides.flatMap((s) => s.split(',')).filter(Boolean).sort().join(',');
+      check('a booklet of six pages prints four sides of two places', booklet.sheets === 4 && sides.length === 4 && sides.every((s) => s.split(',').length <= 2), JSON.stringify({ sheets: booklet?.sheets, pages: sides }));
+      check('and every page appears once, in the fold order', seen === '1,2,3,4,5,6', JSON.stringify({ seen, pages: sides }));
+    }
+
+    // --- nothing cut, nothing reordered --------------------------------------
+    await open();
+    const cut = await win.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('.print-dialog .print-row-label, .print-dialog .print-grid-label, .print-dialog .print-per-sheet-count, .print-dialog .print-heading, .print-dialog .print-check span, .print-dialog .print-collate-choice .btn')) {
+        if (el.scrollWidth > el.clientWidth + 1) out.push(el.textContent.trim().slice(0, 30));
+      }
+      const cvs = document.createElement('canvas').getContext('2d');
+      for (const s of document.querySelectorAll('.print-dialog select')) {
+        const cs = getComputedStyle(s);
+        cvs.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const text = s.selectedOptions[0]?.textContent ?? '';
+        const need = Math.ceil(cvs.measureText(text).width);
+        const room = Math.round(s.clientWidth - parseFloat(cs.paddingInlineStart) - parseFloat(cs.paddingInlineEnd) - 22);
+        if (need > room) out.push(`${text} (needs ${need}, has ${room})`);
+      }
+      return out;
+    });
+    check(`${at}: nothing in the window is cut off`, cut.length === 0, JSON.stringify(cut));
+    const bidi = await win.evaluate(() => {
+      const bad = [];
+      const walk = document.createTreeWalker(document.querySelector('.print-dialog'), NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walk.nextNode())) {
+        const t = n.data;
+        if (!t.trim() || !/[\u0600-\u06FF]/.test(t)) continue;
+        if (!/\d\s*-\s*\d|(^|\s)-?\d+\s*-/.test(t)) continue;
+        let el = n.parentElement;
+        let isolated = false;
+        for (let i = 0; el && i < 5; i++, el = el.parentElement) {
+          const cs = getComputedStyle(el);
+          if (el.getAttribute('dir') === 'ltr' || cs.unicodeBidi === 'isolate') { isolated = true; break; }
+        }
+        if (!isolated) bad.push(t.trim().slice(0, 40));
+      }
+      return bad;
+    });
+    check(`${at}: every page range in Arabic sits in its own left-to-right run`, bidi.length === 0, JSON.stringify(bidi));
+    const misses = await win.evaluate(() => window.__inkleaf.i18nMisses());
+    check(`${at}: no string in the print window is missing a translation`, misses.length === 0, misses.join(' | '));
+    check(`${at}: no errors in the renderer`, errors.length === 0, errors.join('\n      ').slice(0, 400));
+    await quit(app, win);
+  };
+
+  // PC_RUNS=en1440,ar1180 runs just those, for working on one language or one
+  // window size without waiting for the other three
+  const pick = (process.env.PC_RUNS ?? '').split(',').map((n) => n.trim()).filter(Boolean);
+  const want = (tag) => !pick.length || pick.includes(tag);
+  if (want('en1440')) await run('en', 'light', 1440, 960, true);
+  if (want('en1180')) await run('en', 'light', 1180, 760, false);
+  if (want('ar1440')) await run('ar', 'dark', 1440, 960, false);
+  if (want('ar1180')) await run('ar', 'dark', 1180, 760, false);
+}
+
 const sections = {
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, ocrundo: ocrUndoTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findruns: findRunsTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, ocrundo: ocrUndoTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, panelfits: panelFitsTest, reflow: reflowTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, printwindow: printWindowTest, printcontrols: printControlsTest, convertview: convertViewTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findruns: findRunsTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: quickAccessTest, objecttool: objectToolTest, imagemove: imageMoveTest, multiselect: multiSelectTest, align: alignTest, picredraw: pictureRedrawTest, textgrip: textGripTest, textedges: textEdgeTest, gripescape: gripEscapeTest,
 };
 
 // ONLY=a,b runs just those sections. A name that is not a section is a

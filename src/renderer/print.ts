@@ -14,11 +14,12 @@ import { pageRange } from './page-range';
 import { loadPdf, type PDFDocumentProxy } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
-  scaledPages, usesInches, type PagePicture, type PerSheet, type PrintSettings,
+  clampGrid, scaledPages, usesInches, type PagePicture, type PrintSettings,
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
-import { h, icon, modal, type ModalHandle } from './ui';
+import { choiceList, h, icon, modal, type ModalHandle } from './ui';
+import { flipPicture, setFlipPictureMode } from './print-flip-art';
 
 /** How a page number is written in this window: one place, so the counter,
  * the progress line and the page field never disagree, and so changing the
@@ -38,6 +39,18 @@ const PRINT_CHECK_WAIT = 120_000;
 
 /** The preview's sheets: enough to read, quick to draw again. */
 const PREVIEW_DPI = 48;
+
+/**
+ * The four ways a sheet can come out, drawn before the words are read: the
+ * printer's own choice, one side, and both sides turning the sheet over its
+ * long or its short edge. Markup of ours, never anything a file supplied.
+ */
+const DUPLEX_GLYPH: Record<PrintSettings['duplex'], string> = {
+  auto: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="15" height="6" rx="1"/><rect x="4.5" y="9" width="9" height="8.5" rx="1"/><circle cx="13.6" cy="4.6" r=".9" fill="currentColor" stroke="none"/></svg>',
+  simplex: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3.5" y="1.5" width="11" height="17" rx="1"/></svg>',
+  long: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="9" height="13" rx="1"/><rect x="7.5" y="6.5" width="9" height="13" rx="1"/><path d="M14 2.2v3.6M12.6 4.4 14 5.8l1.4-1.4"/></svg>',
+  short: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="9" height="13" rx="1"/><rect x="7.5" y="6.5" width="9" height="13" rx="1"/><path d="M2.2 6h3.6M4 4.6 5.4 6 4 7.4"/></svg>',
+};
 
 /**
  * Prints `doc`. `current` is the page on screen (zero-based), offered as
@@ -121,10 +134,15 @@ class PagePictures {
   stopped = false;
   /** Called after each page is made, and when the copy is loaded. */
   changed: () => void = () => {};
+  /** Print as grayscale: every page is drawn in grey, all of its tones kept. */
+  grey = false;
   private readonly urls: (string | null)[] = [];
   private readonly sizes: ({ w: number; h: number } | null)[] = [];
   private readonly jobs = new Map<number, Promise<void>>();
   private drawn = 0;
+  /** Bumped when the pages are thrown away, so a page drawn for the old
+   * choice is not kept as if it were the new one. */
+  private generation = 0;
 
   get total() { return this.sizes.length; }
   get done() { return this.drawn; }
@@ -173,14 +191,21 @@ class PagePictures {
     return list.filter((i) => !!this.urls[i]).length;
   }
 
+  /** True while the person waiting has called the preparation off. */
+  private aborted = false;
+
+  /** Called off from the window: the run stops, the copy is not torn down. */
+  cancel(): void { this.aborted = true; }
+
   /** The chosen pages in order, which is what printing needs - and only those. */
   async all(list: number[], progress?: (done: number, total: number) => void): Promise<void> {
+    this.aborted = false;
     let done = 0;
     for (const i of list) {
-      if (this.stopped) return;
+      if (this.stopped || this.aborted) return;
       progress?.(done, list.length);
       await this.picture(i).catch(() => undefined);
-      if (this.stopped) return;
+      if (this.stopped || this.aborted) return;
       done++;
       // between pages, let the window paint and answer the pointer
       await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
@@ -188,9 +213,22 @@ class PagePictures {
     progress?.(done, list.length);
   }
 
+  /** Draws the pages again, in grey or in colour, when that choice changes. */
+  setGrey(on: boolean): void {
+    if (this.grey === on) return;
+    this.grey = on;
+    this.generation++;
+    for (const url of this.urls) if (url) URL.revokeObjectURL(url);
+    this.urls.length = 0;
+    this.jobs.clear();
+    this.drawn = 0;
+    this.changed();
+  }
+
   private async draw(i: number): Promise<void> {
     const pdf = this.pdf;
     if (!pdf) return;
+    const gen = this.generation;
     const page = await pdf.getPage(i + 1);
     const base = page.getViewport({ scale: 1 });
     this.sizes[i] = { w: base.width, h: base.height };
@@ -203,6 +241,13 @@ class PagePictures {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvas, canvasContext: ctx, viewport, intent: 'print' }).promise;
+    // grey is put into the page itself, before it is printed, so the sheets,
+    // the preview and the printed page are the same picture
+    if (this.grey) greyInPlace(ctx, canvas.width, canvas.height);
+    if (gen !== this.generation) {
+      canvas.width = canvas.height = 0;
+      return;
+    }
     this.urls[i] = URL.createObjectURL(await jpeg(canvas));
     canvas.width = canvas.height = 0;
     this.drawn++;
@@ -326,6 +371,24 @@ function jpeg(canvas: HTMLCanvasElement): Promise<Blob> {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t('Couldn’t prepare a page for printing')))), 'image/jpeg', 0.92));
 }
 
+/**
+ * Turns a page's pixels grey, keeping every tone it had: the light and dark of
+ * it are the same, only the colour is gone. Unlike saving toner, nothing is
+ * whitened out and nothing is darkened - this is what "Print as grayscale"
+ * means, and it is done to the page picture itself, never to the file.
+ */
+function greyInPlace(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const image = ctx.getImageData(0, 0, w, h);
+  const px = image.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const grey = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+    px[i] = grey;
+    px[i + 1] = grey;
+    px[i + 2] = grey;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
 /** The page pictures, decoded, to draw onto sheets. */
 async function loadPictures(urls: string[], sizes: { w: number; h: number }[], list: number[], progress?: (n: number, total: number) => void): Promise<PagePicture[]> {
   const out: PagePicture[] = [];
@@ -410,9 +473,19 @@ async function choosePages(
   const waitNote = h('p', { class: 'print-wait', hidden: true });
   const stage = h('div', { class: 'print-stage' }, sheet, waitNote);
   const facts = h('p', { class: 'print-facts' });
-  const progressLine = h('p', { class: 'print-progress', role: 'status' });
+  // The window says what it is doing, how far it has got, and offers a way out
+  // of it. A bar with no words and no way to stop it was the thing he reported.
+  const progressLine = h('p', { class: 'print-prep-text', role: 'status' });
   const meterBar = h('span');
   const meter = h('span', { class: 'meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, meterBar);
+  const prepCancel = h('button', {
+    class: 'btn small print-prep-cancel',
+    type: 'button',
+    title: t('Stop preparing the pages'),
+    'aria-label': t('Stop preparing the pages'),
+  }, t('Cancel'));
+  const prepPanel = h('div', { class: 'print-prep', hidden: true },
+    h('span', { class: 'print-prep-line' }, progressLine, meter), prepCancel);
   const currentText = h('b', { class: 'print-current' });
   const totalText = h('b', { class: 'print-total' });
   const pageField = h('input', { class: 'field-input print-page-number', type: 'text', inputmode: 'numeric', dir: 'ltr', 'aria-label': t('Page') }) as HTMLInputElement;
@@ -432,7 +505,7 @@ async function choosePages(
     void drawPage();
   });
   const zoomRow = h('label', { class: 'print-row print-zoom-row' }, h('span', { class: 'print-row-label' }, t('Zoom')), h('span', { class: 'print-row-controls' }, zoomPick));
-  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, progressLine, pager, slider, zoomRow, facts);
+  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, prepPanel, pager, slider, zoomRow, facts);
 
   /** The size the preview draws at: the page fitted to the pane, at twice the pixels. */
   const fitTo = (size: { w: number; h: number }) => {
@@ -454,16 +527,30 @@ async function choosePages(
     meterBar.style.width = `${percent}%`;
     if (pages.error) {
       progressLine.textContent = t('The pages couldn’t be prepared: {message}', { message: pages.error });
+      prepPanel.hidden = false;
+      prepCancel.hidden = true;
       return;
     }
     if (all && made === all) {
       progressLine.textContent = t('{count, plural, one {# page is ready to print.} other {# pages are ready to print.}}', { count: all });
+      prepPanel.hidden = false;
+      prepCancel.hidden = true;
       return;
     }
+    // the state is only worth its space while there is work in flight
+    prepPanel.hidden = !waitingToPrint;
+    prepCancel.hidden = false;
     progressLine.textContent = waitingToPrint
-      ? t('Preparing page {page} of {total}…', { page: pageText(Math.min(made + 1, all)), total: pageText(all) })
+      ? t('Preparing: page {page} of {total}', { page: pageText(Math.min(made + 1, all)), total: pageText(all) })
       : '';
   };
+  prepCancel.addEventListener('click', () => {
+    // stop where it is: the window stays open, the job is not sent, and the
+    // pages already made are kept so pressing Print again has less to do
+    waitingToPrint = false;
+    pages.cancel();
+    showProgress();
+  });
 
   /** The counter under the page: the page it shows, and how many there are. */
   const showCounter = () => {
@@ -724,11 +811,22 @@ async function choosePages(
   // thing he reported.
   let collate = true;
   let toFile = false;
+  // How many copies and in what order are one question, so they are answered on
+  // one line and the order is two words on screen rather than a button whose
+  // state you have to remember. The words stay put at one copy, marked as not in
+  // play: a control that vanishes and takes the row with it is one he has to go
+  // looking for every time the count changes.
   const collateButton = h('button', {
     class: 'btn small print-toggle print-collate',
     type: 'button',
     title: t('Print all the copies of one page before the next page.'),
-  }, t('Collate'));
+  }, t('Collated'));
+  const groupedButton = h('button', {
+    class: 'btn small print-toggle print-collate-grouped',
+    type: 'button',
+    title: t('Print all the copies of a page together, then move to the next page.'),
+  }, t('Grouped'));
+  const collateChoice = h('span', { class: 'print-collate-choice', role: 'group', 'aria-label': t('Collate') }, collateButton, groupedButton);
   const toFileButton = h('button', {
     class: 'btn small print-toggle print-to-file',
     type: 'button',
@@ -737,13 +835,16 @@ async function choosePages(
   const toFileNote = h('p', { class: 'field-hint print-to-file-note', hidden: true }, t('The pages are saved as a PDF file instead of being printed.'));
   const copiesNow = () => Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
   const showFlags = () => {
-    // one copy is nothing to collate, so the flag is not there to be pressed
-    collateButton.hidden = copiesNow() <= 1;
+    // one copy is nothing to collate: the choice stays where it is and says so,
+    // instead of disappearing from the row
+    collateChoice.dataset.idle = String(copiesNow() <= 1);
     collateButton.setAttribute('aria-pressed', String(collate));
+    groupedButton.setAttribute('aria-pressed', String(!collate));
     toFileButton.setAttribute('aria-pressed', String(toFile));
     toFileNote.hidden = !toFile;
   };
-  collateButton.addEventListener('click', () => { collate = !collate; showFlags(); });
+  collateButton.addEventListener('click', () => { collate = true; showFlags(); });
+  groupedButton.addEventListener('click', () => { collate = false; showFlags(); });
   toFileButton.addEventListener('click', () => { toFile = !toFile; showFlags(); });
 
   // --- the settings, in Foxit's groups and Foxit's order ----------------------
@@ -751,16 +852,28 @@ async function choosePages(
     h('select', { class: `field-input ${cls}`, 'aria-label': label }, ...options.map(([v, l]) => new Option(l, v))) as HTMLSelectElement;
   const row = (label: string, ...controls: (Node | string)[]) =>
     h('label', { class: 'print-row' }, h('span', { class: 'print-row-label' }, label), h('span', { class: 'print-row-controls' }, ...controls));
+  // a row whose control needs the whole column: the label sits above it, so a
+  // chosen value is never cut to "Usual (Le" in a column this narrow
+  const wideRow = (label: string, ...controls: (Node | string)[]) =>
+    h('div', { class: 'print-row print-wide-row' }, h('span', { class: 'print-row-label' }, label), h('span', { class: 'print-row-controls' }, ...controls));
   const local = localPaper();
   const paper = select('print-paper', t('Paper'), [
     ['auto', t('Usual ({paper})', { paper: local })],
     ...(['A4', 'Letter', 'Legal', 'A3', 'A5', 'Tabloid'] as const).map((p): [string, string] => [p, p]),
   ]);
   const orientation = select('print-orientation', t('Orientation'), [['auto', t('Automatic')], ['portrait', t('Portrait')], ['landscape', t('Landscape')]]);
-  const perSheet = select('print-per-sheet', t('Pages per sheet'), ['1', '2', '4', '6', '9', '16'].map((n): [string, string] => [n, n]));
+  // pages per sheet is a grid you can see: so many across, so many down, and
+  // the product is what lands on the paper - which is how 2 across x 1 down
+  // can be told apart from 1 across x 2 down
+  const across = h('input', { class: 'field-input print-across', type: 'number', min: '1', max: '4', step: '1', inputmode: 'numeric', 'aria-label': t('Pages across') }) as HTMLInputElement;
+  const down = h('input', { class: 'field-input print-down', type: 'number', min: '1', max: '4', step: '1', inputmode: 'numeric', 'aria-label': t('Pages down') }) as HTMLInputElement;
+  const sheetCount = h('span', { class: 'print-per-sheet-count' });
   const order = select('print-order', t('Page order'), [['rows', t('Across, then down')], ['columns', t('Down, then across')]]);
   const border = h('input', { type: 'checkbox', class: 'print-border' }) as HTMLInputElement;
   const booklet = h('input', { type: 'checkbox', class: 'print-booklet' }) as HTMLInputElement;
+  // Foxit's two page-setting flags, on when the window opens, as they are there
+  const autoRotate = h('input', { type: 'checkbox', class: 'print-auto-rotate' }) as HTMLInputElement;
+  const autoCenter = h('input', { type: 'checkbox', class: 'print-auto-center' }) as HTMLInputElement;
   const bookletHint = h('p', { class: 'field-hint print-booklet-hint', hidden: true }, t('Print on both sides, flipping on the short edge, then fold the stack in half.'));
   const scale = select('print-scale', t('Scale'), [['fit', t('Fit to page')], ['shrink', t('Shrink oversized pages')], ['actual', t('Actual size')], ['custom', t('Custom')]]);
   const percent = h('input', { class: 'field-input print-percent', type: 'number', min: '10', max: '400', step: '5', 'aria-label': t('Scale, in percent') }) as HTMLInputElement;
@@ -768,9 +881,28 @@ async function choosePages(
   const scaleRange = h('input', { class: 'field-input print-scale-range', type: 'text', placeholder: t('e.g. 1-3, 5'), spellcheck: 'false', 'aria-label': t('Pages the scale applies to') }) as HTMLInputElement;
   const margins = select('print-margins', t('Margins'), [['default', t('Default')], ['none', t('None')], ['minimum', t('Minimum')], ['custom', t('Custom')]]);
   const pageScaling = select('print-page-scaling', t('Page scaling'), [['default', t('Default')], ['fit', t('Fit to printer margins')], ['none', t('None')]]);
-  const duplex = select('print-duplex', t('Duplex mode'), [
-    ['auto', t('The printer’s setting')], ['simplex', t('Simplex')], ['long', t('Flip on long edge')], ['short', t('Flip on short edge')],
-  ]);
+  // The kind of print, shown rather than hidden: four rows on screen, each one
+  // press away, because a combo box in a 90px column showed the arrow and cut
+  // the chosen value to "The prin…". The glyphs say which way the sheet turns
+  // before the words are read.
+  const duplex = choiceList<PrintSettings['duplex']>({
+    label: t('Duplex mode'),
+    name: 'print-duplex',
+    value: 'auto',
+    choices: [
+      { value: 'auto', label: t('Same as the printer'), glyph: DUPLEX_GLYPH.auto },
+      { value: 'simplex', label: t('One side'), glyph: DUPLEX_GLYPH.simplex },
+      { value: 'long', label: t('Both sides, flip long edge'), glyph: DUPLEX_GLYPH.long },
+      { value: 'short', label: t('Both sides, flip short edge'), glyph: DUPLEX_GLYPH.short },
+    ],
+    // the picture follows the choice the moment it is made, not only when the
+    // rest of the window is filled in again
+    onChange: () => { readSettings(); setFlipPictureMode(flipArt, settings.duplex); writePrinterSettings(); void drawPage(); },
+  });
+  duplex.el.classList.add('print-duplex');
+  // the picture that explains the flip sits beside the flip choice, and the panel
+  // that is not the current choice is dimmed rather than taken away
+  const flipArt = flipPicture({ fold: t('Fold'), head: t('Edge folded'), long: t('Long edge'), short: t('Short edge') }, duplex.value());
   const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'number', min: '0', step: '0.5', 'aria-label': label }) as HTMLInputElement;
   const mTop = side('print-margin-top', t('Top margin'));
   const mBottom = side('print-margin-bottom', t('Bottom margin'));
@@ -788,10 +920,18 @@ async function choosePages(
   const toShown = (mm: number) => (inches() ? Math.round((mm / 25.4) * 100) / 100 : Math.round(mm * 10) / 10);
   const fromShown = (v: number) => (inches() ? v * 25.4 : v);
 
+  /** "4 on the sheet", said the same way the window says everything else. */
+  const showSheetCount = () => {
+    const n = settings.across * settings.down;
+    sheetCount.textContent = t('{count, plural, one {# on the sheet} other {# on the sheet}}', { count: n });
+    sheetCount.title = t('{across} across × {down} down', { across: pageText(settings.across), down: pageText(settings.down) });
+  };
   const showSettings = () => {
     paper.value = settings.paper;
     orientation.value = settings.orientation;
-    perSheet.value = String(settings.perSheet);
+    across.value = String(settings.across);
+    down.value = String(settings.down);
+    showSheetCount();
     order.value = settings.order;
     border.checked = settings.border;
     booklet.checked = settings.booklet;
@@ -801,7 +941,11 @@ async function choosePages(
     scaleRange.value = settings.scaleOnly;
     margins.value = settings.margins;
     pageScaling.value = settings.pageScaling;
-    duplex.value = settings.duplex;
+    duplex.set(settings.duplex);
+    setFlipPictureMode(flipArt, settings.duplex);
+    autoRotate.checked = settings.autoRotate;
+    autoCenter.checked = settings.autoCenter;
+    grayscaleBox.checked = settings.grayscale;
 
     mTop.value = String(toShown(settings.custom.top));
     mBottom.value = String(toShown(settings.custom.bottom));
@@ -810,20 +954,28 @@ async function choosePages(
     unit.textContent = inches() ? t('inches') : t('mm');
     enable();
     showFlags();
+    // a grey print remembered for this document or this printer opens grey
+    if (pages.grey !== settings.grayscale) pages.setGrey(settings.grayscale);
   };
   const enable = () => {
     percent.disabled = settings.scale !== 'custom';
     scaleRange.hidden = scaleFor.value !== 'some';
-    perSheet.disabled = order.disabled = settings.booklet;
-    order.disabled ||= settings.perSheet === 1;
+    across.disabled = down.disabled = order.disabled = settings.booklet;
+    order.disabled ||= settings.across * settings.down === 1;
     customMargins.hidden = settings.margins !== 'custom';
     bookletHint.hidden = !settings.booklet;
-    reset.hidden = isPlain(settings);
+    reset.hidden = isPlain(settings) && !settings.grayscale;
   };
   const readSettings = () => {
     settings.paper = paper.value as PrintSettings['paper'];
     settings.orientation = orientation.value as PrintSettings['orientation'];
-    settings.perSheet = Number(perSheet.value) as PerSheet;
+    const grid = clampGrid(Number(across.value), Number(down.value));
+    settings.across = grid.across;
+    settings.down = grid.down;
+    // a stepper never leaves a number the sheet cannot hold: it is put back
+    if (across.value !== String(grid.across)) across.value = String(grid.across);
+    if (down.value !== String(grid.down)) down.value = String(grid.down);
+    showSheetCount();
     settings.order = order.value as PrintSettings['order'];
     settings.border = border.checked;
     settings.booklet = booklet.checked;
@@ -833,7 +985,10 @@ async function choosePages(
     settings.scaleOnly = scaleFor.value === 'some' ? scaleRange.value.trim() : '';
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
-    settings.duplex = duplex.value as PrintSettings['duplex'];
+    settings.duplex = duplex.value();
+    settings.autoRotate = autoRotate.checked;
+    settings.autoCenter = autoCenter.checked;
+    settings.grayscale = grayscaleBox.checked;
 
     const read = (input: HTMLInputElement, was: number) => {
       const v = Number(input.value);
@@ -891,13 +1046,21 @@ async function choosePages(
     // nowhere on screen.
     h('div', { class: 'print-printer-row' }, printerSelect),
     h('div', { class: 'print-printer-actions' }, preferences, properties),
-    row(t('Copies'), h('span', { class: 'print-copies-step' },
-      copies,
-      h('span', { class: 'print-step-buttons' },
-        h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
-        h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼')))),
-    row(t('Duplex mode'), duplex),
-    h('div', { class: 'print-flags' }, collateButton, toFileButton),
+    // copies and the order of the copies, on one line, both readable at once
+    h('div', { class: 'print-row print-wide-row print-copies-row' },
+      h('span', { class: 'print-row-label' }, t('Copies')),
+      h('span', { class: 'print-row-controls print-copies-controls' },
+        h('span', { class: 'print-copies-step' },
+          copies,
+          h('span', { class: 'print-step-buttons' },
+            h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
+            h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼'))),
+        collateChoice)),
+    h('div', { class: 'print-row print-wide-row print-duplex-row' }, h('span', { class: 'print-row-label' }, t('Duplex mode')), duplex.el),
+    // the picture that explains the flip, under the choice it explains
+    h('div', { class: 'print-flip-row' }, flipArt),
+    h('p', { class: 'field-hint print-duplex-note' }, t('If the printer can’t print on both sides, it prints one side.')),
+    h('div', { class: 'print-flags' }, toFileButton),
     toFileNote,
     printerNote);
   (printerGroup.querySelector('.print-copies-up') as HTMLElement).addEventListener('click', () => stepCopies(1));
@@ -907,27 +1070,59 @@ async function choosePages(
     range.el);
   const pageGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Page Setting')),
-    row(t('Paper'), paper),
-    row(t('Orientation'), orientation),
+    wideRow(t('Paper'), paper),
+    wideRow(t('Orientation'), orientation),
     row(t('Margins'), margins),
     customMargins,
     row(t('Page scaling'), pageScaling),
+    h('label', { class: 'print-check print-check-auto-rotate' }, autoRotate, h('span', {}, t('Auto-Rotate'))),
+    h('label', { class: 'print-check print-check-auto-center' }, autoCenter, h('span', {}, t('Auto-Center'))),
+    h('p', { class: 'field-hint print-auto-note' }, t('A page lying the other way to the paper is turned to fit it, and a page smaller than the paper sits in the middle of it.')),
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
-    row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
-    row(t('Scale applies to'), scaleFor),
+    // the scale row takes the column's whole width: beside a 104px label the
+    // select was left 22px wide and showed an arrow where "Fit to page" was
+    h('div', { class: 'print-row print-scale-row' },
+      h('span', { class: 'print-row-label' }, t('Scale')),
+      h('span', { class: 'print-row-controls' }, scale, percent, h('span', { class: 'print-unit' }, '%'))),
+    wideRow(t('Scale applies to'), scaleFor),
     scaleRange,
-    row(t('Pages per sheet'), perSheet),
-    row(t('Page order'), order),
+    h('div', { class: 'print-row print-wide-row print-grid-row' },
+      h('span', { class: 'print-row-label' }, t('Pages per sheet')),
+      h('span', { class: 'print-row-controls print-grid-controls' },
+        // one compound control: the two fields touch, so it reads as "2 × 1"
+        // rather than as two settings that happen to be near each other
+        h('span', { class: 'print-grid-unit' },
+          h('label', { class: 'print-grid-cell' },
+            h('span', { class: 'print-grid-label' }, t('Across')), across),
+          h('span', { class: 'print-grid-times' }, '×'),
+          h('label', { class: 'print-grid-cell' },
+            h('span', { class: 'print-grid-label' }, t('Down')), down)),
+        sheetCount)),
+    h('div', { class: 'print-row print-wide-row' },
+      h('span', { class: 'print-row-label' }, t('Page order')),
+      h('span', { class: 'print-row-controls' }, order)),
     h('label', { class: 'print-check' }, border, h('span', {}, t('Border around each page'))),
     h('label', { class: 'print-check' }, booklet, h('span', {}, t('Print as a booklet'))),
     bookletHint,
     reset);
+  // Print as grayscale, and Print as image as what it is: the page is always
+  // printed as a picture of itself, so that flag is shown on and not as a switch.
+  const grayscaleBox = h('input', { type: 'checkbox', class: 'print-grayscale' }) as HTMLInputElement;
+  const asImageBox = h('input', { type: 'checkbox', class: 'print-as-image' }) as HTMLInputElement;
+  asImageBox.checked = true;
+  asImageBox.disabled = true;
   const outputGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Output')),
     row(t('Save toner'), tonerChoice),
     tonerHint,
+    h('label', { class: 'print-check print-check-grayscale' }, grayscaleBox, h('span', {}, t('Print as grayscale'))),
+    h('p', { class: 'field-hint print-grayscale-note' }, t('Every colour is turned to grey before printing, keeping its light and dark. The PDF itself isn’t changed.')),
+    // Print as image is what this window has always done, so it is shown as it
+    // is - on, and not a switch that could turn the truth off
+    h('label', { class: 'print-check print-check-as-image' }, asImageBox, h('span', {}, t('Print as image'))),
+    h('p', { class: 'field-hint print-as-image-note' }, t('Always on: every page InkLeaf prints is already a picture of the page, drawn at 200 dpi.')),
     error);
   // two columns of settings, as Foxit's window has: the first reads down the
   // printer, the pages and the paper; the second the handling and the output
@@ -942,13 +1137,15 @@ async function choosePages(
   // printer and the range, then the handling and the output, then the page's own
   // settings, and the preview on the right.
   const options = h('div', { class: 'print-options' },
-    h('div', { class: 'print-col' }, printerGroup, rangeGroup),
+    // the printer column now carries the flip picture, so the print range moves
+    // to the third column and the three columns stay inside the window
+    h('div', { class: 'print-col' }, printerGroup),
     h('div', { class: 'print-col' }, handlingGroup, outputGroup),
-    h('div', { class: 'print-col' }, pageGroup));
+    h('div', { class: 'print-col' }, pageGroup, rangeGroup));
 
   options.addEventListener('input', (e) => {
     touched = true;
-    if (e.target === scaleRange || (e.target as HTMLElement).classList.contains('print-margin') || e.target === percent) {
+    if (e.target === scaleRange || e.target === across || e.target === down || (e.target as HTMLElement).classList.contains('print-margin') || e.target === percent) {
       readSettings();
       void drawPage();
     }
@@ -958,6 +1155,9 @@ async function choosePages(
     const paperBefore = inches();
     readSettings();
     if (inches() !== paperBefore) showSettings();
+    // grey is put into the pages themselves, so they are drawn again when
+    // that choice changes rather than only laid out again
+    if (pages.grey !== settings.grayscale) pages.setGrey(settings.grayscale);
     writePrinterSettings();
     void drawPage();
   });

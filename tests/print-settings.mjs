@@ -83,7 +83,7 @@ const shown = (win) => win.evaluate(() => ({
   printer: document.querySelector('.print-printer')?.value,
   printers: [...document.querySelectorAll('.print-printer option')].map((o) => o.value),
   copies: document.querySelector('.print-copies')?.value,
-  duplex: document.querySelector('.print-duplex')?.value,
+  duplex: document.querySelector('input[name="print-duplex"]:checked')?.value,
   paper: document.querySelector('.print-paper')?.value,
   orientation: document.querySelector('.print-orientation')?.value,
 }));
@@ -101,7 +101,7 @@ const file = await fixture(path.join(out, 'four-pages.pdf'));
   check('it starts on one copy', first.copies === '1', first.copies);
 
   await win.fill('.print-copies', '3');
-  await win.selectOption('.print-duplex', 'short');
+  await win.click('label.choice-row[data-value="short"]');
   await win.selectOption('.print-orientation', 'landscape');
   await win.waitForTimeout(400);
   await win.screenshot({ path: path.join(shots, 'print-settings-set.png') });

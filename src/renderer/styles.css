@@ -3016,6 +3016,16 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-row-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .print-row-controls .field-input { width: 100%; min-width: 0; padding-block: 1px; font-size: 12px; }
 .print-row-controls .print-percent { width: 4.5em; flex: 0 0 auto; }
+/* pages per sheet: two fields that touch, read as one "2 × 1" */
+.print-grid-controls { gap: 8px; }
+.print-grid-unit { display: flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 1 1 100%; min-width: 0; }
+.print-grid-cell { display: flex; flex-direction: column; justify-content: center; padding: 1px 6px 2px; min-width: 0; flex: 1 1 0; }
+.print-grid-cell + .print-grid-times + .print-grid-cell { border-inline-start: 1px solid var(--line); }
+.print-grid-label { font-size: 9.5px; line-height: 1.15; color: var(--ink-3); }
+.print-grid-cell .field-input { border: 0; background: transparent; width: 100%; min-width: 0; padding: 0; font-size: 12.5px; text-align: center; }
+.print-grid-times { display: flex; align-items: center; padding: 0 4px; font-size: 11px; color: var(--ink-3); border-inline-start: 1px solid var(--line); flex: 0 0 auto; }
+.print-per-sheet-count { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+
 .print-check { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.25; }
 /* The printer's name takes a line of its own. It used to share one with two
    buttons, and in a 198px column that left the select 22px: a 22px select
@@ -3028,11 +3038,66 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 /* the print flags under the printer: a flag that is on stays lit, the way a
    pressed button in the rest of the app does */
 .print-flags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 3px; }
+
+/* A choice shown as rows you press, not a combo that hides the rest (the print
+   window's duplex mode). Native radios underneath, so the arrow keys move
+   between the rows and a screen reader names the group; the accent marks the
+   row that is chosen, as it marks every other chosen thing. */
+.choice-rows { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.choice-row { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 12px; line-height: 1.25; color: var(--ink); background: var(--panel); cursor: pointer; }
+.choice-row:hover { border-color: var(--ink-3); }
+/* the radio is the state, not the picture: it keeps the keyboard and the
+   screen reader, and gives up its box to the row */
+.choice-row input { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; opacity: 0; }
+.choice-row:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; box-shadow: inset 0 0 0 1px var(--accent); }
+.choice-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choice-row:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.choice-glyph { display: inline-flex; flex: 0 0 auto; opacity: .8; }
+.choice-row:has(input:checked) .choice-glyph { opacity: 1; }
+/* one line, cut with an ellipsis: a row that wraps to three lines in a 198px
+   column reads worse than one that ends in … */
+.choice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-row-controls .choice-rows { flex: 1 1 100%; }
+/* a row whose control needs the whole column: the label goes above it and the
+   control takes every pixel, because beside a 104px label a select is 22px of
+   arrow and the value it holds is never read */
+.print-row.print-wide-row, .print-row.print-scale-row { grid-template-columns: minmax(0, 1fr); }
+.print-copies-row .print-row-controls { gap: 4px; flex-wrap: nowrap; }
+.print-copies-row .print-row-controls .print-copies { width: 3.8em; min-width: 0; }
+.print-copies-row .print-copies-step { min-width: 0; }
+/* in a narrow window the column has no room for the glyph and the words both */
+@media (max-width: 1180px) { .choice-glyph { display: none; } }
 .print-toggle[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .print-copies-step { display: inline-flex; align-items: center; gap: 3px; }
+/* the copies and the order of the copies, side by side on one line: a number
+   with its steppers, then two words that say how the copies come out */
+.print-copies-controls { gap: 8px; flex-wrap: nowrap; }
+.print-collate-choice { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 0 0 auto; }
+.print-collate-choice .btn { border: 0; border-radius: 0; padding: 1px 5px; font-size: 11.5px; background: transparent; }
+.print-collate-choice .btn + .btn { border-inline-start: 1px solid var(--line-strong); }
+.print-collate-choice .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+/* one copy: nothing to put in order, said by the control rather than by taking it away */
+.print-collate-choice[data-idle="true"] { opacity: .5; }
+/* The flip picture, under the flip choice it explains, drawn at the width the
+   column actually has: the fold, the arrow and the word all stay legible there */
+.print-flip-row { margin: 2px 0 5px; }
+.print-flip-art { max-width: 198px; }
+.print-flip-art svg { display: block; width: 100%; height: auto; }
+.print-flip-ghost { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.print-flip-sheet { fill: var(--panel); stroke: var(--ink); stroke-width: 1.6; }
+.print-flip-hinge { fill: var(--accent); }
+.print-flip-arrow { fill: none; stroke: var(--accent); stroke-width: 2.8; stroke-dasharray: 7 4; stroke-linecap: round; }
+.print-flip-pill { fill: var(--accent); }
+.print-flip-label { fill: #fff; font-size: 10.5px; font-weight: 700; text-anchor: middle; font-family: var(--font-ui, inherit); }
+/* the panel that is not the current choice is dimmed, not taken away */
+.print-flip-art[data-mode="long"] .print-flip-panel[data-edge="short"] > *:not(.print-flip-name),
+.print-flip-art[data-mode="short"] .print-flip-panel[data-edge="long"] > *:not(.print-flip-name) { opacity: .3; }
+.print-flip-panel > * { transition: opacity .12s ease; }
+.print-flip-head { fill: var(--ink-2); font-size: 9.5px; font-weight: 600; font-family: var(--font-ui, inherit); }
+.print-flip-name { fill: var(--ink-2); font-size: 10px; font-weight: 600; text-anchor: middle; font-family: var(--font-ui, inherit); }
 .print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
 .print-step-buttons .btn { padding: 0 4px; min-height: 0; line-height: 1; font-size: 8px; }
-.print-row-controls .print-copies { width: 5em; flex: 0 0 auto; }
+.print-row-controls .print-copies { width: 3.4em; flex: 0 0 auto; }
 .print-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden; }
 .print-facts { margin: 0; font-size: 12px; color: var(--ink-3); }
 /* the page on top, the note about it underneath: side by side, the note was
@@ -3044,7 +3109,14 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    ٣…" came out as four stacked fragments. It takes the row now and stays on
    one line. */
 .print-wait { flex: 0 0 auto; max-width: 100%; margin: 0; text-align: center; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
-.print-progress { margin: 0; min-height: 1.2em; font-size: 12px; color: var(--ink-2); }
+/* the state the window is in while it prepares the pages: the words, the bar
+   that goes with them, and a button that stops it */
+.print-prep { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.print-prep[hidden] { display: none; }
+.print-prep-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.print-prep-text { margin: 0; font-size: 12px; color: var(--ink); }
+.print-prep .meter { width: 70px; flex: 0 0 auto; }
+.print-prep-cancel { flex: 0 0 auto; }
 .print-pager { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .print-counter { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
 .print-page-number { width: 3.6em; min-width: 3.6em; text-align: center; padding-block: 2px; padding-inline: 2px; font-variant-numeric: tabular-nums; }
@@ -3105,8 +3177,10 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-heading .btn[hidden] { display: none; }
 .print-row { display: grid; gap: 4px; font-size: 13px; }
 .print-row > span:first-child { color: var(--ink-2); }
-.print-row-controls { display: flex; align-items: center; gap: 6px; }
-.print-row-controls select { flex: 1 1 auto; min-width: 0; }
+.print-row-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* a select takes its own line, so a second control (the scale's percent)
+   wraps under it instead of squeezing it to an arrow and nothing else */
+.print-row-controls select { flex: 1 1 100%; min-width: 0; }
 .print-options .print-percent { width: 5.5em; flex: 0 0 auto; }
 .print-percent:disabled + .print-unit { opacity: .5; }
 .print-unit { font-size: 12px; color: var(--ink-3); }
