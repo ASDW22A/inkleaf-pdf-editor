@@ -3062,6 +3062,9 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    control takes every pixel, because beside a 104px label a select is 22px of
    arrow and the value it holds is never read */
 .print-row.print-wide-row, .print-row.print-scale-row { grid-template-columns: minmax(0, 1fr); }
+.print-copies-row .print-row-controls { gap: 4px; flex-wrap: nowrap; }
+.print-copies-row .print-row-controls .print-copies { width: 3.8em; min-width: 0; }
+.print-copies-row .print-copies-step { min-width: 0; }
 /* in a narrow window the column has no room for the glyph and the words both */
 @media (max-width: 1180px) { .choice-glyph { display: none; } }
 .print-toggle[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -3070,7 +3073,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    with its steppers, then two words that say how the copies come out */
 .print-copies-controls { gap: 8px; flex-wrap: nowrap; }
 .print-collate-choice { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 0 0 auto; }
-.print-collate-choice .btn { border: 0; border-radius: 0; padding: 1px 8px; font-size: 11.5px; background: transparent; }
+.print-collate-choice .btn { border: 0; border-radius: 0; padding: 1px 5px; font-size: 11.5px; background: transparent; }
 .print-collate-choice .btn + .btn { border-inline-start: 1px solid var(--line-strong); }
 .print-collate-choice .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 /* one copy: nothing to put in order, said by the control rather than by taking it away */
@@ -3094,7 +3097,7 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-flip-name { fill: var(--ink-2); font-size: 10px; font-weight: 600; text-anchor: middle; font-family: var(--font-ui, inherit); }
 .print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
 .print-step-buttons .btn { padding: 0 4px; min-height: 0; line-height: 1; font-size: 8px; }
-.print-row-controls .print-copies { width: 5em; flex: 0 0 auto; }
+.print-row-controls .print-copies { width: 3.4em; flex: 0 0 auto; }
 .print-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden; }
 .print-facts { margin: 0; font-size: 12px; color: var(--ink-3); }
 /* the page on top, the note about it underneath: side by side, the note was
