@@ -8,7 +8,7 @@
 // it from there (on Windows that dialog has no preview of its own).
 
 import { currentLocale, t } from '../shared/i18n';
-import { countText, parseWhole } from '../shared/digits';
+import { countText, parseNumber, parseWhole } from '../shared/digits';
 import type { EditorDoc } from './document';
 import { pageRange } from './page-range';
 import { loadPdf, type PDFDocumentProxy } from './pdf';
@@ -25,6 +25,31 @@ import { flipPicture, setFlipPictureMode } from './print-flip-art';
  * the progress line and the page field never disagree, and so changing the
  * digits for counters later is one line here. */
 const pageText = (n: number) => countText(n, currentLocale());
+
+/** A number as this window writes numbers: ١ where an English window shows 1. */
+const shownNumber = (n: number) => countText(n, currentLocale());
+
+/** The number a field holds, typed in the window's own digits or in Western ones. */
+const numberIn = (el: HTMLInputElement, fallback: number) => parseNumber(el.value) ?? fallback;
+
+/**
+ * The arrows on a number field step it the way a number box did: one step up or
+ * down, never below its floor or above its ceiling, and written in the window's
+ * own digits. A text box has no spinner of its own, and a print window that
+ * loses its step keys is worse than one that draws the wrong numerals.
+ */
+function stepOnArrows(el: HTMLInputElement, opts: { min: number; max?: number; step: number; fallback: number }) {
+  el.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+    ev.preventDefault();
+    const now = numberIn(el, opts.fallback);
+    const by = ev.key === 'ArrowUp' ? opts.step : -opts.step;
+    const ceil = opts.max ?? Number.POSITIVE_INFINITY;
+    const next = Math.max(opts.min, Math.min(ceil, Math.round((now + by) * 100) / 100));
+    el.value = shownNumber(next);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 
 /** Print resolution. 200 dpi is crisp on paper without huge memory use. */
 const DPI = 200;
@@ -498,7 +523,7 @@ async function choosePages(
   // as it has always been drawn; the rest zoom around that.
   let zoom = 100;
   const zoomPick = h('select', { class: 'field-input print-zoom', 'aria-label': t('Zoom') },
-    ...[50, 75, 100, 125, 150, 200].map((z) => new Option(`${z}%`, String(z)))) as HTMLSelectElement;
+    ...[50, 75, 100, 125, 150, 200].map((z) => new Option(`${shownNumber(z)}٪`, String(z)))) as HTMLSelectElement;
   zoomPick.value = '100';
   zoomPick.addEventListener('change', () => {
     zoom = Math.max(50, Math.min(200, Number(zoomPick.value) || 100));
@@ -694,7 +719,11 @@ async function choosePages(
   // further on. Each sheet has its own button now.
   const preferences = h('button', { class: 'btn small print-preferences', type: 'button' }, t('Preferences'));
   const properties = h('button', { class: 'btn small print-properties', type: 'button' }, t('Properties'));
-  const copies = h('input', { class: 'field-input print-copies', type: 'number', min: '1', max: '999', step: '1', value: '1', 'aria-label': t('Copies') }) as HTMLInputElement;
+  // a number box draws its own Western digits and cannot be told otherwise, so
+  // every number field in this window is a text box that writes the window's
+  // own numerals and reads them back through digits.ts
+  const copies = h('input', { class: 'field-input print-copies', type: 'text', inputmode: 'numeric', value: shownNumber(1), 'aria-label': t('Copies') }) as HTMLInputElement;
+  stepOnArrows(copies, { min: 1, max: 999, step: 1, fallback: 1 });
   const printerNote = h('p', { class: 'field-hint print-printer-note', hidden: true });
   let deviceName = '';
   /** The chosen printer's whole name, on hover and for a screen reader. */
@@ -758,20 +787,20 @@ async function choosePages(
       // defaults, not on the last printer's values
       if (freshStart) {
         Object.assign(settings, { ...DEFAULT_SETTINGS, custom: { ...DEFAULT_SETTINGS.custom } });
-        copies.value = '1';
+        copies.value = shownNumber(1);
         showSettings();
       }
       return;
     }
     Object.assign(settings, cleanSaved(saved));
     const savedCopies = Number((saved as Record<string, unknown>).copies);
-    if (Number.isFinite(savedCopies) && savedCopies >= 1 && savedCopies <= 999) copies.value = String(Math.round(savedCopies));
+    if (Number.isFinite(savedCopies) && savedCopies >= 1 && savedCopies <= 999) copies.value = shownNumber(Math.round(savedCopies));
     printerHasOwn = true;
     showSettings();
   };
   const writePrinterSettings = () => {
     if (!deviceName || !window.inkleaf.savePrinterSettings) return;
-    const copyCount = Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
+    const copyCount = Math.max(1, Math.min(999, Math.round(numberIn(copies, 1))));
     void window.inkleaf.savePrinterSettings(deviceName, { ...settings, copies: copyCount }).catch((err) => logCaught('print.ts savePrinterSettings', err));
   };
   printerSelect.addEventListener('change', () => {
@@ -784,8 +813,8 @@ async function choosePages(
   // Collate flag follows the number, not the blur
   copies.addEventListener('input', () => showFlags());
   const stepCopies = (by: number) => {
-    const now = Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
-    copies.value = String(Math.max(1, Math.min(999, now + by)));
+    const now = Math.max(1, Math.min(999, Math.round(numberIn(copies, 1))));
+    copies.value = shownNumber(Math.max(1, Math.min(999, now + by)));
     writePrinterSettings();
     showFlags();
   };
@@ -833,7 +862,7 @@ async function choosePages(
     title: t('Save the pages as a PDF file instead of sending them to a printer.'),
   }, t('Print to file'));
   const toFileNote = h('p', { class: 'field-hint print-to-file-note', hidden: true }, t('The pages are saved as a PDF file instead of being printed.'));
-  const copiesNow = () => Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1)));
+  const copiesNow = () => Math.max(1, Math.min(999, Math.round(numberIn(copies, 1))));
   const showFlags = () => {
     // one copy is nothing to collate: the choice stays where it is and says so,
     // instead of disappearing from the row
@@ -865,8 +894,10 @@ async function choosePages(
   // pages per sheet is a grid you can see: so many across, so many down, and
   // the product is what lands on the paper - which is how 2 across x 1 down
   // can be told apart from 1 across x 2 down
-  const across = h('input', { class: 'field-input print-across', type: 'number', min: '1', max: '4', step: '1', inputmode: 'numeric', 'aria-label': t('Pages across') }) as HTMLInputElement;
-  const down = h('input', { class: 'field-input print-down', type: 'number', min: '1', max: '4', step: '1', inputmode: 'numeric', 'aria-label': t('Pages down') }) as HTMLInputElement;
+  const across = h('input', { class: 'field-input print-across', type: 'text', inputmode: 'numeric', 'aria-label': t('Pages across') }) as HTMLInputElement;
+  const down = h('input', { class: 'field-input print-down', type: 'text', inputmode: 'numeric', 'aria-label': t('Pages down') }) as HTMLInputElement;
+  stepOnArrows(across, { min: 1, max: 4, step: 1, fallback: 1 });
+  stepOnArrows(down, { min: 1, max: 4, step: 1, fallback: 1 });
   const sheetCount = h('span', { class: 'print-per-sheet-count' });
   const order = select('print-order', t('Page order'), [['rows', t('Across, then down')], ['columns', t('Down, then across')]]);
   const border = h('input', { type: 'checkbox', class: 'print-border' }) as HTMLInputElement;
@@ -876,7 +907,8 @@ async function choosePages(
   const autoCenter = h('input', { type: 'checkbox', class: 'print-auto-center' }) as HTMLInputElement;
   const bookletHint = h('p', { class: 'field-hint print-booklet-hint', hidden: true }, t('Print on both sides, flipping on the short edge, then fold the stack in half.'));
   const scale = select('print-scale', t('Scale'), [['fit', t('Fit to page')], ['shrink', t('Shrink oversized pages')], ['actual', t('Actual size')], ['custom', t('Custom')]]);
-  const percent = h('input', { class: 'field-input print-percent', type: 'number', min: '10', max: '400', step: '5', 'aria-label': t('Scale, in percent') }) as HTMLInputElement;
+  const percent = h('input', { class: 'field-input print-percent', type: 'text', inputmode: 'numeric', 'aria-label': t('Scale, in percent') }) as HTMLInputElement;
+  stepOnArrows(percent, { min: 10, max: 400, step: 5, fallback: 100 });
   const scaleFor = select('print-scale-for', t('Scale applies to'), [['all', t('All pages')], ['some', t('Only pages:')]]);
   const scaleRange = h('input', { class: 'field-input print-scale-range', type: 'text', placeholder: t('e.g. 1-3, 5'), spellcheck: 'false', 'aria-label': t('Pages the scale applies to') }) as HTMLInputElement;
   const margins = select('print-margins', t('Margins'), [['default', t('Default')], ['none', t('None')], ['minimum', t('Minimum')], ['custom', t('Custom')]]);
@@ -903,11 +935,12 @@ async function choosePages(
   // the picture that explains the flip sits beside the flip choice, and the panel
   // that is not the current choice is dimmed rather than taken away
   const flipArt = flipPicture({ fold: t('Fold'), head: t('Edge folded'), long: t('Long edge'), short: t('Short edge') }, duplex.value());
-  const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'number', min: '0', step: '0.5', 'aria-label': label }) as HTMLInputElement;
+  const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'text', inputmode: 'decimal', 'aria-label': label }) as HTMLInputElement;
   const mTop = side('print-margin-top', t('Top margin'));
   const mBottom = side('print-margin-bottom', t('Bottom margin'));
   const mLeft = side('print-margin-left', t('Left margin'));
   const mRight = side('print-margin-right', t('Right margin'));
+  for (const field of [mTop, mBottom, mLeft, mRight]) stepOnArrows(field, { min: 0, step: 0.5, fallback: 0 });
   const unit = h('span', { class: 'print-unit' });
   const customMargins = h('div', { class: 'print-margins-custom', hidden: true },
     h('label', {}, h('span', {}, t('Top')), mTop), h('label', {}, h('span', {}, t('Bottom')), mBottom),
@@ -929,14 +962,14 @@ async function choosePages(
   const showSettings = () => {
     paper.value = settings.paper;
     orientation.value = settings.orientation;
-    across.value = String(settings.across);
-    down.value = String(settings.down);
+    across.value = shownNumber(settings.across);
+    down.value = shownNumber(settings.down);
     showSheetCount();
     order.value = settings.order;
     border.checked = settings.border;
     booklet.checked = settings.booklet;
     scale.value = settings.scale;
-    percent.value = String(settings.percent);
+    percent.value = shownNumber(settings.percent);
     scaleFor.value = settings.scaleOnly ? 'some' : 'all';
     scaleRange.value = settings.scaleOnly;
     margins.value = settings.margins;
@@ -947,10 +980,10 @@ async function choosePages(
     autoCenter.checked = settings.autoCenter;
     grayscaleBox.checked = settings.grayscale;
 
-    mTop.value = String(toShown(settings.custom.top));
-    mBottom.value = String(toShown(settings.custom.bottom));
-    mLeft.value = String(toShown(settings.custom.left));
-    mRight.value = String(toShown(settings.custom.right));
+    mTop.value = shownNumber(toShown(settings.custom.top));
+    mBottom.value = shownNumber(toShown(settings.custom.bottom));
+    mLeft.value = shownNumber(toShown(settings.custom.left));
+    mRight.value = shownNumber(toShown(settings.custom.right));
     unit.textContent = inches() ? t('inches') : t('mm');
     enable();
     showFlags();
@@ -969,19 +1002,19 @@ async function choosePages(
   const readSettings = () => {
     settings.paper = paper.value as PrintSettings['paper'];
     settings.orientation = orientation.value as PrintSettings['orientation'];
-    const grid = clampGrid(Number(across.value), Number(down.value));
+    const grid = clampGrid(numberIn(across, 1), numberIn(down, 1));
     settings.across = grid.across;
     settings.down = grid.down;
     // a stepper never leaves a number the sheet cannot hold: it is put back
-    if (across.value !== String(grid.across)) across.value = String(grid.across);
-    if (down.value !== String(grid.down)) down.value = String(grid.down);
+    if (numberIn(across, 0) !== grid.across) across.value = shownNumber(grid.across);
+    if (numberIn(down, 0) !== grid.down) down.value = shownNumber(grid.down);
     showSheetCount();
     settings.order = order.value as PrintSettings['order'];
     settings.border = border.checked;
     settings.booklet = booklet.checked;
     settings.scale = scale.value as PrintSettings['scale'];
-    const pct = Number(percent.value);
-    if (Number.isFinite(pct) && pct >= 10 && pct <= 400) settings.percent = pct;
+    const pct = parseNumber(percent.value);
+    if (pct !== null && pct >= 10 && pct <= 400) settings.percent = pct;
     settings.scaleOnly = scaleFor.value === 'some' ? scaleRange.value.trim() : '';
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
@@ -991,8 +1024,8 @@ async function choosePages(
     settings.grayscale = grayscaleBox.checked;
 
     const read = (input: HTMLInputElement, was: number) => {
-      const v = Number(input.value);
-      return Number.isFinite(v) && v >= 0 && v < 200 ? fromShown(v) : was;
+      const v = parseNumber(input.value);
+      return v !== null && v >= 0 && v < 200 ? fromShown(v) : was;
     };
     settings.custom = { top: read(mTop, settings.custom.top), right: read(mRight, settings.custom.right), bottom: read(mBottom, settings.custom.bottom), left: read(mLeft, settings.custom.left) };
     enable();
@@ -1250,7 +1283,7 @@ async function choosePages(
         pages: chosen,
         settings: { ...settings },
         deviceName,
-        copies: Math.max(1, Math.min(999, Math.round(Number(copies.value) || 1))),
+        copies: Math.max(1, Math.min(999, Math.round(numberIn(copies, 1)))),
         collate,
         toFile,
         urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => (chosen.includes(i) ? tonerUrl(toner, i).catch(() => '') : Promise.resolve('')))),

@@ -271,6 +271,11 @@ jobs:
       - name: Pages per sheet is a grid
         run: npm run test:print-grid
 
+      # every number in the window writes its digits in the window's own
+      # numerals, and the arrows still step them
+      - name: The print window's numbers in its own digits
+        run: npm run test:print-arabic-digits
+
       # the printer's name on screen, no dead buttons, Collate and Print to file
       # doing something, and Preferences asking for the printing preferences
       # rather than the properties sheet

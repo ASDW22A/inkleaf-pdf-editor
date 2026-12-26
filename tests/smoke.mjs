@@ -7802,9 +7802,9 @@ async function printControlsTest() {
     }));
     check(`${at}: typing 2 across says 2 on the sheet`, two.across === '2' && two.count.includes(digit(2)), JSON.stringify(two));
     await type('.print-across', 9);
-    check(`${at}: a number past 4 is cut back to 4`, (await win.inputValue('.print-across')) === '4');
+    check(`${at}: a number past 4 is cut back to 4`, (await win.inputValue('.print-across')) === digit(4));
     await type('.print-across', 0);
-    check(`${at}: a zero becomes one place`, (await win.inputValue('.print-across')) === '1');
+    check(`${at}: a zero becomes one place`, (await win.inputValue('.print-across')) === digit(1));
     await type('.print-down', 4);
     await type('.print-across', 4);
     const sixteen = await win.evaluate(() => ({
@@ -7827,7 +7827,7 @@ async function printControlsTest() {
     await win.evaluate(() => document.querySelector('.print-across').dispatchEvent(new Event('change', { bubbles: true })));
     await win.waitForTimeout(250);
     const floor = await win.inputValue('.print-across');
-    check(`${at}: the arrows step the number up and stop at one`, stepped === '3' && floor === '1', JSON.stringify({ stepped, floor }));
+    check(`${at}: the arrows step the number up and stop at one`, stepped === digit(3) && floor === digit(1), JSON.stringify({ stepped, floor }));
     // the unit and its two labels stay inside the column
     const unitBox = await box('.print-grid-unit');
     const colBox = await box('.print-row.print-grid-row');
