@@ -852,6 +852,10 @@ async function choosePages(
     h('select', { class: `field-input ${cls}`, 'aria-label': label }, ...options.map(([v, l]) => new Option(l, v))) as HTMLSelectElement;
   const row = (label: string, ...controls: (Node | string)[]) =>
     h('label', { class: 'print-row' }, h('span', { class: 'print-row-label' }, label), h('span', { class: 'print-row-controls' }, ...controls));
+  // a row whose control needs the whole column: the label sits above it, so a
+  // chosen value is never cut to "Usual (Le" in a column this narrow
+  const wideRow = (label: string, ...controls: (Node | string)[]) =>
+    h('div', { class: 'print-row print-wide-row' }, h('span', { class: 'print-row-label' }, label), h('span', { class: 'print-row-controls' }, ...controls));
   const local = localPaper();
   const paper = select('print-paper', t('Paper'), [
     ['auto', t('Usual ({paper})', { paper: local })],
@@ -896,7 +900,7 @@ async function choosePages(
   duplex.el.classList.add('print-duplex');
   // the picture that explains the flip sits beside the flip choice, and the panel
   // that is not the current choice is dimmed rather than taken away
-  const flipArt = flipPicture(t('Fold'), duplex.value());
+  const flipArt = flipPicture({ fold: t('Fold'), head: t('Edge folded'), long: t('Long edge'), short: t('Short edge') }, duplex.value());
   const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'number', min: '0', step: '0.5', 'aria-label': label }) as HTMLInputElement;
   const mTop = side('print-margin-top', t('Top margin'));
   const mBottom = side('print-margin-bottom', t('Bottom margin'));
@@ -1064,8 +1068,8 @@ async function choosePages(
     range.el);
   const pageGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Page Setting')),
-    row(t('Paper'), paper),
-    row(t('Orientation'), orientation),
+    wideRow(t('Paper'), paper),
+    wideRow(t('Orientation'), orientation),
     row(t('Margins'), margins),
     customMargins,
     row(t('Page scaling'), pageScaling),
@@ -1080,7 +1084,7 @@ async function choosePages(
     h('div', { class: 'print-row print-scale-row' },
       h('span', { class: 'print-row-label' }, t('Scale')),
       h('span', { class: 'print-row-controls' }, scale, percent, h('span', { class: 'print-unit' }, '%'))),
-    row(t('Scale applies to'), scaleFor),
+    wideRow(t('Scale applies to'), scaleFor),
     scaleRange,
     h('div', { class: 'print-row print-grid-row' },
       h('span', { class: 'print-row-label' }, t('Pages per sheet')),
@@ -1094,7 +1098,9 @@ async function choosePages(
           h('label', { class: 'print-grid-cell' },
             h('span', { class: 'print-grid-label' }, t('Down')), down)),
         sheetCount)),
-    row(t('Page order'), order),
+    h('div', { class: 'print-row print-wide-row' },
+      h('span', { class: 'print-row-label' }, t('Page order')),
+      h('span', { class: 'print-row-controls' }, order)),
     h('label', { class: 'print-check' }, border, h('span', {}, t('Border around each page'))),
     h('label', { class: 'print-check' }, booklet, h('span', {}, t('Print as a booklet'))),
     bookletHint,
