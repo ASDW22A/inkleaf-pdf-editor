@@ -3104,7 +3104,14 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
    ٣…" came out as four stacked fragments. It takes the row now and stays on
    one line. */
 .print-wait { flex: 0 0 auto; max-width: 100%; margin: 0; text-align: center; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
-.print-progress { margin: 0; min-height: 1.2em; font-size: 12px; color: var(--ink-2); }
+/* the state the window is in while it prepares the pages: the words, the bar
+   that goes with them, and a button that stops it */
+.print-prep { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.print-prep[hidden] { display: none; }
+.print-prep-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.print-prep-text { margin: 0; font-size: 12px; color: var(--ink); }
+.print-prep .meter { width: 70px; flex: 0 0 auto; }
+.print-prep-cancel { flex: 0 0 auto; }
 .print-pager { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .print-counter { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
 .print-page-number { width: 3.6em; min-width: 3.6em; text-align: center; padding-block: 2px; padding-inline: 2px; font-variant-numeric: tabular-nums; }

@@ -191,14 +191,21 @@ class PagePictures {
     return list.filter((i) => !!this.urls[i]).length;
   }
 
+  /** True while the person waiting has called the preparation off. */
+  private aborted = false;
+
+  /** Called off from the window: the run stops, the copy is not torn down. */
+  cancel(): void { this.aborted = true; }
+
   /** The chosen pages in order, which is what printing needs - and only those. */
   async all(list: number[], progress?: (done: number, total: number) => void): Promise<void> {
+    this.aborted = false;
     let done = 0;
     for (const i of list) {
-      if (this.stopped) return;
+      if (this.stopped || this.aborted) return;
       progress?.(done, list.length);
       await this.picture(i).catch(() => undefined);
-      if (this.stopped) return;
+      if (this.stopped || this.aborted) return;
       done++;
       // between pages, let the window paint and answer the pointer
       await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
@@ -466,9 +473,19 @@ async function choosePages(
   const waitNote = h('p', { class: 'print-wait', hidden: true });
   const stage = h('div', { class: 'print-stage' }, sheet, waitNote);
   const facts = h('p', { class: 'print-facts' });
-  const progressLine = h('p', { class: 'print-progress', role: 'status' });
+  // The window says what it is doing, how far it has got, and offers a way out
+  // of it. A bar with no words and no way to stop it was the thing he reported.
+  const progressLine = h('p', { class: 'print-prep-text', role: 'status' });
   const meterBar = h('span');
   const meter = h('span', { class: 'meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, meterBar);
+  const prepCancel = h('button', {
+    class: 'btn small print-prep-cancel',
+    type: 'button',
+    title: t('Stop preparing the pages'),
+    'aria-label': t('Stop preparing the pages'),
+  }, t('Cancel'));
+  const prepPanel = h('div', { class: 'print-prep', hidden: true },
+    h('span', { class: 'print-prep-line' }, progressLine, meter), prepCancel);
   const currentText = h('b', { class: 'print-current' });
   const totalText = h('b', { class: 'print-total' });
   const pageField = h('input', { class: 'field-input print-page-number', type: 'text', inputmode: 'numeric', dir: 'ltr', 'aria-label': t('Page') }) as HTMLInputElement;
@@ -488,7 +505,7 @@ async function choosePages(
     void drawPage();
   });
   const zoomRow = h('label', { class: 'print-row print-zoom-row' }, h('span', { class: 'print-row-label' }, t('Zoom')), h('span', { class: 'print-row-controls' }, zoomPick));
-  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, progressLine, pager, slider, zoomRow, facts);
+  const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, prepPanel, pager, slider, zoomRow, facts);
 
   /** The size the preview draws at: the page fitted to the pane, at twice the pixels. */
   const fitTo = (size: { w: number; h: number }) => {
@@ -510,16 +527,30 @@ async function choosePages(
     meterBar.style.width = `${percent}%`;
     if (pages.error) {
       progressLine.textContent = t('The pages couldn’t be prepared: {message}', { message: pages.error });
+      prepPanel.hidden = false;
+      prepCancel.hidden = true;
       return;
     }
     if (all && made === all) {
       progressLine.textContent = t('{count, plural, one {# page is ready to print.} other {# pages are ready to print.}}', { count: all });
+      prepPanel.hidden = false;
+      prepCancel.hidden = true;
       return;
     }
+    // the state is only worth its space while there is work in flight
+    prepPanel.hidden = !waitingToPrint;
+    prepCancel.hidden = false;
     progressLine.textContent = waitingToPrint
-      ? t('Preparing page {page} of {total}…', { page: pageText(Math.min(made + 1, all)), total: pageText(all) })
+      ? t('Preparing: page {page} of {total}', { page: pageText(Math.min(made + 1, all)), total: pageText(all) })
       : '';
   };
+  prepCancel.addEventListener('click', () => {
+    // stop where it is: the window stays open, the job is not sent, and the
+    // pages already made are kept so pressing Print again has less to do
+    waitingToPrint = false;
+    pages.cancel();
+    showProgress();
+  });
 
   /** The counter under the page: the page it shows, and how many there are. */
   const showCounter = () => {
