@@ -26,6 +26,10 @@ const opt = (name, fallback = '') => {
 const tag = opt('tag');
 const version = opt('version');
 const latestYml = opt('latest-yml');
+// a run that was not asked to publish (the weekly build, a branch build) must
+// never go red about a release: a red weekly build teaches people to ignore
+// red builds. It says what it found and stays green.
+const warnOnly = args.includes('--warn-only');
 if (!tag || !version) {
   console.error('usage: gh release view TAG --json assets,body | node scripts/release-assets.mjs --tag TAG --version X.Y.Z');
   process.exit(2);
@@ -93,7 +97,12 @@ if (release.body && /TODO: اكتب قائمة/.test(release.body)) {
 fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY || '/dev/stdout', `${summary.join('\n')}\n`, { flag: 'a' });
 
 if (problems.length) {
-  console.error(`::error::The release ${tag} is missing: ${problems.join(', ')}`);
+  const lead = warnOnly ? '::warning::' : '::error::';
+  console.error(`${lead}The release ${tag} is missing: ${problems.join(', ')}`);
+  if (warnOnly) {
+    console.error('This run was not asked to publish, so it stays green; the release itself is still missing those files.');
+    process.exit(0);
+  }
   console.error(`The installers are attached to the run as artifacts; upload them to ${tag} and run this again.`);
   process.exit(1);
 }

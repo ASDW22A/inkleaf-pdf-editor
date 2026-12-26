@@ -207,5 +207,9 @@ jobs:
             gh release download "$tag" --pattern latest.yml --dir checked --clobber
             yml="checked/latest.yml"
           fi
+          # only a run that was asked to publish may go red here: the weekly
+          # build reports what it finds and stays green
+          quiet=""
+          if [ "${PUBLISH}" != "true" ]; then quiet="--warn-only"; fi
           gh release view "$tag" --json assets,body \
-            | node scripts/release-assets.mjs --tag "$tag" --version "$version" ${yml:+--latest-yml "$yml"}
+            | node scripts/release-assets.mjs --tag "$tag" --version "$version" ${yml:+--latest-yml "$yml"} ${quiet}
