@@ -2837,6 +2837,12 @@ type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'images' | 'pdfa' | 'txt' | 'md' 
 
 /** "Convert PDF to…": pick a format, then convert the open document (with its edits). */
 async function convertFromPdf(target: EditorDoc, initial: ExportFormat = 'docx') {
+  // An XFA form draws itself: its words are in the form's own packet, not on
+  // the page, so a page of it reads as blank to every export. Converting one
+  // used to crash on the first page with "undefined is not iterable"; with
+  // that crash gone it would hand back a blank document instead, which is
+  // worse than being told. The copy it needs is one command away.
+  if (xfaOf(target)) return toast(t('This is an XFA form. Save it as a regular PDF first.'), 'info', 7000);
   const formats: { value: ExportFormat; title: string; detail: string; icon: string }[] = [
     { value: 'docx', title: t('Word'), detail: t('Editable text with headings, paragraphs and pictures.'), icon: 'file-text' },
     { value: 'xlsx', title: t('Excel'), detail: t('Tables become rows and columns, one sheet per page. Numbers stay numbers.'), icon: 'table' },
@@ -3129,6 +3135,7 @@ async function runHubTool(command: string) {
 }
 
 async function exportWord(target: EditorDoc) {
+  if (xfaOf(target)) return toast(t('This is an XFA form. Save it as a regular PDF first.'), 'info', 7000);
   const bytes = await withBusy(t('Reading the document…'), async () => {
     const [{ pdfToWord }, { loadPdf }] = await Promise.all([import('./word'), import('./pdf')]);
     const made = await exportWithOverride(target);
@@ -4980,6 +4987,13 @@ async function start() {
             return { bytes: out.bytes, note: notes.join(', ') };
           },
           convert: async (kind, bytes, d) => {
+            // An XFA form's pages read as blank to a conversion: its words are
+            // in the form's own packet, not on the page. Written out anyway,
+            // the row said "done" and the file was an empty Word document -
+            // the quietest way to hand someone nothing. The two Convert
+            // commands turn it away by name; a batch says the same sentence
+            // in the row instead.
+            if (xfaOf(d)) throw new Error(t('This is an XFA form. Save it as a regular PDF first.'));
             const { loadPdf } = await import('./pdf');
             const loaded = await loadPdf(bytes);
             const progress = (_page: number, _total: number) => undefined;

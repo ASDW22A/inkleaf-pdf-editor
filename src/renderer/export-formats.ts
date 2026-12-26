@@ -187,14 +187,18 @@ export async function pdfToExcel(pdf: PDFDocumentProxy, progress: Progress): Pro
         if (cell.endsWith('%') && asNumber(cell) !== null) added.getCell(i + 1).numFmt = '0.##%';
       });
     }
-    // size columns to their longest value, within reason
-    sheet.columns.forEach((col) => {
+    // Size columns to their longest value, within reason. A page with no
+    // words on it (a scan, a photo, a cover that is one picture) has no
+    // columns at all: ExcelJS keeps them null until a row is added, and
+    // asking that sheet to size them threw, which lost the whole workbook -
+    // every other page with it - and showed the person a bare TypeError.
+    for (const col of sheet.columns ?? []) {
       let longest = 8;
       col.eachCell?.({ includeEmpty: false }, (c) => {
         longest = Math.max(longest, String(c.value ?? '').length);
       });
       col.width = Math.min(60, longest + 2);
-    });
+    }
   }
   return new Uint8Array(await book.xlsx.writeBuffer());
 }
