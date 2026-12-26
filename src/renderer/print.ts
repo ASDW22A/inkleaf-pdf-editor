@@ -7,7 +7,7 @@
 // toner. The preview follows every change. Then the system print dialog takes
 // it from there (on Windows that dialog has no preview of its own).
 
-import { currentLocale, t } from '../shared/i18n';
+import { currentLocale, isRtl, t } from '../shared/i18n';
 import { countText, parseNumber, parseWhole } from '../shared/digits';
 import type { EditorDoc } from './document';
 import { pageRange } from './page-range';
@@ -516,6 +516,13 @@ async function choosePages(
     return job;
   };
   let shown = Math.max(0, Math.min(total() - 1, current));
+  // A laid-out job is previewed a sheet at a time, not a page at a time: the
+  // picture on screen is a sheet, so the counter, the arrows and the slider
+  // count sheets. `shown` stays the page drawn, and is the first page of the
+  // sheet on show.
+  let sheetAt = 0;
+  let sheetTotal = 0;
+  const showsSheets = () => !isPlain(settings);
   let drawing = 0;
   let waitingToPrint = false;
   let handle: ModalHandle | null = null;
@@ -604,16 +611,23 @@ async function choosePages(
     showProgress();
   });
 
-  /** The counter under the page: the page it shows, and how many there are. */
+  /** What the preview is showing, counted the way it is shown: the sheet for a
+   * laid-out job, the page for a plain one. Zero-based. */
+  const here = () => (showsSheets() ? sheetAt : shown);
+  /** How many of those there are. */
+  const hereTotal = () => (showsSheets() ? Math.max(1, sheetTotal) : total());
+
+  /** The counter under the picture: the sheet it shows (or the page, when a
+   * page is what it shows), and how many there are. */
   const showCounter = () => {
-    // a page being typed is left alone: the pages being made must not overwrite it
-    if (document.activeElement !== pageField) pageField.value = pageText(shown + 1);
-    totalText.textContent = pageText(total());
-    currentText.textContent = pageText(shown + 1);
-    slider.max = String(Math.max(1, total()));
-    slider.value = String(shown + 1);
-    previous.disabled = shown <= 0;
-    next.disabled = shown >= total() - 1;
+    // a number being typed is left alone: the pages being made must not overwrite it
+    if (document.activeElement !== pageField) pageField.value = pageText(here() + 1);
+    totalText.textContent = pageText(hereTotal());
+    currentText.textContent = pageText(here() + 1);
+    slider.max = String(Math.max(1, hereTotal()));
+    slider.value = String(here() + 1);
+    previous.disabled = here() <= 0;
+    next.disabled = here() >= hereTotal() - 1;
   };
 
   const drawPage = async () => {
@@ -661,8 +675,12 @@ async function choosePages(
     // laid out on paper: the sheet this page lands on, as it will print
     const sizes = Array.from({ length: total() }, (_, i) => pages.size(i) ?? shapes[i] ?? { w: 595, h: 842 });
     const plan = planSheets(chosen, settings, sizes);
-    const onSheet = plan.sheets.find((one) => one.includes(shown)) ?? plan.sheets[0];
+    const at = Math.max(0, plan.sheets.findIndex((one) => one.includes(shown)));
+    const onSheet = plan.sheets[at] ?? plan.sheets[0];
     if (!onSheet) return;
+    sheetAt = at;
+    sheetTotal = plan.sheets.length;
+    showCounter();
     const pictures = new Map<number, PagePicture>();
     for (const page of onSheet) {
       if (page === null) continue;
@@ -681,9 +699,23 @@ async function choosePages(
     waitNote.hidden = true;
     sheet.dataset.page = String(shown);
     sheet.dataset.toner = toner;
-    previewSize.textContent = t('{count, plural, one {# sheet} other {# sheets}} of {paper}, {orientation}', {
-      count: plan.sheets.length, paper: plan.paper.name, orientation: plan.paper.landscape ? t('landscape') : t('portrait'),
+    // One sentence for the thing on show: which sheet it is, the pages on it,
+    // and the paper once. The count of sheets used to be appended after this
+    // as well, so a booklet read "Side 1 of 4 · pages 1 · 4 sheets of Letter":
+    // two counts of the same job, one of them calling a side a sheet.
+    // a place with no page on it is a blank half of the sheet, and it is named
+    // where it falls, so "pages blank, 1" says what the sheet really holds
+    const onIt = onSheet.map((p) => (p === null ? t('blank') : pageText(p + 1))).join(isRtl() ? '، ' : ', ');
+    const paperName = t('{paper}, {orientation}', {
+      paper: plan.paper.name, orientation: plan.paper.landscape ? t('landscape') : t('portrait'),
     });
+    // A booklet prints sides: two of them are the two faces of one sheet of
+    // paper, so the caption says which sheet and which face, not just a number
+    const sheetNo = settings.booklet ? Math.floor(at / 2) + 1 : at + 1;
+    const side = settings.booklet ? (at % 2 === 0 ? t('front') : t('back')) : '';
+    previewSize.textContent = settings.booklet
+      ? t('Side {n} of {total} · sheet {sheet}, {side} · pages {pages} · {paper}', { n: pageText(at + 1), total: pageText(plan.sheets.length), sheet: pageText(sheetNo), side, pages: onIt, paper: paperName })
+      : t('Sheet {n} of {total} · pages {pages} · {paper}', { n: pageText(at + 1), total: pageText(plan.sheets.length), pages: onIt, paper: paperName });
     showFacts();
   };
 
@@ -741,17 +773,29 @@ async function choosePages(
   };
 
   const goTo = (index: number) => {
+    if (showsSheets()) {
+      // a sheet, not a page: the page drawn is the sheet's first one
+      const sizes = Array.from({ length: total() }, (_, i) => pages.size(i) ?? shapes[i] ?? { w: 595, h: 842 });
+      const plan = planSheets(chosen, settings, sizes);
+      const at = Math.max(0, Math.min(plan.sheets.length - 1, index));
+      const first = (plan.sheets[at] ?? []).find((p): p is number => p !== null);
+      if (first !== undefined) shown = first;
+      sheetAt = at;
+      void drawPage();
+      showFacts();
+      return;
+    }
     shown = Math.max(0, Math.min(total() - 1, index));
     void drawPage();
     showFacts();
   };
 
-  previous.addEventListener('click', () => goTo(shown - 1));
-  next.addEventListener('click', () => goTo(shown + 1));
+  previous.addEventListener('click', () => goTo(here() - 1));
+  next.addEventListener('click', () => goTo(here() + 1));
   slider.addEventListener('input', () => goTo(Number(slider.value) - 1));
   // a page typed in Arabic-Indic digits is read in the app's own digits
   const commitPage = () => {
-    const typed = parseWhole(pageField.value, shown + 1, 1, total());
+    const typed = parseWhole(pageField.value, here() + 1, 1, hereTotal());
     pageField.value = pageText(typed);
     goTo(typed - 1);
   };

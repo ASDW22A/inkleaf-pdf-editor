@@ -124,6 +124,7 @@
     "test:print-printer": "node scripts/build.mjs && xvfb-run -a node tests/print-printer.mjs",
     "test:print-printer-state": "node scripts/build.mjs && xvfb-run -a node tests/print-printer-state.mjs",
     "test:print-bigger-than-paper": "node scripts/build.mjs && xvfb-run -a node tests/print-bigger-than-paper.mjs",
+    "test:print-booklet-sheets": "node scripts/build.mjs && xvfb-run -a node tests/print-booklet-sheets.mjs",
     "test:print-sheets": "esbuild tests/print-sheets.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/print-sheets.mjs && node node_modules/.test-build/print-sheets.mjs",
     "test:print-duplex": "node scripts/build.mjs && xvfb-run -a node tests/print-duplex.mjs",
     "test:print-auto-grey": "node scripts/build.mjs && xvfb-run -a node tests/print-auto-grey.mjs",

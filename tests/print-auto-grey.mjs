@@ -125,24 +125,40 @@ const setSelect = (win, cls, value) => win.evaluate(([c, v]) => {
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 }, [cls, value]);
-const shownPage = (win) => win.evaluate(() => Number(document.querySelector('.print-slider')?.value) || 1);
+// The page actually drawn, not the number in the slider: in a laid-out job the
+// slider counts sheets (the preview is a sheet), so the slider's value is not a
+// page number any more.
+const shownPage = (win) => win.evaluate(() => {
+  const drawn = document.querySelector('.print-page[data-page]');
+  return drawn ? Number(drawn.dataset.page) + 1 : 1;
+});
 
 /** Changes something, waits for the redraw it causes, and reads the result. */
 async function change(win, act) {
   await forgetDraw(win);
   await act();
+  // the draw the action causes comes first; only then is there a page to read
+  await win.waitForFunction(() => !!document.querySelector('.print-page[data-page]')?.dataset.page, null, { timeout: 25000 });
+  await win.waitForTimeout(150);
   return drawn(win, await shownPage(win));
 }
 
 async function goPage(win, n) {
-  for (let i = 0; i < 30; i++) {
-    const at = await shownPage(win);
-    if (at === n) return true;
+  for (let i = 0; i < 40; i++) {
+    // the page actually drawn, from the canvas's own marker; a marker that was
+    // forgotten means the next draw has not happened yet, so the slider's value
+    // (a sheet number in a laid-out job) is only a hint for which way to go
+    const at = await win.evaluate(() => {
+      const c = document.querySelector('.print-page[data-page]');
+      return c ? Number(c.dataset.page) : null;
+    });
+    if (at === n - 1) return true;
+    const hint = await win.evaluate(() => Number(document.querySelector('.print-slider')?.value) || 1);
     await forgetDraw(win);
-    await press(win, at < n ? '.print-next' : '.print-prev');
-    await win.waitForTimeout(200);
+    await press(win, (at ?? hint - 1) < n - 1 ? '.print-next' : '.print-prev');
+    await win.waitForTimeout(220);
   }
-  return (await shownPage(win)) === n;
+  return false;
 }
 
 function lastJob() {

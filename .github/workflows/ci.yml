@@ -297,6 +297,11 @@ jobs:
       - name: A page bigger than the paper
         run: npm run test:print-bigger-than-paper
 
+      # a laid-out job is previewed a sheet at a time, and the caption says
+      # which sheet and what is on it
+      - name: The booklet preview counts sheets
+        run: npm run test:print-booklet-sheets
+
       # /e is the printing preferences and /p is the properties: the whole
       # difference between the two windows a driver has
       - name: The switch each printer window is opened with
