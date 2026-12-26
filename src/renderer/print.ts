@@ -133,10 +133,15 @@ class PagePictures {
   stopped = false;
   /** Called after each page is made, and when the copy is loaded. */
   changed: () => void = () => {};
+  /** Print as grayscale: every page is drawn in grey, all of its tones kept. */
+  grey = false;
   private readonly urls: (string | null)[] = [];
   private readonly sizes: ({ w: number; h: number } | null)[] = [];
   private readonly jobs = new Map<number, Promise<void>>();
   private drawn = 0;
+  /** Bumped when the pages are thrown away, so a page drawn for the old
+   * choice is not kept as if it were the new one. */
+  private generation = 0;
 
   get total() { return this.sizes.length; }
   get done() { return this.drawn; }
@@ -200,9 +205,22 @@ class PagePictures {
     progress?.(done, list.length);
   }
 
+  /** Draws the pages again, in grey or in colour, when that choice changes. */
+  setGrey(on: boolean): void {
+    if (this.grey === on) return;
+    this.grey = on;
+    this.generation++;
+    for (const url of this.urls) if (url) URL.revokeObjectURL(url);
+    this.urls.length = 0;
+    this.jobs.clear();
+    this.drawn = 0;
+    this.changed();
+  }
+
   private async draw(i: number): Promise<void> {
     const pdf = this.pdf;
     if (!pdf) return;
+    const gen = this.generation;
     const page = await pdf.getPage(i + 1);
     const base = page.getViewport({ scale: 1 });
     this.sizes[i] = { w: base.width, h: base.height };
@@ -215,6 +233,13 @@ class PagePictures {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvas, canvasContext: ctx, viewport, intent: 'print' }).promise;
+    // grey is put into the page itself, before it is printed, so the sheets,
+    // the preview and the printed page are the same picture
+    if (this.grey) greyInPlace(ctx, canvas.width, canvas.height);
+    if (gen !== this.generation) {
+      canvas.width = canvas.height = 0;
+      return;
+    }
     this.urls[i] = URL.createObjectURL(await jpeg(canvas));
     canvas.width = canvas.height = 0;
     this.drawn++;
@@ -336,6 +361,24 @@ async function pictureOf(url: string, pt: { w: number; h: number }): Promise<Pag
 function jpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t('Couldn’t prepare a page for printing')))), 'image/jpeg', 0.92));
+}
+
+/**
+ * Turns a page's pixels grey, keeping every tone it had: the light and dark of
+ * it are the same, only the colour is gone. Unlike saving toner, nothing is
+ * whitened out and nothing is darkened - this is what "Print as grayscale"
+ * means, and it is done to the page picture itself, never to the file.
+ */
+function greyInPlace(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const image = ctx.getImageData(0, 0, w, h);
+  const px = image.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const grey = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+    px[i] = grey;
+    px[i + 1] = grey;
+    px[i + 2] = grey;
+  }
+  ctx.putImageData(image, 0, 0);
 }
 
 /** The page pictures, decoded, to draw onto sheets. */
@@ -773,6 +816,9 @@ async function choosePages(
   const order = select('print-order', t('Page order'), [['rows', t('Across, then down')], ['columns', t('Down, then across')]]);
   const border = h('input', { type: 'checkbox', class: 'print-border' }) as HTMLInputElement;
   const booklet = h('input', { type: 'checkbox', class: 'print-booklet' }) as HTMLInputElement;
+  // Foxit's two page-setting flags, on when the window opens, as they are there
+  const autoRotate = h('input', { type: 'checkbox', class: 'print-auto-rotate' }) as HTMLInputElement;
+  const autoCenter = h('input', { type: 'checkbox', class: 'print-auto-center' }) as HTMLInputElement;
   const bookletHint = h('p', { class: 'field-hint print-booklet-hint', hidden: true }, t('Print on both sides, flipping on the short edge, then fold the stack in half.'));
   const scale = select('print-scale', t('Scale'), [['fit', t('Fit to page')], ['shrink', t('Shrink oversized pages')], ['actual', t('Actual size')], ['custom', t('Custom')]]);
   const percent = h('input', { class: 'field-input print-percent', type: 'number', min: '10', max: '400', step: '5', 'aria-label': t('Scale, in percent') }) as HTMLInputElement;
@@ -828,6 +874,9 @@ async function choosePages(
     margins.value = settings.margins;
     pageScaling.value = settings.pageScaling;
     duplex.set(settings.duplex);
+    autoRotate.checked = settings.autoRotate;
+    autoCenter.checked = settings.autoCenter;
+    grayscaleBox.checked = settings.grayscale;
 
     mTop.value = String(toShown(settings.custom.top));
     mBottom.value = String(toShown(settings.custom.bottom));
@@ -836,6 +885,8 @@ async function choosePages(
     unit.textContent = inches() ? t('inches') : t('mm');
     enable();
     showFlags();
+    // a grey print remembered for this document or this printer opens grey
+    if (pages.grey !== settings.grayscale) pages.setGrey(settings.grayscale);
   };
   const enable = () => {
     percent.disabled = settings.scale !== 'custom';
@@ -844,7 +895,7 @@ async function choosePages(
     order.disabled ||= settings.perSheet === 1;
     customMargins.hidden = settings.margins !== 'custom';
     bookletHint.hidden = !settings.booklet;
-    reset.hidden = isPlain(settings);
+    reset.hidden = isPlain(settings) && !settings.grayscale;
   };
   const readSettings = () => {
     settings.paper = paper.value as PrintSettings['paper'];
@@ -860,6 +911,9 @@ async function choosePages(
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
     settings.duplex = duplex.value();
+    settings.autoRotate = autoRotate.checked;
+    settings.autoCenter = autoCenter.checked;
+    settings.grayscale = grayscaleBox.checked;
 
     const read = (input: HTMLInputElement, was: number) => {
       const v = Number(input.value);
@@ -939,6 +993,9 @@ async function choosePages(
     row(t('Margins'), margins),
     customMargins,
     row(t('Page scaling'), pageScaling),
+    h('label', { class: 'print-check print-check-auto-rotate' }, autoRotate, h('span', {}, t('Auto-Rotate'))),
+    h('label', { class: 'print-check print-check-auto-center' }, autoCenter, h('span', {}, t('Auto-Center'))),
+    h('p', { class: 'field-hint print-auto-note' }, t('A page lying the other way to the paper is turned to fit it, and a page smaller than the paper sits in the middle of it.')),
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
@@ -955,10 +1012,22 @@ async function choosePages(
     h('label', { class: 'print-check' }, booklet, h('span', {}, t('Print as a booklet'))),
     bookletHint,
     reset);
+  // Print as grayscale, and Print as image as what it is: the page is always
+  // printed as a picture of itself, so that flag is shown on and not as a switch.
+  const grayscaleBox = h('input', { type: 'checkbox', class: 'print-grayscale' }) as HTMLInputElement;
+  const asImageBox = h('input', { type: 'checkbox', class: 'print-as-image' }) as HTMLInputElement;
+  asImageBox.checked = true;
+  asImageBox.disabled = true;
   const outputGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Output')),
     row(t('Save toner'), tonerChoice),
     tonerHint,
+    h('label', { class: 'print-check print-check-grayscale' }, grayscaleBox, h('span', {}, t('Print as grayscale'))),
+    h('p', { class: 'field-hint print-grayscale-note' }, t('Every colour is turned to grey before printing, keeping its light and dark. The PDF itself isn’t changed.')),
+    // Print as image is what this window has always done, so it is shown as it
+    // is - on, and not a switch that could turn the truth off
+    h('label', { class: 'print-check print-check-as-image' }, asImageBox, h('span', {}, t('Print as image'))),
+    h('p', { class: 'field-hint print-as-image-note' }, t('Always on: every page InkLeaf prints is already a picture of the page, drawn at 200 dpi.')),
     error);
   // two columns of settings, as Foxit's window has: the first reads down the
   // printer, the pages and the paper; the second the handling and the output
@@ -989,6 +1058,9 @@ async function choosePages(
     const paperBefore = inches();
     readSettings();
     if (inches() !== paperBefore) showSettings();
+    // grey is put into the pages themselves, so they are drawn again when
+    // that choice changes rather than only laid out again
+    if (pages.grey !== settings.grayscale) pages.setGrey(settings.grayscale);
     writePrinterSettings();
     void drawPage();
   });

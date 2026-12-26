@@ -47,6 +47,16 @@ export interface PrintSettings {
   pageScaling: PageScaling;
   /** Which way round both-sided printing goes; "auto" leaves it to the printer. */
   duplex: Duplex;
+  /**
+   * A page lying the other way to its place on the paper is turned to lie along
+   * it, so a landscape page fills a portrait sheet instead of printing small in
+   * the middle of it. Foxit's Auto-Rotate, on by default there and here.
+   */
+  autoRotate: boolean;
+  /** The page sits in the middle of its place, rather than at its top-left corner. */
+  autoCenter: boolean;
+  /** Every colour turned to grey before the page is printed; the file isn't touched. */
+  grayscale: boolean;
   /** Which of the chosen pages print: all of them, or every other one. */
   subset: 'all' | 'odd' | 'even';
   /** The pages in the reverse of their order. */
@@ -67,6 +77,9 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   custom: { top: 10, right: 10, bottom: 10, left: 10 },
   pageScaling: 'none',
   duplex: 'auto',
+  autoRotate: true,
+  autoCenter: true,
+  grayscale: false,
   subset: 'all',
   reverse: false,
 };
@@ -94,8 +107,10 @@ export const usesInches = (paper: Exclude<Paper, 'auto'>) => paper === 'Letter' 
 
 /** The usual settings: each page on its own sheet, fitted, as InkLeaf has always printed. */
 export function isPlain(s: PrintSettings): boolean {
+  // turning a page or moving it in its place is layout, so either of those off
+  // is a laid-out sheet rather than the printer's own fitting of the page
   return s.paper === 'auto' && s.orientation === 'auto' && s.perSheet === 1 && !s.booklet && !s.border
-    && s.scale === 'fit' && (s.margins === 'default' || s.margins === 'none');
+    && s.scale === 'fit' && s.autoRotate && s.autoCenter && (s.margins === 'default' || s.margins === 'none');
 }
 
 /** Columns and rows for so many pages on a sheet that's landscape or not. */
@@ -239,16 +254,32 @@ export function drawSheet(
     const cx = areaX + col * (cellW + gap), cy = areaY + row * (cellH + gap);
     // the page's own size on paper, in pixels of this sheet
     const natW = (pic.pt.w / 72) * dpi, natH = (pic.pt.h / 72) * dpi;
-    const k2 = scaleFor(s, page, only, natW, natH, cellW, cellH);
-    const w = natW * k2, hgt = natH * k2;
-    // in a booklet the two pages meet at the fold; otherwise centred in their place
-    const x = plan.cols === 2 && s.booklet ? (col === 0 ? cx + cellW - w : cx) : cx + (cellW - w) / 2;
-    const y = cy + (cellH - hgt) / 2;
+    // a page lying the other way to its place is turned to lie along it: the
+    // landscape page of a portrait document fills the sheet instead of printing
+    // as a small band across the middle of it
+    const turned = s.autoRotate && (natW > natH) !== (cellW > cellH);
+    // the size it takes up on the sheet, once it has been turned
+    const boxW = turned ? natH : natW, boxH = turned ? natW : natH;
+    const k2 = scaleFor(s, page, only, boxW, boxH, cellW, cellH);
+    const w = boxW * k2, hgt = boxH * k2;
+    // in a booklet the two pages meet at the fold; otherwise centred in their
+    // place - or left at its top-left corner when Auto-Center is off
+    const x = !s.autoCenter ? cx
+      : plan.cols === 2 && s.booklet ? (col === 0 ? cx + cellW - w : cx) : cx + (cellW - w) / 2;
+    const y = s.autoCenter ? cy + (cellH - hgt) / 2 : cy;
     ctx.save();
     ctx.beginPath();
     ctx.rect(cx, cy, cellW, cellH);
     ctx.clip();
-    ctx.drawImage(pic.image, 0, 0, pic.px.w, pic.px.h, x, y, w, hgt);
+    if (turned) {
+      // turned a quarter clockwise about the middle of its place: what was the
+      // page's width now runs down the sheet, and its height across
+      ctx.translate(x + w / 2, y + hgt / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(pic.image, 0, 0, pic.px.w, pic.px.h, -hgt / 2, -w / 2, hgt, w);
+    } else {
+      ctx.drawImage(pic.image, 0, 0, pic.px.w, pic.px.h, x, y, w, hgt);
+    }
     if (s.border) {
       ctx.strokeStyle = '#4a4a4a';
       ctx.lineWidth = Math.max(1, mm(0.25));
@@ -301,7 +332,7 @@ export function rememberSettings(path: string | null, fingerprint: string | null
   // the pages a scale is for belong to one printout, not to the document
   const keep: Partial<PrintSettings> = { ...s, scaleOnly: '' };
   for (const key of keys) {
-    if (isPlain(s) && s.margins === 'default') delete stored[key];
+    if (isPlain(s) && s.margins === 'default' && !s.grayscale) delete stored[key];
     else stored[key] = { s: keep, at: Date.now() };
   }
   const kept = Object.entries(stored).sort((a, b) => b[1].at - a[1].at).slice(0, KEEP * 2);
