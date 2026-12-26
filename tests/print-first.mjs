@@ -302,7 +302,7 @@ for (const size of [{ width: 1440, height: 960 }, { width: 1280, height: 720 }])
       const reached = {
         printer: reach('.print-printer'),
         copies: reach('.print-copies'),
-        duplex: reach('.print-duplex'),
+        duplex: reach('.print-duplex .choice-row'),
         range: reach('.print-range'),
         paper: reach('.print-paper'),
         scaling: reach('.print-page-scaling'),

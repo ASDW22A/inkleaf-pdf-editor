@@ -3028,6 +3028,32 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 /* the print flags under the printer: a flag that is on stays lit, the way a
    pressed button in the rest of the app does */
 .print-flags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 3px; }
+
+/* A choice shown as rows you press, not a combo that hides the rest (the print
+   window's duplex mode). Native radios underneath, so the arrow keys move
+   between the rows and a screen reader names the group; the accent marks the
+   row that is chosen, as it marks every other chosen thing. */
+.choice-rows { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.choice-row { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 12px; line-height: 1.25; color: var(--ink); background: var(--panel); cursor: pointer; }
+.choice-row:hover { border-color: var(--ink-3); }
+/* the radio is the state, not the picture: it keeps the keyboard and the
+   screen reader, and gives up its box to the row */
+.choice-row input { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; opacity: 0; }
+.choice-row:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; box-shadow: inset 0 0 0 1px var(--accent); }
+.choice-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choice-row:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.choice-glyph { display: inline-flex; flex: 0 0 auto; opacity: .8; }
+.choice-row:has(input:checked) .choice-glyph { opacity: 1; }
+/* one line, cut with an ellipsis: a row that wraps to three lines in a 198px
+   column reads worse than one that ends in … */
+.choice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-row-controls .choice-rows { flex: 1 1 100%; }
+/* a row whose control needs the whole column: the label goes above it and the
+   control takes every pixel, because beside a 104px label a select is 22px of
+   arrow and the value it holds is never read */
+.print-row.print-wide-row, .print-row.print-scale-row { grid-template-columns: minmax(0, 1fr); }
+/* in a narrow window the column has no room for the glyph and the words both */
+@media (max-width: 1180px) { .choice-glyph { display: none; } }
 .print-toggle[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .print-copies-step { display: inline-flex; align-items: center; gap: 3px; }
 .print-step-buttons { display: inline-flex; flex-direction: column; gap: 1px; }
@@ -3105,8 +3131,10 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-heading .btn[hidden] { display: none; }
 .print-row { display: grid; gap: 4px; font-size: 13px; }
 .print-row > span:first-child { color: var(--ink-2); }
-.print-row-controls { display: flex; align-items: center; gap: 6px; }
-.print-row-controls select { flex: 1 1 auto; min-width: 0; }
+.print-row-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* a select takes its own line, so a second control (the scale's percent)
+   wraps under it instead of squeezing it to an arrow and nothing else */
+.print-row-controls select { flex: 1 1 100%; min-width: 0; }
 .print-options .print-percent { width: 5.5em; flex: 0 0 auto; }
 .print-percent:disabled + .print-unit { opacity: .5; }
 .print-unit { font-size: 12px; color: var(--ink-3); }

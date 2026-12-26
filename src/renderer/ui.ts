@@ -527,3 +527,79 @@ export async function imageFileToDataUrl(file: Blob, maxSide = 2400): Promise<st
   const jpeg = /^data:image\/jpeg/.test(original);
   return canvas.toDataURL(jpeg ? 'image/jpeg' : 'image/png', 0.9);
 }
+
+// --- choices shown as rows ---------------------------------------------------
+
+/** One row of a choice: the value it stands for, its words, and a glyph. */
+export interface ChoiceRow<T extends string> {
+  value: T;
+  label: string;
+  /** SVG markup drawn at the start of the row; it is sized to 18×20. */
+  glyph?: string;
+  disabled?: boolean;
+}
+
+export interface ChoiceList<T extends string> {
+  /** The rows, ready to put in a window. */
+  el: HTMLElement;
+  /** The chosen value. */
+  value(): T;
+  /** Chooses one, exactly as a click would. */
+  set(value: T): void;
+  /** The row for a value, for a test or a window that wants to press it. */
+  row(value: T): HTMLElement | null;
+  /** Puts the keyboard on the chosen row. */
+  focus(): void;
+}
+
+/** SVG markup of ours, parsed once into an element a row can hold. */
+function glyphOf(markup: string): SVGElement {
+  const box = document.createElement('span');
+  box.innerHTML = markup;
+  const svg = box.firstElementChild as SVGElement;
+  svg.setAttribute('aria-hidden', 'true');
+  return svg;
+}
+
+/**
+ * A choice shown as rows that are pressed, rather than a combo box that hides
+ * every option but one: the options are all on screen, each is read without
+ * opening anything, and the chosen one wears the accent. It is built from
+ * native radios, so the arrow keys move between the rows and a screen reader
+ * says the group's name and which row is chosen without a line of script for
+ * either.
+ */
+export function choiceList<T extends string>(options: {
+  /** The group's name: what a screen reader says before the chosen row. */
+  label: string;
+  /** The radio group's name; unique within the window. */
+  name: string;
+  value: T;
+  choices: ChoiceRow<T>[];
+  onChange?: (value: T) => void;
+}): ChoiceList<T> {
+  const el = h('div', { class: 'choice-rows', role: 'radiogroup', 'aria-label': options.label });
+  const rows = new Map<T, HTMLElement>();
+  const inputs = new Map<T, HTMLInputElement>();
+  for (const choice of options.choices) {
+    const input = h('input', { type: 'radio', name: options.name, value: choice.value }) as HTMLInputElement;
+    input.checked = choice.value === options.value;
+    input.disabled = !!choice.disabled;
+    input.addEventListener('change', () => { if (input.checked) options.onChange?.(choice.value); });
+    const row = h('label', { class: 'choice-row', title: choice.label, 'data-value': choice.value },
+      input,
+      ...(choice.glyph ? [h('span', { class: 'choice-glyph' }, glyphOf(choice.glyph))] : []),
+      h('span', { class: 'choice-text' }, choice.label));
+    rows.set(choice.value, row);
+    inputs.set(choice.value, input);
+    el.append(row);
+  }
+  return {
+    el,
+    // read from the inputs rather than kept beside them: one source of truth
+    value: () => options.choices.find((c) => inputs.get(c.value)?.checked)?.value ?? options.value,
+    set: (value) => { const input = inputs.get(value); if (input) input.checked = true; },
+    row: (value) => rows.get(value) ?? null,
+    focus: () => inputs.get(options.value)?.focus(),
+  };
+}

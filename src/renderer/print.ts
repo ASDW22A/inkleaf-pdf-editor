@@ -18,7 +18,7 @@ import {
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
-import { h, icon, modal, type ModalHandle } from './ui';
+import { choiceList, h, icon, modal, type ModalHandle } from './ui';
 
 /** How a page number is written in this window: one place, so the counter,
  * the progress line and the page field never disagree, and so changing the
@@ -38,6 +38,18 @@ const PRINT_CHECK_WAIT = 120_000;
 
 /** The preview's sheets: enough to read, quick to draw again. */
 const PREVIEW_DPI = 48;
+
+/**
+ * The four ways a sheet can come out, drawn before the words are read: the
+ * printer's own choice, one side, and both sides turning the sheet over its
+ * long or its short edge. Markup of ours, never anything a file supplied.
+ */
+const DUPLEX_GLYPH: Record<PrintSettings['duplex'], string> = {
+  auto: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="15" height="6" rx="1"/><rect x="4.5" y="9" width="9" height="8.5" rx="1"/><circle cx="13.6" cy="4.6" r=".9" fill="currentColor" stroke="none"/></svg>',
+  simplex: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3.5" y="1.5" width="11" height="17" rx="1"/></svg>',
+  long: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="9" height="13" rx="1"/><rect x="7.5" y="6.5" width="9" height="13" rx="1"/><path d="M14 2.2v3.6M12.6 4.4 14 5.8l1.4-1.4"/></svg>',
+  short: '<svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="9" height="13" rx="1"/><rect x="7.5" y="6.5" width="9" height="13" rx="1"/><path d="M2.2 6h3.6M4 4.6 5.4 6 4 7.4"/></svg>',
+};
 
 /**
  * Prints `doc`. `current` is the page on screen (zero-based), offered as
@@ -768,9 +780,23 @@ async function choosePages(
   const scaleRange = h('input', { class: 'field-input print-scale-range', type: 'text', placeholder: t('e.g. 1-3, 5'), spellcheck: 'false', 'aria-label': t('Pages the scale applies to') }) as HTMLInputElement;
   const margins = select('print-margins', t('Margins'), [['default', t('Default')], ['none', t('None')], ['minimum', t('Minimum')], ['custom', t('Custom')]]);
   const pageScaling = select('print-page-scaling', t('Page scaling'), [['default', t('Default')], ['fit', t('Fit to printer margins')], ['none', t('None')]]);
-  const duplex = select('print-duplex', t('Duplex mode'), [
-    ['auto', t('The printer’s setting')], ['simplex', t('Simplex')], ['long', t('Flip on long edge')], ['short', t('Flip on short edge')],
-  ]);
+  // The kind of print, shown rather than hidden: four rows on screen, each one
+  // press away, because a combo box in a 90px column showed the arrow and cut
+  // the chosen value to "The prin…". The glyphs say which way the sheet turns
+  // before the words are read.
+  const duplex = choiceList<PrintSettings['duplex']>({
+    label: t('Duplex mode'),
+    name: 'print-duplex',
+    value: 'auto',
+    choices: [
+      { value: 'auto', label: t('Same as the printer'), glyph: DUPLEX_GLYPH.auto },
+      { value: 'simplex', label: t('One side'), glyph: DUPLEX_GLYPH.simplex },
+      { value: 'long', label: t('Both sides, flip long edge'), glyph: DUPLEX_GLYPH.long },
+      { value: 'short', label: t('Both sides, flip short edge'), glyph: DUPLEX_GLYPH.short },
+    ],
+    onChange: () => { readSettings(); writePrinterSettings(); void drawPage(); },
+  });
+  duplex.el.classList.add('print-duplex');
   const side = (cls: string, label: string) => h('input', { class: `field-input print-margin ${cls}`, type: 'number', min: '0', step: '0.5', 'aria-label': label }) as HTMLInputElement;
   const mTop = side('print-margin-top', t('Top margin'));
   const mBottom = side('print-margin-bottom', t('Bottom margin'));
@@ -801,7 +827,7 @@ async function choosePages(
     scaleRange.value = settings.scaleOnly;
     margins.value = settings.margins;
     pageScaling.value = settings.pageScaling;
-    duplex.value = settings.duplex;
+    duplex.set(settings.duplex);
 
     mTop.value = String(toShown(settings.custom.top));
     mBottom.value = String(toShown(settings.custom.bottom));
@@ -833,7 +859,7 @@ async function choosePages(
     settings.scaleOnly = scaleFor.value === 'some' ? scaleRange.value.trim() : '';
     settings.margins = margins.value as PrintSettings['margins'];
     settings.pageScaling = pageScaling.value as PrintSettings['pageScaling'];
-    settings.duplex = duplex.value as PrintSettings['duplex'];
+    settings.duplex = duplex.value();
 
     const read = (input: HTMLInputElement, was: number) => {
       const v = Number(input.value);
@@ -896,7 +922,8 @@ async function choosePages(
       h('span', { class: 'print-step-buttons' },
         h('button', { class: 'btn small print-copies-up', type: 'button', 'aria-label': t('More copies'), title: t('More copies') }, '▲'),
         h('button', { class: 'btn small print-copies-down', type: 'button', 'aria-label': t('Fewer copies'), title: t('Fewer copies') }, '▼')))),
-    row(t('Duplex mode'), duplex),
+    h('div', { class: 'print-row print-wide-row print-duplex-row' }, h('span', { class: 'print-row-label' }, t('Duplex mode')), duplex.el),
+    h('p', { class: 'field-hint print-duplex-note' }, t('If the printer can’t print on both sides, it prints one side.')),
     h('div', { class: 'print-flags' }, collateButton, toFileButton),
     toFileNote,
     printerNote);
@@ -915,7 +942,11 @@ async function choosePages(
     previewSize);
   const handlingGroup = h('section', { class: 'print-group' },
     h('h3', { class: 'print-heading' }, t('Print Handling')),
-    row(t('Scale'), scale, percent, h('span', { class: 'print-unit' }, '%')),
+    // the scale row takes the column's whole width: beside a 104px label the
+    // select was left 22px wide and showed an arrow where "Fit to page" was
+    h('div', { class: 'print-row print-scale-row' },
+      h('span', { class: 'print-row-label' }, t('Scale')),
+      h('span', { class: 'print-row-controls' }, scale, percent, h('span', { class: 'print-unit' }, '%'))),
     row(t('Scale applies to'), scaleFor),
     scaleRange,
     row(t('Pages per sheet'), perSheet),
