@@ -25,7 +25,7 @@ const opt = (name, fallback = '') => {
 
 const version = opt('version');
 const previous = opt('previous');
-const tag = opt('tag', `v${version}-fork4`);
+const tag = opt('tag', `v${version}`);
 if (!version) {
   console.error('usage: git log ... | node scripts/release-notes.mjs --version X.Y.Z [--previous TAG]');
   process.exit(2);

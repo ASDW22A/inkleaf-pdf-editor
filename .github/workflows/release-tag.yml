@@ -6,11 +6,11 @@
 # made on purpose. A tag he pushes does not create a release either; it only
 # builds and attaches to one that is already here.
 #
-# The app's version lives in package.json and follows upstream's: the weekly
-# sync merges upstream's "Release X.Y.Z" commit. When the maintainer runs this,
-# it tags the commit `vX.Y.Z-fork4` and cuts a release titled
-# `inkleaf vX.Y.Z -fork4`. The number is upstream's, unchanged, so the mirror is
-# obvious; the -fork4 suffix says which fork cut it.
+# The app's version lives in package.json. When the maintainer runs this, it
+# tags the commit `vX.Y.Z` and cuts a release titled `inkleaf vX.Y.Z`, with no
+# fork suffix: the fork is the repository this runs in, so the name does not
+# need to repeat it. Releases cut before 3.5.5 keep their `-fork4` names, and
+# the previous-tag lookup below still matches them.
 #
 # It is idempotent: a version that already has a release is left alone, and its
 # notes are not rewritten over whatever the maintainer wrote by hand.
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version package.json)
-          tag="v${version}-fork4"
+          tag="v${version}"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release ${tag} already exists: nothing to do."
@@ -61,7 +61,7 @@ jobs:
           # exists for the build to attach to
           gh release create "$tag" \
             --target "$GITHUB_SHA" \
-            --title "inkleaf v${version} -fork4" \
+            --title "inkleaf v${version}" \
             --notes "The changelog is being written from the commits since the last tag."
           echo "Released ${tag}."
           echo "created=true" >> "$GITHUB_OUTPUT"
@@ -91,7 +91,7 @@ jobs:
             echo "::error::The tag ${tag} is not in this clone, so the changelog cannot be written."
             exit 1
           fi
-          prev=$(git describe --tags --abbrev=0 --match 'v*-fork4' "${tag}^" 2>/dev/null || true)
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "${tag}^" 2>/dev/null || true)
           if [ -n "$prev" ]; then
             git log --no-merges --pretty=format:'%s' "${prev}..${tag}" \
               | node scripts/release-notes.mjs --version "$version" --tag "$tag" --previous "$prev" > notes.md

@@ -21,7 +21,7 @@ on:
   # stay quiet about it.
   push:
     tags:
-      - 'v[0-9]*-fork4'
+      - 'v[0-9]*'
   # The "Release tag" workflow calls this, because a tag it makes with the
   # bot token does not start a workflow (GitHub does not run workflows for
   # events caused by GITHUB_TOKEN).
@@ -118,7 +118,7 @@ jobs:
           # the release this build belongs to: the version in the code that was
           # built, named the way release-tag.yml names it
           version=$(jq -r .version package.json)
-          tag="v${version}-fork4"
+          tag="v${version}"
           if [ -n "${TAG}" ] && [ "${TAG}" != "$tag" ]; then
             if [ "${PUBLISH}" = "true" ]; then
               echo "::error::This run is for ${TAG}, but the code says ${tag}: the installers would go on the wrong release."
@@ -192,7 +192,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -r .version package.json)
-          tag="v${version}-fork4"
+          tag="v${version}"
           if [ -n "${TAG}" ]; then tag="${TAG}"; fi
           if ! gh release view "$tag" > /dev/null 2>&1; then
             if [ "${PUBLISH}" = "true" ]; then
