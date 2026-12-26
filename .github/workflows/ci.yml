@@ -302,6 +302,10 @@ jobs:
       - name: The booklet preview counts sheets
         run: npm run test:print-booklet-sheets
 
+      # the spooler's answers mapped to the flags the print window reads
+      - name: What the spooler says about a printer
+        run: npm run test:printer-status
+
       # /e is the printing preferences and /p is the properties: the whole
       # difference between the two windows a driver has
       - name: The switch each printer window is opened with

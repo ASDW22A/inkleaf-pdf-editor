@@ -6,6 +6,7 @@ import tls from 'node:tls';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { printerSheetArgs, type PrinterSheet } from './printer-sheets';
+import { spoolerPrinters, statusFromSpooler, type SpoolerPrinter } from './printer-status';
 import { appendFileSync, createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -1442,21 +1443,37 @@ function registerIpc() {
   const fakePrinters = () => ['Inkleaf Fake Printer', 'Inkleaf Fake Printer 2'].map((name, i) => ({
     name, displayName: name, description: '', status: fakeStatus(), isDefault: i === 0,
   }));
+  // The spooler's answer, kept for a few seconds: the window asks again while
+  // it is open, and one PowerShell for every ask is a cost with nothing gained.
+  let spoolerCache: { at: number; list: SpoolerPrinter[] } | null = null;
+  const spoolerState = async () => {
+    const now = Date.now();
+    if (spoolerCache && now - spoolerCache.at < 8000) return spoolerCache.list;
+    const list = await spoolerPrinters();
+    spoolerCache = { at: now, list };
+    return list;
+  };
+
   ipcMain.handle('print:printers', async (event) => {
     if (fakePrinterFile()) return { printers: fakePrinters() };
     try {
       const printers = await event.sender.getPrintersAsync();
+      // Electron's own list carries the names and nothing else: no state and no
+      // default. The spooler has both, asked once for every printer on the
+      // machine, and its answer becomes the flags the window already reads.
+      const spool = await spoolerState();
+      const byName = new Map(spool.map((one) => [one.name.toLowerCase(), one]));
       return {
-        printers: printers.map((p) => ({
-          name: p.name,
-          displayName: p.displayName || p.name,
-          description: p.description ?? '',
-          // the printer's own state, as the system reports it: a bit mask on
-          // Windows (offline, out of paper, paused, jam, no toner). It used to
-          // be thrown away here, so the window could not say it.
-          status: Number.isFinite(Number(p.status)) ? Math.floor(Number(p.status)) : 0,
-          isDefault: (p as { isDefault?: boolean }).isDefault ?? false,
-        })),
+        printers: printers.map((p) => {
+          const one = byName.get(String(p.name).toLowerCase());
+          return {
+            name: p.name,
+            displayName: p.displayName || p.name,
+            description: p.description ?? '',
+            status: one ? statusFromSpooler(one) : 0,
+            isDefault: one?.isDefault === true,
+          };
+        }),
       };
     } catch (err) {
       logCaught('main.ts listPrinters', err);
