@@ -111,6 +111,13 @@ const inkOf = (win) => win.evaluate(() => {
 
 const press = (win, cls) => win.evaluate((c) => { document.querySelector(c)?.click(); }, cls);
 const checked = (win, cls) => win.evaluate((c) => !!document.querySelector(c)?.checked, cls);
+const setValue = (win, cls, value) => win.evaluate(([c, v]) => {
+  const el = document.querySelector(c);
+  if (!el) return false;
+  el.value = v;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}, [cls, value]);
 const setSelect = (win, cls, value) => win.evaluate(([c, v]) => {
   const el = document.querySelector(c);
   if (!el) return false;
@@ -221,7 +228,10 @@ const file = await fixture(path.join(out, 'three-pages.pdf'));
   // --- auto-rotate: a landscape page is turned to lie along its place ---------
   console.log('Auto-Rotate turns a page that lies the other way');
   await change(win, () => setSelect(win, '.print-scale', 'fit'));
-  await change(win, () => setSelect(win, '.print-per-sheet', '2'));
+  // two pages side by side: tall places on paper turned sideways, which is
+  // where a landscape page has to be turned to fill its place
+  await change(win, () => setValue(win, '.print-across', '2'));
+  await change(win, () => setValue(win, '.print-down', '1'));
   check('the preview moved back to page 1', await goPage(win, 1), String(await shownPage(win)));
   const turned = await drawn(win, 1);
   note('auto-rotate on', turned.blue ? `blue block ${turned.blue.w}×${turned.blue.h}px on a ${turned.w}×${turned.h} sheet` : 'no blue found');

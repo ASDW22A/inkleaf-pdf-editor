@@ -3016,6 +3016,16 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-row-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .print-row-controls .field-input { width: 100%; min-width: 0; padding-block: 1px; font-size: 12px; }
 .print-row-controls .print-percent { width: 4.5em; flex: 0 0 auto; }
+/* pages per sheet: two fields that touch, read as one "2 × 1" */
+.print-grid-controls { gap: 8px; }
+.print-grid-unit { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; background: var(--panel); flex: 0 0 auto; }
+.print-grid-cell { display: flex; flex-direction: column; justify-content: center; padding: 1px 5px 2px; min-width: 2.9em; }
+.print-grid-cell + .print-grid-times + .print-grid-cell { border-inline-start: 1px solid var(--line); }
+.print-grid-label { font-size: 9.5px; line-height: 1.15; color: var(--ink-3); }
+.print-grid-cell .field-input { border: 0; background: transparent; width: 2.4em; padding: 0; font-size: 12.5px; text-align: center; }
+.print-grid-times { display: flex; align-items: flex-end; padding: 0 4px 3px; font-size: 11px; color: var(--ink-3); border-inline-start: 1px solid var(--line); }
+.print-per-sheet-count { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+
 .print-check { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.25; }
 /* The printer's name takes a line of its own. It used to share one with two
    buttons, and in a 198px column that left the select 22px: a 22px select

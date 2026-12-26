@@ -14,7 +14,7 @@ import { pageRange } from './page-range';
 import { loadPdf, type PDFDocumentProxy } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
-  scaledPages, usesInches, type PagePicture, type PerSheet, type PrintSettings,
+  clampGrid, scaledPages, usesInches, type PagePicture, type PrintSettings,
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
@@ -812,7 +812,12 @@ async function choosePages(
     ...(['A4', 'Letter', 'Legal', 'A3', 'A5', 'Tabloid'] as const).map((p): [string, string] => [p, p]),
   ]);
   const orientation = select('print-orientation', t('Orientation'), [['auto', t('Automatic')], ['portrait', t('Portrait')], ['landscape', t('Landscape')]]);
-  const perSheet = select('print-per-sheet', t('Pages per sheet'), ['1', '2', '4', '6', '9', '16'].map((n): [string, string] => [n, n]));
+  // pages per sheet is a grid you can see: so many across, so many down, and
+  // the product is what lands on the paper - which is how 2 across x 1 down
+  // can be told apart from 1 across x 2 down
+  const across = h('input', { class: 'field-input print-across', type: 'number', min: '1', max: '4', step: '1', inputmode: 'numeric', 'aria-label': t('Pages across') }) as HTMLInputElement;
+  const down = h('input', { class: 'field-input print-down', type: 'number', min: '1', max: '4', step: '1', inputmode: 'numeric', 'aria-label': t('Pages down') }) as HTMLInputElement;
+  const sheetCount = h('span', { class: 'print-per-sheet-count' });
   const order = select('print-order', t('Page order'), [['rows', t('Across, then down')], ['columns', t('Down, then across')]]);
   const border = h('input', { type: 'checkbox', class: 'print-border' }) as HTMLInputElement;
   const booklet = h('input', { type: 'checkbox', class: 'print-booklet' }) as HTMLInputElement;
@@ -860,10 +865,18 @@ async function choosePages(
   const toShown = (mm: number) => (inches() ? Math.round((mm / 25.4) * 100) / 100 : Math.round(mm * 10) / 10);
   const fromShown = (v: number) => (inches() ? v * 25.4 : v);
 
+  /** "4 on the sheet", said the same way the window says everything else. */
+  const showSheetCount = () => {
+    const n = settings.across * settings.down;
+    sheetCount.textContent = t('{count, plural, one {# on the sheet} other {# on the sheet}}', { count: n });
+    sheetCount.title = t('{across} across × {down} down', { across: pageText(settings.across), down: pageText(settings.down) });
+  };
   const showSettings = () => {
     paper.value = settings.paper;
     orientation.value = settings.orientation;
-    perSheet.value = String(settings.perSheet);
+    across.value = String(settings.across);
+    down.value = String(settings.down);
+    showSheetCount();
     order.value = settings.order;
     border.checked = settings.border;
     booklet.checked = settings.booklet;
@@ -891,8 +904,8 @@ async function choosePages(
   const enable = () => {
     percent.disabled = settings.scale !== 'custom';
     scaleRange.hidden = scaleFor.value !== 'some';
-    perSheet.disabled = order.disabled = settings.booklet;
-    order.disabled ||= settings.perSheet === 1;
+    across.disabled = down.disabled = order.disabled = settings.booklet;
+    order.disabled ||= settings.across * settings.down === 1;
     customMargins.hidden = settings.margins !== 'custom';
     bookletHint.hidden = !settings.booklet;
     reset.hidden = isPlain(settings) && !settings.grayscale;
@@ -900,7 +913,13 @@ async function choosePages(
   const readSettings = () => {
     settings.paper = paper.value as PrintSettings['paper'];
     settings.orientation = orientation.value as PrintSettings['orientation'];
-    settings.perSheet = Number(perSheet.value) as PerSheet;
+    const grid = clampGrid(Number(across.value), Number(down.value));
+    settings.across = grid.across;
+    settings.down = grid.down;
+    // a stepper never leaves a number the sheet cannot hold: it is put back
+    if (across.value !== String(grid.across)) across.value = String(grid.across);
+    if (down.value !== String(grid.down)) down.value = String(grid.down);
+    showSheetCount();
     settings.order = order.value as PrintSettings['order'];
     settings.border = border.checked;
     settings.booklet = booklet.checked;
@@ -1006,7 +1025,18 @@ async function choosePages(
       h('span', { class: 'print-row-controls' }, scale, percent, h('span', { class: 'print-unit' }, '%'))),
     row(t('Scale applies to'), scaleFor),
     scaleRange,
-    row(t('Pages per sheet'), perSheet),
+    h('div', { class: 'print-row print-grid-row' },
+      h('span', { class: 'print-row-label' }, t('Pages per sheet')),
+      h('span', { class: 'print-row-controls print-grid-controls' },
+        // one compound control: the two fields touch, so it reads as "2 × 1"
+        // rather than as two settings that happen to be near each other
+        h('span', { class: 'print-grid-unit' },
+          h('label', { class: 'print-grid-cell' },
+            h('span', { class: 'print-grid-label' }, t('Across')), across),
+          h('span', { class: 'print-grid-times' }, '×'),
+          h('label', { class: 'print-grid-cell' },
+            h('span', { class: 'print-grid-label' }, t('Down')), down)),
+        sheetCount)),
     row(t('Page order'), order),
     h('label', { class: 'print-check' }, border, h('span', {}, t('Border around each page'))),
     h('label', { class: 'print-check' }, booklet, h('span', {}, t('Print as a booklet'))),
@@ -1048,7 +1078,7 @@ async function choosePages(
 
   options.addEventListener('input', (e) => {
     touched = true;
-    if (e.target === scaleRange || (e.target as HTMLElement).classList.contains('print-margin') || e.target === percent) {
+    if (e.target === scaleRange || e.target === across || e.target === down || (e.target as HTMLElement).classList.contains('print-margin') || e.target === percent) {
       readSettings();
       void drawPage();
     }

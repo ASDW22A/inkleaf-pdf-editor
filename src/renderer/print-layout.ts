@@ -12,7 +12,31 @@ import { logCaught } from './debug-log';
 
 export type Paper = 'auto' | 'A4' | 'Letter' | 'Legal' | 'A3' | 'A5' | 'Tabloid';
 export type Orientation = 'auto' | 'portrait' | 'landscape';
+/** The values older versions stored for pages per sheet, read as a grid. */
 export type PerSheet = 1 | 2 | 4 | 6 | 9 | 16;
+
+/** The most places across, and down, that a sheet may have. */
+export const MAX_ACROSS = 4;
+export const MAX_DOWN = 4;
+/** The most pages a sheet may hold: what 4 × 4 has always been. */
+export const MAX_PAGES_PER_SHEET = MAX_ACROSS * MAX_DOWN;
+
+/** A grid of pages on one sheet, kept inside what can be laid out. */
+export function clampGrid(across: number, down: number): { across: number; down: number } {
+  const one = (v: number, max: number) => Math.max(1, Math.min(max, Math.round(Number(v) || 1)));
+  const a = one(across, MAX_ACROSS);
+  const d = one(down, MAX_DOWN);
+  return a * d > MAX_PAGES_PER_SHEET ? { across: MAX_ACROSS, down: MAX_DOWN } : { across: a, down: d };
+}
+
+/** What an older stored pages-per-sheet becomes: the grid it drew on upright paper. */
+export function gridFromPerSheet(perSheet: number): { across: number; down: number } {
+  // the grid each value drew for an upright document: 2 was two pages side by
+  // side on paper turned sideways, 6 was three across and two down
+  const known: Record<number, [number, number]> = { 1: [1, 1], 2: [2, 1], 4: [2, 2], 6: [3, 2], 9: [3, 3], 16: [4, 4] };
+  const [across, down] = known[perSheet] ?? [1, 1];
+  return { across, down };
+}
 export type Scale = 'fit' | 'shrink' | 'actual' | 'custom';
 export type Margins = 'default' | 'none' | 'minimum' | 'custom';
 /** How the sheet is scaled to the printer's own margins, as Foxit's dialog asks. */
@@ -23,7 +47,9 @@ export type Duplex = 'auto' | 'simplex' | 'long' | 'short';
 export interface PrintSettings {
   paper: Paper;
   orientation: Orientation;
-  perSheet: PerSheet;
+  /** How many pages go across the sheet, and how many down. Their product is the sheet's pages. */
+  across: number;
+  down: number;
   /** Across then down ("rows"), or down then across ("columns"). */
   order: 'rows' | 'columns';
   /** A thin line around each page. */
@@ -66,7 +92,8 @@ export interface PrintSettings {
 export const DEFAULT_SETTINGS: PrintSettings = {
   paper: 'auto',
   orientation: 'auto',
-  perSheet: 1,
+  across: 1,
+  down: 1,
   order: 'rows',
   border: false,
   booklet: false,
@@ -109,16 +136,11 @@ export const usesInches = (paper: Exclude<Paper, 'auto'>) => paper === 'Letter' 
 export function isPlain(s: PrintSettings): boolean {
   // turning a page or moving it in its place is layout, so either of those off
   // is a laid-out sheet rather than the printer's own fitting of the page
-  return s.paper === 'auto' && s.orientation === 'auto' && s.perSheet === 1 && !s.booklet && !s.border
+  return s.paper === 'auto' && s.orientation === 'auto' && s.across === 1 && s.down === 1 && !s.booklet && !s.border
     && s.scale === 'fit' && s.autoRotate && s.autoCenter && (s.margins === 'default' || s.margins === 'none');
 }
 
-/** Columns and rows for so many pages on a sheet that's landscape or not. */
-export function gridFor(perSheet: PerSheet, landscape: boolean): { cols: number; rows: number } {
-  const wide: Record<PerSheet, [number, number]> = { 1: [1, 1], 2: [2, 1], 4: [2, 2], 6: [3, 2], 9: [3, 3], 16: [4, 4] };
-  const [a, b] = wide[perSheet];
-  return landscape ? { cols: a, rows: b } : { cols: b, rows: a };
-}
+
 
 /**
  * The order pages go on the sides of a booklet: each sheet has a front and a
@@ -155,18 +177,23 @@ export interface SheetPlan {
  */
 export function planSheets(pages: number[], s: PrintSettings, sizes: { w: number; h: number }[], language?: string): SheetPlan {
   const name = s.paper === 'auto' ? localPaper(language) : s.paper;
-  const perSheet: PerSheet = s.booklet ? 2 : s.perSheet;
-  // which way up: as most of the pages are, turned for two or six side by side
+  // a booklet is two pages side by side on each side of the sheet
+  const grid = s.booklet ? { across: 2, down: 1 } : clampGrid(s.across, s.down);
+  const cols = grid.across, rows = grid.down;
+  const perSheet = s.booklet ? 2 : cols * rows;
+  // which way up: the paper that suits the grid, or as most of the pages are
   let landscape: boolean;
   if (s.orientation !== 'auto') landscape = s.orientation === 'landscape';
+  else if (s.booklet) {
+    const wide = pages.filter((i) => sizes[i] && sizes[i].w > sizes[i].h).length;
+    landscape = !(wide * 2 > pages.length);
+  } else if (cols !== rows) landscape = cols > rows;
   else {
     const wide = pages.filter((i) => sizes[i] && sizes[i].w > sizes[i].h).length;
-    const pagesLandscape = wide * 2 > pages.length;
-    landscape = perSheet === 2 || perSheet === 6 ? !pagesLandscape : pagesLandscape;
+    landscape = wide * 2 > pages.length;
   }
   const [pw, ph] = PAPER_MM[name];
   const paper = { w: landscape ? ph : pw, h: landscape ? pw : ph, name, landscape };
-  const { cols, rows } = gridFor(perSheet, landscape);
 
   let sheets: (number | null)[][];
   if (s.booklet) sheets = bookletSides(pages);
@@ -321,7 +348,15 @@ const keysFor = (path: string | null, fingerprint: string | null) =>
 export function rememberedSettings(path: string | null, fingerprint: string | null): PrintSettings {
   const stored = load();
   const found = keysFor(path, fingerprint).map((k) => stored[k]).filter(Boolean).sort((a, b) => b.at - a.at)[0];
-  return { ...DEFAULT_SETTINGS, ...(found?.s ?? {}), custom: { ...DEFAULT_SETTINGS.custom, ...(found?.s?.custom ?? {}) } };
+  const saved: Partial<PrintSettings> & { perSheet?: PerSheet } = { ...(found?.s ?? {}) };
+  // a setting written before the two steppers says only how many pages a sheet
+  // held: it becomes the grid that number drew on upright paper, so nobody's
+  // printout changes shape because the window changed
+  if (typeof saved.across !== 'number' || typeof saved.down !== 'number') {
+    Object.assign(saved, gridFromPerSheet(Number(saved.perSheet ?? 1)));
+  }
+  delete saved.perSheet;
+  return { ...DEFAULT_SETTINGS, ...saved, custom: { ...DEFAULT_SETTINGS.custom, ...(saved.custom ?? {}) } };
 }
 
 /** Remembers the settings for this document; the usual settings just forget it. */

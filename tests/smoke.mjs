@@ -2900,24 +2900,39 @@ async function printLayoutTest() {
 
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog .print-page[data-page]', { timeout: 30000 });
-  check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && (await note()) === '');
+  // a stepper is typed in: the field is set and told it changed, the way a
+  // person's keystroke reaches the window
+  const grid = async (a, d) => {
+    await win.evaluate(([x, y]) => {
+      for (const [sel, v] of [['.print-across', x], ['.print-down', y]]) {
+        const el = document.querySelector(sel);
+        el.value = String(v);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }, [a, d]);
+    await win.waitForTimeout(200);
+  };
+  check('the layout starts as usual: each page on its own sheet',
+    (await win.inputValue('.print-across')) === '1' && (await win.inputValue('.print-down')) === '1' && (await note()) === '');
 
-  await win.selectOption('.print-per-sheet', '2');
+  // two pages side by side: two across, one down
+  await grid(2, 1);
   check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await note()));
   check('and says so', /2 sheets/.test(await note()), await note());
   check('two pages a sheet turn the paper sideways', /landscape/.test(await note()));
   if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
 
-  await win.selectOption('.print-per-sheet', '4');
+  await grid(2, 2);
   check('four pages per sheet fit 3 pages on 1 sheet', await waitSheets(1), String(await note()));
 
   await win.check('.print-booklet');
   check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2), String(await note()));
   check('the booklet tip says how to print it', await win.locator('.print-booklet-hint').isVisible());
-  check('pages per sheet is off for a booklet', await win.locator('.print-per-sheet').isDisabled());
+  check('pages per sheet is off for a booklet', await win.locator('.print-across').isDisabled() && await win.locator('.print-down').isDisabled());
   if (shots) await win.screenshot({ path: path.join(shots, 'print-booklet.png') });
   await win.uncheck('.print-booklet');
-  await win.selectOption('.print-per-sheet', '1');
+  await grid(1, 1);
 
   await win.selectOption('.print-paper', 'A4');
   await win.selectOption('.print-orientation', 'landscape');
