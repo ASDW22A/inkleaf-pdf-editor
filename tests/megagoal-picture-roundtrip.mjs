@@ -18,6 +18,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-megagoal-'));
 const book = process.env.INKLEAF_MEGAGOAL ?? '/downloads/MegaGoal-1-Student-Book-pages-1-220-65ceee82.pdf';
@@ -126,7 +130,7 @@ try {
 }
 check('the save finishes', size > 1000, size ? `${size} bytes` : 'no bytes');
 check('no page errors', errors.length === 0, errors.join(' | '));
-await app.close().catch(() => {});
+await closeApp(app);
 
 if (size > 1000) {
   console.log('the saved file, page 106 read back');

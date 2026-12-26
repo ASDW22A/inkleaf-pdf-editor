@@ -14,6 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'tests', 'fixtures');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-bm-'));
@@ -99,7 +103,7 @@ if (argFile) {
     console.log('tree picture:', tree);
   }
   if (errors.length) console.log('page errors:', errors.slice(0, 3).join(' | '));
-  await app.close();
+  await closeApp(app);
   process.exit(0);
 }
 
@@ -144,7 +148,7 @@ for (const file of [headings, flat]) {
   const after = await win.evaluate(() => window.__inkleaf.getDoc().outline);
   check('one undo removes them again', after === null, JSON.stringify(after));
   check('no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
-  await app.close();
+  await closeApp(app);
 }
 
 {
@@ -159,7 +163,7 @@ for (const file of [headings, flat]) {
   check('and no sheet is opened', (await win.$('.bm-build')) === null);
   const untouched = await win.evaluate(() => window.__inkleaf.getDoc().outline);
   check('and nothing is written', untouched === null);
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

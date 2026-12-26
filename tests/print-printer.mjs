@@ -28,6 +28,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = (() => {
   const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
@@ -171,7 +175,7 @@ await section('The printer the job would go to is named on screen', async () => 
     await win.screenshot({ path: path.join(shots, 'print-printer-named.png') });
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -204,7 +208,7 @@ await section('No button in the print window is a dead one', async () => {
     await win.screenshot({ path: path.join(shots, 'print-no-dead-buttons.png') });
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -245,7 +249,7 @@ await section('Collate, and the state it is for', async () => {
     check('collated: the copies of a page come together', collated?.collate === true, String(collated?.collate));
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -271,7 +275,7 @@ await section('Collate turned off', async () => {
     check('with its two copies', job?.copies === 2, String(job?.copies));
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -316,7 +320,7 @@ await section('Print to file writes the pages as a PDF', async () => {
     check('and nothing reached a printer', lastJob() === null, JSON.stringify(lastJob()));
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -357,7 +361,7 @@ await section('Preferences asks for the driver’s printing preferences', async 
     check('both name the printer chosen in the window', afterBoth.length > 0 && afterBoth.every(([, name]) => name === 'Inkleaf Fake Printer'), JSON.stringify(afterBoth));
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -394,7 +398,7 @@ await section('The printer block in Arabic', async () => {
     check('no line in the print window is missing its Arabic', misses.length === 0, misses.join(' | '));
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 
@@ -430,7 +434,7 @@ await section('The printer block in a short window', async () => {
     await win.screenshot({ path: path.join(shots, 'print-printer-720.png') });
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 });
 

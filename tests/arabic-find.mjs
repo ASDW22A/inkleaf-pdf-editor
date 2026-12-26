@@ -14,6 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [file, ...words] = process.argv.slice(2);
 if (!file || !words.length) {
@@ -53,5 +57,5 @@ for (const word of words) {
   if (/of/.test(count)) found++;
   console.log(`  ${word.padEnd(14)} ${count}`);
 }
-await app.close();
+await closeApp(app);
 console.log(`\n${path.basename(file)}: ${found} of ${words.length} words found`);

@@ -16,6 +16,10 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = (() => {
   const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
@@ -206,7 +210,7 @@ const file = await fixture(path.join(out, 'long.pdf'));
   // is the thing he asked to be rid of.
   check('sent without the system print dialog', printed?.opts?.silent === true, JSON.stringify({ silent: printed?.opts?.silent }));
   if (printed?.opts?.deviceName) note('printer', printed.opts.deviceName);
-  await app.close().catch(() => {});
+  await closeApp(app);
 }
 
 // --- a file whose permissions forbid printing ---------------------------------
@@ -236,7 +240,7 @@ const file = await fixture(path.join(out, 'long.pdf'));
   check('nothing reached the printer', (await app.evaluate(() => globalThis.__printCalled)) === false);
   await win.screenshot({ path: path.join(shots, 'print-refused-permissions.png') });
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  await closeApp(app);
 }
 
 // --- three digits, in the language he runs it in ------------------------------
@@ -266,7 +270,7 @@ const file = await fixture(path.join(out, 'long.pdf'));
   check('and the field does not scroll the number out of sight', typed.scrolls === false, JSON.stringify(typed));
   await win.screenshot({ path: path.join(shots, 'print-three-digits-ar.png') });
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  await closeApp(app);
 }
 
 // --- every setting is in the window, or a scroll away from it ---------------
@@ -322,7 +326,7 @@ for (const size of [{ width: 1440, height: 960 }, { width: 1280, height: 720 }])
     check(`${language}: nothing is cut off sideways`, fit.sideways <= 0, `${fit.sideways} px sideways`);
     await win.screenshot({ path: path.join(shots, `print-fit-${size.width}-${language}.png`) });
     check('no page errors', errors.length === 0, errors.join(', '));
-    await app.close().catch(() => {});
+    await closeApp(app);
   }
 }
 

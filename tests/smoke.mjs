@@ -21,6 +21,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'tests', 'fixtures');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-test-'));
@@ -149,7 +153,7 @@ async function quit(app, win) {
   });
   // give the "no unsaved changes" message time to reach the main process
   await win.waitForTimeout(300);
-  await app.close();
+  await closeApp(app);
 }
 
 const annotCount = (win) => win.evaluate(() => {
@@ -1781,7 +1785,7 @@ async function defaultAppTest() {
   await win.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('already your default')), null, { timeout: 10000 });
   check('the menu item knows it already is', true);
   check('no errors', errors.length === 0, errors.join('; '));
-  await app.close();
+  await closeApp(app);
 
   // someone else's app takes over again; "Not now" is remembered
   execFileSync('xdg-mime', ['default', 'other-viewer.desktop', 'application/pdf'], { env: { ...process.env, ...env } });
@@ -1789,13 +1793,13 @@ async function defaultAppTest() {
   await win.waitForSelector('.default-offer', { timeout: 10000 });
   await win.click('.default-offer .btn:not(.btn-primary)');
   check('“Not now” hides it', !(await win.$('.default-offer')));
-  await app.close();
+  await closeApp(app);
   ({ app, win } = await launch(null, { env, profile }));
   await win.waitForSelector('.home', { timeout: 10000 });
   await win.waitForTimeout(1200);
   check('and it stays hidden next time', !(await win.$('.default-offer')));
   check('the default wasn’t changed behind anyone’s back', current() === 'other-viewer.desktop', current());
-  await app.close();
+  await closeApp(app);
 
   // a copy that isn't installed (here: no desktop file) never offers it
   ({ app, win } = await launch(null, {}));
@@ -1805,7 +1809,7 @@ async function defaultAppTest() {
   await win.evaluate(() => window.__inkleaf.run('default-app'));
   await win.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('isn’t installed')), null, { timeout: 10000 });
   check('and the menu item explains why', true);
-  await app.close();
+  await closeApp(app);
 }
 
 // --- sharing securely: codes, device locks, pickup codes ----------------------------------------
@@ -1846,7 +1850,7 @@ async function shareTest() {
   try { execFileSync('qpdf', ['--check', locked], { stdio: 'pipe' }); } catch { opensWithout = false; }
   check('which won’t open without the code', !opensWithout);
   check('no errors while sharing', errors.length === 0, errors.join('; '));
-  await app.close();
+  await closeApp(app);
 
   ({ app, win } = await launch(locked, { env, args }));
   await win.waitForSelector(`${top} input[type="password"]`);
@@ -1854,7 +1858,7 @@ async function shareTest() {
   await win.press(`${top} input[type="password"]`, 'Enter');
   await waitForPages(win);
   check('the code opens it in Inkleaf, however it’s typed', (await pages(win)) === expectPages);
-  await app.close();
+  await closeApp(app);
 
   // 2. only one person's device, as a file
   const recipientProfile = fs.mkdtempSync(path.join(out, 'profile-'));
@@ -1862,7 +1866,7 @@ async function shareTest() {
   const receive = await win.evaluate(() => window.inkleaf.receiveCode());
   check('a computer has a receive code', /^[0-9A-Z]{55}$/.test(receive), receive);
   check('and it stays the same', receive === await win.evaluate(() => window.inkleaf.receiveCode()));
-  await app.close();
+  await closeApp(app);
 
   ({ app, win } = await launch(path.join(fixtures, 'sample.pdf'), { env, args }));
   await waitForPages(win);
@@ -1877,16 +1881,16 @@ async function shareTest() {
   await win.click(`${top} .btn-primary`);
   await toastSays(win, 'Only the person with that receive code');
   check('other PDF apps see a page explaining it', text(deviceLocked).includes('This PDF is locked'));
-  await app.close();
+  await closeApp(app);
 
   ({ app, win } = await launch(deviceLocked, { env, args, profile: recipientProfile }));
   await waitForPages(win);
   check('it opens on the computer it was locked for', (await pages(win)) === expectPages);
-  await app.close();
+  await closeApp(app);
   ({ app, win } = await launch(deviceLocked, { env, args }));
   await win.waitForSelector('.modal-backdrop.show', { timeout: 15000 });
   check('and nowhere else', /someone else’s device/.test(await win.textContent('.modal-backdrop.show')));
-  await app.close();
+  await closeApp(app);
 
   // 3. a pickup code: picked up over the same network
   ({ app, win } = await launch(path.join(fixtures, 'sample.pdf'), { env, args }));
@@ -1923,7 +1927,7 @@ async function shareTest() {
   await share(win, 'code', 'pickup');
   await win.waitForFunction(() => /ready for 7 days/.test(document.querySelector('.share-status')?.textContent ?? ''), null, { timeout: 20000 });
   const typed = (await win.textContent(`${top} .share-code-text`)).trim();
-  await app.close();
+  await closeApp(app);
 
   receiver = await launch(null, { env, args });
   await receiver.win.evaluate(() => { void window.__inkleaf.run('receive-file'); });
@@ -1953,7 +1957,7 @@ async function shareTest() {
   await win.click(`${top} .btn-primary`);
   await win.waitForFunction(() => /ready for 7 days/.test(document.querySelector('.share-status')?.textContent ?? ''), null, { timeout: 20000 });
   const deviceCode = (await win.textContent(`${top} .share-code-text`)).trim();
-  await app.close();
+  await closeApp(app);
   receiver = await launch(null, { env, args, profile: recipientProfile });
   await receiver.win.evaluate(() => { void window.__inkleaf.run('receive-file'); });
   await receiver.win.fill(`${top} .share-receive-input`, deviceCode);
@@ -3076,13 +3080,13 @@ async function railTest() {
   const width = await win.evaluate(() => document.getElementById('rail').getBoundingClientRect().width);
   check('the rail widens to show names', wide && width > 150, String(width));
   check('no errors', errors.length === 0, errors.join('; '));
-  await app.close();
+  await closeApp(app);
   ({ app, win } = await launch(path.join(fixtures, 'sample.pdf'), { profile }));
   await waitForPages(win);
   check('and stays wide next time', await win.evaluate(() => document.getElementById('app').classList.contains('rail-wide')));
   await win.click('.rail-expand');
   check('until you narrow it again', !(await win.evaluate(() => document.getElementById('app').classList.contains('rail-wide'))));
-  await app.close();
+  await closeApp(app);
 }
 
 async function enhanceTest() {
@@ -3291,7 +3295,7 @@ async function scannerTest() {
     JSON.stringify(stored));
   check('no errors', errors.length === 0, errors.join('\n'));
   await quit(app, win);
-  await network.close();
+  await closeApp(network);
 }
 
 /** Starts Inkleaf a second time, the way File Explorer or a double-click does; it hands over to the first and exits. */
@@ -3478,7 +3482,7 @@ async function desktopTest() {
   const second = again ? await opens(again, 'table.pdf') : { ok: false, seen: '', said: '' };
   check('and the next PDF opens straight away', !!again && second.ok, detail(second));
   await hidden.evaluate(({ app }) => app.quit()).catch(() => {});
-  await hidden.close().catch(() => {});
+  await closeApp(hidden);
 }
 
 

@@ -16,6 +16,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.env.INKLEAF_SHOTS_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-reopen-shots-'));
 
@@ -104,7 +108,7 @@ const reopenOn = () => {
   await settle(win);
   check('the session on disk remembers it', remembered().includes(lease), JSON.stringify(session()));
   await shot(win, '0-open-before-quit.png');
-  await app.close();
+  await closeApp(app);
 }
 
 // 2. started again from the shortcut, as it comes: the home page, with the file
@@ -121,7 +125,7 @@ const reopenOn = () => {
   check('pressing it opens the file', await win.waitForFunction((p) => window.__inkleaf.allDocs().some((d) => d.path === p), lease, { timeout: 20000 }).then(() => true, () => false),
     JSON.stringify(await tabs(win)));
   await settle(win);
-  await app.close();
+  await closeApp(app);
 }
 
 // from here on the switch is on, which is what the rest of this file is about
@@ -136,7 +140,7 @@ reopenOn();
   check('nothing is said about it', (await missingLines(win)).length === 0);
   check('no dialog is in the way', !(await modal(win)));
   await shot(win, '2-reopened.png');
-  await app.close();
+  await closeApp(app);
 }
 
 // 4. the file is moved away, then the app is started ------------------------------------------
@@ -160,7 +164,7 @@ fs.renameSync(lease, `${lease}.moved`);
   await shot(win, '2-missing.png');
   await settle(win);
   check('the gone file is dropped from the session', !remembered().includes(lease), JSON.stringify(session()));
-  await app.close();
+  await closeApp(app);
 }
 
 // 5. started once more: nothing is repeated ----------------------------------------------------
@@ -169,7 +173,7 @@ fs.renameSync(lease, `${lease}.moved`);
   check('nothing reopens', (await tabs(win)).length === 0 && (await homePage(win)));
   check('and nothing is said again', (await missingLines(win)).length === 0, JSON.stringify(await toasts(win)));
   await shot(win, '3-quiet-next-start.png');
-  await app.close();
+  await closeApp(app);
 }
 
 // 6. a file that was only looked at is not remembered --------------------------------------------
@@ -181,7 +185,7 @@ fs.renameSync(lease, `${lease}.moved`);
   await closeTab(win);
   check('it is closed again', (await tabs(win)).length === 1, JSON.stringify(await tabs(win)));
   await settle(win);
-  await app.close();
+  await closeApp(app);
 
   const again = await start();
   const open = await tabs(again.win);
@@ -199,7 +203,7 @@ fs.renameSync(lease, `${lease}.moved`);
   const { app, win } = await start();
   check('a broken session file opens on the home page', (await tabs(win)).length === 0 && (await homePage(win)));
   check('with nothing said about it', (await missingLines(win)).length === 0);
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(`\nscreenshots in ${shots}`);

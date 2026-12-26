@@ -18,6 +18,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = (() => {
   const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
@@ -122,7 +126,7 @@ const file = await fixture(path.join(out, 'four-pages.pdf'));
   check('without the system dialog', job?.silent === true, String(job?.silent));
   check('and four pages of it', job?.sheets === 4, String(job?.sheets));
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  await closeApp(app);
 }
 
 // --- the same printer, after a restart ----------------------------------------
@@ -144,7 +148,7 @@ const file = await fixture(path.join(out, 'four-pages.pdf'));
   check('the second printer starts on its own values', other.copies === '1' && other.duplex === 'auto', JSON.stringify(other));
   await win.screenshot({ path: path.join(shots, 'print-settings-other-printer.png') });
   check('no page errors', errors.length === 0, errors.join(', '));
-  await app.close().catch(() => {});
+  await closeApp(app);
 }
 
 console.log(failures ? `\n${failures} failed` : '\nall checks passed');
