@@ -73,6 +73,15 @@ async function expectPdf(response: CoreResponse): Promise<Uint8Array> {
   return response.pdf;
 }
 
+export interface PageGeometry {
+  width: number;
+  height: number;
+  /** Degrees clockwise, 0-359. */
+  rotate: number;
+  /** [x0, y0, x1, y1] in PDF points. */
+  view: [number, number, number, number];
+}
+
 export interface SignRequest {
   /** The field's full name: an empty field in the file, or a new one. */
   field: string;
@@ -129,6 +138,20 @@ export const core = {
     const r = await call('inspect', pdf);
     if (!r.ok) throw new Error(r.error);
     return r.info as Inspection;
+  },
+
+  /**
+   * Every page's box and rotation, read from the page tree in the core.
+   *
+   * The app needs this to lay a document out, and asking pdf.js for it means
+   * asking pdf.js for every page - which it then keeps for the life of the
+   * document. This reads the tree instead: milliseconds, and nothing kept, so
+   * pdf.js only ever sees a page that is actually drawn.
+   */
+  async pageGeometry(pdf: Uint8Array): Promise<PageGeometry[]> {
+    const r = await call('page-geometry', pdf);
+    if (!r.ok) throw new Error(r.error);
+    return r.info as PageGeometry[];
   },
 
   async decrypt(pdf: Uint8Array, password: string): Promise<Uint8Array> {
