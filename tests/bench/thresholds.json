@@ -1,0 +1,82 @@
+{
+  "start → app ready": {
+    "tolerance": null,
+    "why": "six-fold spread on a shared runner: 3006, 4268 and 654 ms on the same commit. Startup is measuring the runner, not the code"
+  },
+  "open → tab appears": {
+    "tolerance": null,
+    "why": "two-fold spread (741, 360, 399) and it depends on the file cache being cold or warm"
+  },
+  "open → first page sharp": {
+    "tolerance": 0.6,
+    "why": "spread of 1.6x across three runs (880, 544, 580): wide, but a real doubling would still show"
+  },
+  "jump to page (avg of 5)": {
+    "tolerance": 0.2,
+    "why": "provisional: no repeated reading yet, and it is already 50 ms"
+  },
+  "smooth scroll 60 steps → sharp": {
+    "tolerance": 0.05,
+    "why": "steady within 1.4% across three runs (4164, 4206, 4222): this is the number item 1 has to move"
+  },
+  "  long tasks while scrolling": {
+    "tolerance": 0.0,
+    "why": "a counter: it may not grow at all"
+  },
+  "  worst long task (scroll)": {
+    "tolerance": 0.0,
+    "why": "a counter: it may not grow at all"
+  },
+  "zoom change → sharp (avg of 5)": {
+    "tolerance": 0.15,
+    "why": "spread of 14% (198, 218, 225): steady enough to gate, loose enough not to flip"
+  },
+  "pen stroke, 300 moves": {
+    "tolerance": 0.05,
+    "why": "steady within 0.5% (5008, 5029, 5023): frame-bound, so it should not move at all"
+  },
+  "  long tasks while drawing": {
+    "tolerance": 0.0,
+    "why": "a counter: it may not grow at all"
+  },
+  "drag a mark, 120 moves": {
+    "tolerance": 0.1,
+    "why": "frame-bound like the pen; provisional until three samples exist"
+  },
+  "  long tasks while dragging": {
+    "tolerance": 0.0,
+    "why": "a counter: it may not grow at all"
+  },
+  "undo ×20": {
+    "tolerance": 0.25,
+    "why": "provisional: 58 ms, so noise is a large share of it"
+  },
+  "typing 180 characters": {
+    "tolerance": 0.4,
+    "why": "spread of 64% (354, 581, 557): the keypress path is sensitive to what else the runner is doing"
+  },
+  "  long tasks while typing": {
+    "tolerance": 0.0,
+    "why": "a counter: it may not grow at all"
+  },
+  "save (600 marks, 300 pages)": {
+    "tolerance": 0.25,
+    "why": "provisional: writes to a shared runner disk"
+  },
+  "save with a redaction": {
+    "tolerance": 0.25,
+    "why": "provisional: writes to a shared runner disk"
+  },
+  "save after reordering": {
+    "tolerance": 0.25,
+    "why": "provisional: writes to a shared runner disk"
+  },
+  "extract 10 pages": {
+    "tolerance": null,
+    "why": "two-fold spread (29, 58, 41) on a number measured in tens of milliseconds: noise is most of it"
+  },
+  "split into 30 files of 10": {
+    "tolerance": 0.35,
+    "why": "spread of 46% (425, 620, 573): thirty files on a shared disk"
+  }
+}

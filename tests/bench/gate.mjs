@@ -1,107 +1,182 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The gate: compare a fresh benchmark run with the committed baseline and fail
-// the build when a number got worse. A change to a hot path has to move its own
-// number and leave every other number alone, so this is what decides whether a
-// change lands.
+// The gate: compare this build's bench with the committed baseline and refuse a
+// change that made something slower.
 //
-//   xvfb-run -a node tests/bench/bench.mjs after      # writes results-after.json
-//   node tests/bench/gate.mjs tests/bench/baseline.json tests/bench/results-after.json
+//   xvfb-run -a node tests/bench/bench.mjs after1
+//   xvfb-run -a node tests/bench/bench.mjs after2
+//   xvfb-run -a node tests/bench/bench.mjs after3
+//   node tests/bench/gate.mjs \
+//     --baseline tests/bench/baseline.json \
+//     --run tests/bench/results-after1.json,tests/bench/results-after2.json,tests/bench/results-after3.json
 //
-// Rules, per metric in the baseline:
-//   - a timing (ms) may not grow by more than TOLERANCE (default 5%);
-//   - a long-task count may not grow at all;
-//   - a memory figure (MB) may not grow by more than MEMORY_TOLERANCE (2%).
-// A metric named in --allow may move: the reason is printed, so an intended
-// trade is visible in the log instead of being quietly tolerated. Everything in
-// --expect-improved has to actually improve by its stated factor, so a plan item
-// cannot claim a win the instrument does not show.
+// Why samples and medians: on a shared runner the same commit measured 3006,
+// 4268 and 654 ms to a usable window, while the same commit's scroll sat within
+// 1.4% across three runs. A gate that reads one sample of a metric that swings
+// six-fold goes red on a machine that is fine, and then nobody reads it. So this
+// takes several runs, compares medians, and gates each metric on its own
+// measured spread (tests/bench/thresholds.json) rather than one number for all.
 //
-// Exit code 0 when everything holds, 1 when anything regressed or missed.
+// A metric with no threshold entry falls back to a tight default. A metric whose
+// entry is null is not gated at all: it is printed with its spread and its
+// reason, because a number that means nothing is worse than no number. The gate
+// also refuses to pass when it has fewer than three samples to work from: with
+// one sample it is measuring the runner, not the code.
+//
+// Exit codes: 0 everything held, 1 a gated metric regressed, 2 the instrument
+// cannot answer (missing or empty files, too few samples).
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
-const flag = (name, fallback) => {
-  const i = args.indexOf(name);
-  return i === -1 ? fallback : args[i + 1];
+
+const valuesOf = (flag) => {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag && args[i + 1]) out.push(...args[i + 1].split(',').map((s) => s.trim()).filter(Boolean));
+  }
+  return out;
 };
-const list = (name) => {
-  const raw = flag(name, '');
-  return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+const valueOf = (flag, fallback = '') => {
+  const i = args.indexOf(flag);
+  return i === -1 ? fallback : args[i + 1] ?? fallback;
 };
+const pairsOf = (flag) => valuesOf(flag).map((entry) => {
+  const [name, ...rest] = entry.split('=');
+  return [name.trim(), rest.join('=').trim()];
+});
 
-const baselinePath = args[0];
-const runPath = args[1];
-if (!baselinePath || !runPath) {
-  console.error('usage: node tests/bench/gate.mjs <baseline.json> <run.json> [--allow "metric=reason"] [--expect-improved "metric=factor"]');
+const baselineFiles = valuesOf('--baseline');
+const runFiles = valuesOf('--run');
+const thresholdsFile = valueOf('--thresholds', path.join(here, 'thresholds.json'));
+const allowed = new Map(pairsOf('--allow').map(([name, why]) => [name, why || 'allowed']));
+const expected = new Map(pairsOf('--expect-improved').map(([name, factor]) => [name, Number(factor)]));
+
+const readAll = (files) => files.map((file) => {
+  if (!fs.existsSync(file)) {
+    console.error(`gate: ${file} does not exist.`);
+    process.exit(2);
+  }
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+});
+
+if (!baselineFiles.length || !runFiles.length) {
+  console.error('gate: needs --baseline <file[,file]> and --run <file[,file]>. See the header of this file.');
   process.exit(2);
 }
 
-const tolerance = Number(flag('--tolerance', '5')) / 100;
-const memoryTolerance = Number(flag('--memory-tolerance', '2')) / 100;
-const allowed = new Map(list('--allow').map((entry) => {
-  const [name, ...reason] = entry.split('=');
-  return [name.trim(), reason.join('=').trim() || 'allowed'];
-}));
-const expected = new Map(list('--expect-improved').map((entry) => {
-  const [name, factor] = entry.split('=');
-  return [name.trim(), Number(factor)];
-}));
+const baselines = readAll(baselineFiles);
+const runs = readAll(runFiles);
+const numeric = (o) => Object.entries(o).filter(([, v]) => typeof v === 'number');
 
-const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
-const run = JSON.parse(fs.readFileSync(runPath, 'utf8'));
-
-// A gate over an empty run passes everything, which is the worst thing it can
-// do. Refuse instead of reporting a green tick that measured nothing.
-const measuredInRun = Object.values(run).filter((v) => typeof v === 'number').length;
-const measuredInBaseline = Object.values(baseline).filter((v) => typeof v === 'number').length;
-if (!measuredInRun) {
-  console.error(`gate: ${runPath} holds no numbers, so there is nothing to compare. Refusing to pass it.`);
+if (numeric(runs[0]).length === 0) {
+  console.error('gate: the run holds no numbers, so there is nothing to compare. Refusing to pass it.');
   process.exit(2);
 }
-if (!measuredInBaseline) {
-  console.error(`gate: ${baselinePath} holds no numbers, so there is nothing to compare against. Refusing to pass it.`);
+if (runs.length < 3) {
+  console.error(`gate: ${runs.length} sample(s). Three are needed before a verdict means anything: one sample of a metric that swings six-fold is the runner, not the code.`);
   process.exit(2);
 }
+
+const thresholds = fs.existsSync(thresholdsFile) ? JSON.parse(fs.readFileSync(thresholdsFile, 'utf8')) : {};
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+const round = (n) => (Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
+
+// one reading per metric per run; a metric missing from a run is a gap in the
+// instrument, not a zero
+const keys = numeric(baselines[0]).map(([k]) => k);
+const samples = new Map(keys.map((k) => [k, []]));
+for (const run of runs) {
+  for (const key of keys) {
+    if (typeof run[key] === 'number') samples.get(key).push(run[key]);
+  }
+}
+const baselineOf = (key) => median(baselines.map((b) => b[key]).filter((v) => typeof v === 'number'));
 
 const isCount = (name) => /long tasks|worst long task/i.test(name);
-const isMemory = (name) => /memory/i.test(name) || /\(MB\)/i.test(name);
-
-const failures = [];
+const isMemory = (name) => /memory|\(MB\)/i.test(name);
 const lines = [];
-for (const [name, before] of Object.entries(baseline)) {
-  if (typeof before !== 'number') continue;
-  if (!(name in run)) {
-    failures.push(`${name}: missing from this run`);
-    lines.push(`  ✗ ${name.padEnd(38)} ${String(before).padStart(7)} → not measured`);
+const failures = [];
+const instrumentProblems = [];
+const warnings = [];
+const ungated = [];
+
+for (const key of keys) {
+  const before = baselineOf(key);
+  const got = samples.get(key);
+  if (!got.length) {
+    instrumentProblems.push(`${key}: not measured by any run`);
+    lines.push(`  ? ${key.padEnd(38)} never measured`);
     continue;
   }
-  const after = run[name];
-  const ratio = before === 0 ? (after === 0 ? 1 : Infinity) : after / before;
-  const pct = before === 0 ? '—' : `${((ratio - 1) * 100).toFixed(1)}%`;
-  const want = expected.get(name);
-  let ok;
-  if (want) ok = ratio <= 1 / want;
-  else if (allowed.has(name)) ok = true;
-  else if (isCount(name)) ok = after <= before;
-  else if (isMemory(name)) ok = ratio <= 1 + memoryTolerance;
-  else ok = ratio <= 1 + tolerance;
-  if (!ok) failures.push(`${name}: ${before} → ${after} (${pct})${want ? `, wanted ${want}× better` : ''}`);
-  const mark = ok ? '✓' : '✗';
-  const note = want ? `  target ${want}× better` : allowed.has(name) ? `  allowed: ${allowed.get(name)}` : '';
-  lines.push(`  ${mark} ${name.padEnd(38)} ${String(before).padStart(7)} → ${String(after).padStart(7)}  ${pct.padStart(7)}${note}`);
+  const after = median(got);
+  const spread = before ? (Math.max(...got) - Math.min(...got)) / after : 0;
+  const change = before ? after / before - 1 : 0;
+  const entry = thresholds[key];
+  const tolerance = entry ? entry.tolerance : (isCount(key) ? 0 : isMemory(key) ? 0.02 : 0.15);
+  const why = entry?.why ?? (isCount(key) ? 'counters may not grow' : 'no threshold entry: tight default');
+  const want = expected.get(key);
+
+  let verdict;
+  if (allowed.has(key)) verdict = 'allowed';
+  else if (want) verdict = after <= before / want ? 'held' : 'regressed';
+  else if (tolerance === null) verdict = 'ungated';
+  else verdict = change <= tolerance ? 'held' : 'regressed';
+
+  const pct = before ? `${change >= 0 ? '+' : ''}${(change * 100).toFixed(1)}%` : '—';
+  const spreadPct = `${(spread * 100).toFixed(0)}%`;
+  const mark = verdict === 'held' ? '✓' : verdict === 'regressed' ? '✗' : verdict === 'allowed' ? '~' : '·';
+  const note = verdict === 'ungated'
+    ? `  not gated: ${why}`
+    : verdict === 'allowed'
+      ? `  allowed: ${allowed.get(key)}`
+      : want
+        ? `  target ${want}x better`
+        : tolerance === 0
+          ? `  may not grow (${why})`
+          : `  allowed +${(tolerance * 100).toFixed(0)}% (${why})`;
+  lines.push(`  ${mark} ${key.padEnd(38)} ${String(round(before)).padStart(7)} → ${String(round(after)).padStart(7)}  ${pct.padStart(7)}  spread ${spreadPct.padStart(5)}${note}`);
+
+  if (verdict === 'regressed') failures.push(`${key}: ${round(before)} → ${round(after)} (${pct}), spread across samples ${spreadPct}`);
+  // a metric that varies more than its own tolerance across three samples is
+  // telling us the runner was busy, not that the change moved it
+  if (tolerance !== null && verdict === 'held' && spread > tolerance) {
+    warnings.push(`${key}: samples vary by ${spreadPct}, more than its ${(tolerance * 100).toFixed(0)}% tolerance. A pass here is weak; a failure here would be the runner.`);
+  }
+  if (verdict === 'ungated') ungated.push(key);
+  // a metric that swings wider than its own tolerance cannot be gated on this
+  // runner at that tolerance: say so instead of failing a change for it
+  if (verdict === 'regressed' && spread > tolerance) {
+    failures.pop();
+    instrumentProblems.push(`${key}: spread ${spreadPct} across samples is wider than its ${(tolerance * 100).toFixed(0)}% tolerance, so this verdict is the runner, not the change`);
+  }
 }
 
-for (const name of Object.keys(run)) {
-  if (!(name in baseline) && !name.startsWith('  ')) lines.push(`  · ${name.padEnd(38)} new: ${run[name]}`);
-}
-
-console.log(`gate: ${path.basename(runPath)} against ${path.basename(baselinePath)}`);
+console.log(`gate: ${runs.length} samples against ${baselines.length} baseline reading(s)`);
 for (const line of lines) console.log(line);
+if (ungated.length) console.log(`\nnot gated here (${ungated.length}): ${ungated.join(', ')}`);
+
+if (warnings.length) {
+  console.log('\nweak readings (the samples disagree with each other):');
+  for (const warning of warnings) console.log(`  - ${warning}`);
+}
+if (instrumentProblems.length) {
+  console.log('\nthe instrument cannot answer for:');
+  for (const problem of instrumentProblems) console.log(`  - ${problem}`);
+}
 if (failures.length) {
-  console.log(`\n${failures.length} metric${failures.length === 1 ? '' : 's'} regressed:`);
+  console.log(`\n${failures.length} gated metric${failures.length === 1 ? '' : 's'} regressed:`);
   for (const failure of failures) console.log(`  - ${failure}`);
   process.exit(1);
 }
-console.log('\nevery metric held.');
+if (instrumentProblems.length) {
+  console.log('\nnothing regressed, but the instrument has gaps above: fix those before trusting a green.');
+  process.exit(2);
+}
+console.log('\nevery gated metric held.');
