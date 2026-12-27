@@ -131,7 +131,12 @@
     "test:print-auto-grey": "node scripts/build.mjs && xvfb-run -a node tests/print-auto-grey.mjs",
     "test:print-grid": "esbuild tests/print-grid.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/print-grid.mjs && node node_modules/.test-build/print-grid.mjs",
     "test:print-arabic-digits": "node scripts/build.mjs && xvfb-run -a node tests/print-arabic-digits.mjs",
-    "test:print-failure-reasons": "node scripts/build.mjs && xvfb-run -a node tests/print-failure-reasons.mjs"
+    "test:print-failure-reasons": "node scripts/build.mjs && xvfb-run -a node tests/print-failure-reasons.mjs",
+    "test:print-focus": "node scripts/build.mjs && xvfb-run -a node tests/print-focus.mjs",
+    "test:print-title": "node scripts/build.mjs && xvfb-run -a node tests/print-title.mjs",
+    "test:print-zoom-label": "node scripts/build.mjs && xvfb-run -a node tests/print-zoom-label.mjs",
+    "test:print-slider-edge": "node scripts/build.mjs && xvfb-run -a node tests/print-slider-edge.mjs",
+    "test:print-failure-window": "node scripts/build.mjs && xvfb-run -a node tests/print-failure-window.mjs"
   },
   "devDependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

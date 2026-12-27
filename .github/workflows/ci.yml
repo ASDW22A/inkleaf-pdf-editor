@@ -302,6 +302,33 @@ jobs:
       - name: The booklet preview counts sheets
         run: npm run test:print-booklet-sheets
 
+      # the window opens with the cursor in the pages, so a range typed straight
+      # away goes to the pages and not into the copy count
+      - name: The print window opens in the pages
+        run: npm run test:print-focus
+
+      # the title names the document about to be printed, and the dialog is
+      # labelled by it, so a screen reader reads the same name
+      - name: The print window names the document
+        run: npm run test:print-title
+
+      # the preview zoom and the print scale are two different percents, and
+      # neither may be called the other's name
+      - name: Two percents, two names
+        run: npm run test:print-zoom-label
+
+      # the page slider keeps its room from the dialog's edge, in either
+      # direction of the window
+      - name: The page slider inside the window
+        run: npm run test:print-slider-edge
+
+      # a job the printer refuses is said in the window that asked, with the
+      # settings kept, and the printer and the zoom are remembered between
+      # sessions. It closes and reopens the app, so it gets longer than most.
+      - name: A failed job stays in the window
+        timeout-minutes: 12
+        run: npm run test:print-failure-window
+
       # the spooler's answers mapped to the flags the print window reads
       - name: What the spooler says about a printer
         run: npm run test:printer-status
