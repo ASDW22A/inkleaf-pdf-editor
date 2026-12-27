@@ -100,6 +100,20 @@ class KeptRenders {
     return kept;
   }
 
+  /**
+   * Takes whatever is kept for a page, whatever zoom it was drawn for. The
+   * caller decides what it is good for: a render made at another zoom cannot
+   * stand in for a sharp draw, but it is still the page, so it can hold the
+   * place while the sharp one is made. The canvas belongs to the caller now.
+   */
+  takeNearest(pageId: string): KeptRender | null {
+    const kept = this.byPage.get(pageId);
+    if (!kept) return null;
+    this.byPage.delete(pageId);
+    this.held -= kept.pixels;
+    return kept;
+  }
+
   put(pageId: string, kept: KeptRender) {
     this.drop(pageId);
     this.byPage.set(pageId, kept);
@@ -331,6 +345,42 @@ export class PageView {
     this.el.replaceChild(canvas, this.preview);
     (this as { preview: HTMLCanvasElement }).preview = canvas;
     this.previewKey = key;
+  }
+
+  /**
+   * Holds the page's place with a render made at another zoom: the kept canvas
+   * is copied into a preview at this zoom's size. A copy of pixels already
+   * drawn, instead of a second parse and paint of the same page, so a zoom
+   * change shows the page straight away and the sharp render follows.
+   *
+   * The kept canvas is freed either way: it was drawn for a zoom this page is
+   * no longer at, and the sharp render is what the page will keep.
+   */
+  adoptPreview(kept: KeptRender, key: string, cssViewport: PageViewport, seeThrough = false): boolean {
+    this.cancelRender();
+    const canvas = blankCanvas('page-preview');
+    const usable = kept.canvas.width > 0 && kept.canvas.height > 0;
+    if (usable) {
+      const vp = pageViewport(this.pdfPage!, cssViewport.scale * PREVIEW_RATIO, cssViewport.rotation, this.ref.crop, this.ref.resize);
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext('2d', { alpha: seeThrough });
+      if (ctx) {
+        ctx.imageSmoothingQuality = 'low';
+        ctx.drawImage(kept.canvas, 0, 0, canvas.width, canvas.height);
+      } else {
+        canvas.width = canvas.height = 0;
+      }
+    }
+    release(kept.canvas);
+    if (!canvas.width || !canvas.height) {
+      release(canvas);
+      return false;
+    }
+    this.el.replaceChild(canvas, this.preview);
+    (this as { preview: HTMLCanvasElement }).preview = canvas;
+    this.previewKey = key;
+    return true;
   }
 
   async renderSharp(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake, seeThrough = false): Promise<boolean> {
@@ -1148,7 +1198,16 @@ export class Viewer extends EventTarget {
         if (needPreview) {
           const vp = await this.ensurePage(needPreview);
           needPreview.pixelRatio = this.sharpRatio(vp);
-          await needPreview.renderPreview(this.previewKey(needPreview), vp, needPreview.ref.src === doc.mainSource, this.bake(needPreview).fn, this.hasBehind(needPreview));
+          const key = this.previewKey(needPreview);
+          // a page drawn before at another zoom already has its pixels: copying
+          // them into this zoom's place is a drawImage, where rendering a
+          // preview is a second parse and paint of the same page. This is what
+          // a zoom step waits on, so it goes first and the sharp render follows.
+          const kept = this.kept.takeNearest(needPreview.ref.id);
+          const adopted = kept ? needPreview.adoptPreview(kept, key, vp, this.hasBehind(needPreview)) : false;
+          if (!adopted) {
+            await needPreview.renderPreview(key, vp, needPreview.ref.src === doc.mainSource, this.bake(needPreview).fn, this.hasBehind(needPreview));
+          }
           if (this.doc !== doc) return;
           if (this.near.has(needPreview.ref.id) && needPreview.previewKey) {
             this.drawMarks(needPreview);
