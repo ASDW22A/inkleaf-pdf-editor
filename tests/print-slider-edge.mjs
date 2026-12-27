@@ -21,6 +21,18 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Screenshots land in /downloads (INKLEAF_SHOTS overrides the folder), or in a
+// temporary one where that folder cannot be made, which is what CI is.
+const shots = (() => {
+  const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
+  try {
+    fs.mkdirSync(wanted, { recursive: true });
+    return wanted;
+  } catch {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-slider-edge-shots-'));
+  }
+})();
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-slider-edge-'));
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -104,7 +116,7 @@ await section('The slider leaves room inside the pane', async () => {
     check('it leaves room on the left', (r?.insidePane.left ?? -1) >= ROOM, JSON.stringify(r?.insidePane));
     check('and on the right', (r?.insidePane.right ?? -1) >= ROOM, JSON.stringify(r?.insidePane));
     check('and it is nowhere near the dialog edge', (r?.insideDialog.left ?? -1) > ROOM && (r?.insideDialog.right ?? -1) > ROOM, JSON.stringify(r?.insideDialog));
-    await win.screenshot({ path: path.join('/downloads', 'print-slider-edge.png') });
+    await win.screenshot({ path: path.join(shots, 'print-slider-edge.png') });
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
     await closeApp(app);

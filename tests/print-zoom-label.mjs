@@ -23,6 +23,18 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Screenshots land in /downloads (INKLEAF_SHOTS overrides the folder), or in a
+// temporary one where that folder cannot be made, which is what CI is.
+const shots = (() => {
+  const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
+  try {
+    fs.mkdirSync(wanted, { recursive: true });
+    return wanted;
+  } catch {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-zoom-label-shots-'));
+  }
+})();
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-zoom-label-'));
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -105,7 +117,7 @@ await section('The preview zoom and the print scale have different names', async
     check('the print scale is still called Scale', n.scale?.visible === 'Scale' && n.scale?.spoken === 'Scale', JSON.stringify(n.scale));
     check('the two do not share a name', n.preview?.visible !== n.scale?.visible, JSON.stringify(n));
     check('and neither of them is the bare word Zoom', n.preview?.visible !== 'Zoom' && n.scale?.visible !== 'Zoom', JSON.stringify(n));
-    await win.screenshot({ path: path.join('/downloads', 'print-zoom-label.png') });
+    await win.screenshot({ path: path.join(shots, 'print-zoom-label.png') });
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
     await closeApp(app);

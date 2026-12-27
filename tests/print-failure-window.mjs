@@ -28,6 +28,18 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Screenshots land in /downloads (INKLEAF_SHOTS overrides the folder), or in a
+// temporary one where that folder cannot be made, which is what CI is.
+const shots = (() => {
+  const wanted = process.env.INKLEAF_SHOTS ?? '/downloads';
+  try {
+    fs.mkdirSync(wanted, { recursive: true });
+    return wanted;
+  } catch {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-failure-window-shots-'));
+  }
+})();
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-failure-window-'));
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -123,7 +135,7 @@ await section('A job that fails keeps the window open and says why', async () =>
     check('the printer is still chosen', after.printer.length > 0, after.printer);
     check('Print can be pressed again', after.printDisabled === false, String(after.printDisabled));
     check('no page errors', errors.length === 0, errors.join(', '));
-    await win.screenshot({ path: '/downloads/print-failure-window.png' });
+    await win.screenshot({ path: path.join(shots, 'print-failure-window.png') });
   } finally {
     await closeApp(app);
   }
