@@ -1,0 +1,10 @@
+{
+  "paragraph.pdf: runs": "9a672c2bc1d45f225926947810ababf3",
+  "paragraph.pdf: find": "776e3e9b2fa4f956adda582d6947c4ee",
+  "mixed.pdf: runs": "94efda6ca00fc652faa3fa7e2fa15ee8",
+  "mixed.pdf: find": "04473d1e1044a632952c0655a3c8ce1b",
+  "arabic-fold.pdf: runs": "fedec728d55b34e285504d86efa19a44",
+  "arabic-fold.pdf: find": "5959c7ec6eca9b736b312d20e9aa59bd",
+  "font-cjk-embedded.pdf: runs": "72f367e91af71cdbcad50ad62505bd3c",
+  "font-cjk-embedded.pdf: find": "44f7a0e7e4876ca5861a18333a91c549"
+}
