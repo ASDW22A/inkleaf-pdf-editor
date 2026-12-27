@@ -968,6 +968,33 @@ html[data-theme='dark'] .btn:not(.btn-ghost):disabled { background: var(--desk);
    landed while the pages travel under it. */
 .viewport.auto-scrolling, .viewport.auto-scrolling * { cursor: grab; }
 .viewport.auto-scrolling-moving, .viewport.auto-scrolling-moving * { cursor: grabbing; }
+/* The scroll's own marker, where the click landed: the ring and the hub are the
+   mode, the lit arrows are the direction the page is travelling. Foxit's shape
+   and Foxit's blue, sampled from the picture he sent. Screen only: it belongs to
+   no page, so nothing about the document carries it, and it goes the moment the
+   mode ends. */
+.auto-scroll-marker {
+  position: fixed;
+  z-index: 30;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  /* Foxit's blue, the one in his reference picture, not the app accent: the
+     point of this marker is to look like the thing he asked for. */
+  color: #235595;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+.auto-scroll-marker svg { display: block; width: 44px; height: 44px; }
+.auto-scroll-marker .ring { fill: rgba(255, 255, 255, 0.92); stroke: currentColor; stroke-width: 2.5; }
+.auto-scroll-marker .hub { fill: currentColor; }
+.auto-scroll-marker .arrow { fill: currentColor; opacity: 0.34; transition: opacity 90ms linear; }
+.auto-scroll-marker[data-dir~="up"] [data-arrow="up"],
+.auto-scroll-marker[data-dir~="down"] [data-arrow="down"],
+.auto-scroll-marker[data-dir~="left"] [data-arrow="left"],
+.auto-scroll-marker[data-dir~="right"] [data-arrow="right"] { opacity: 1; }
+@media print { .auto-scroll-marker { display: none; } }
+@media (prefers-reduced-motion: reduce) { .auto-scroll-marker .arrow { transition: none; } }
 .viewport[data-tool="text"] .page { cursor: text; }
 .viewport[data-tool="edit-text"] .page { cursor: text; }
 .viewport[data-tool="eraser"] .page { cursor: cell; }
