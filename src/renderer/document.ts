@@ -12,6 +12,29 @@ import type { Annot, Attachment, Box, Decor, DocInfo, FormValue, LinkAnnot, Link
 import { logCaught } from './debug-log';
 import { measureText } from './fonts';
 
+/**
+ * The page boxes, crops and rotations for a source.
+ *
+ * From the core, which reads the page tree and keeps nothing: asking pdf.js for
+ * them means asking it for every page, and pdf.js keeps every page it is asked
+ * for, for the life of the document (megabytes each on a long file). pdf.js is
+ * the fallback for a file the core will not open, because a document that opens
+ * today must still open.
+ */
+async function geometryOf(bytes: Uint8Array, pdf: PDFDocumentProxy): Promise<PageInfo[]> {
+  try {
+    const fromCore = await (await import('./core')).core.pageGeometry(bytes);
+    // only when the core saw every page the file has: a file it reads partly -
+    // an encrypted one comes back with no pages at all, a damaged one with
+    // fewer - would otherwise open with pages missing, which is worse than
+    // opening slowly
+    if (fromCore.length === pdf.numPages) return fromCore;
+  } catch {
+    // the core could not read the page tree: fall back below
+  }
+  return readPageInfo(pdf);
+}
+
 export interface Source {
   id: string;
   name: string;
@@ -534,7 +557,7 @@ export class EditorDoc extends EventTarget {
     const old = this.sources.get(srcId);
     if (!old) return;
     const pdf = await loadPdf(bytes);
-    const pages = await readPageInfo(pdf);
+    const pages = await geometryOf(bytes, pdf);
     this.sources.set(srcId, { ...old, bytes, pdf, pages });
     // the reader the old bytes were read by is not destroyed here: an undo
     // comes back to those bytes, and it needs that reader to draw them again
@@ -633,7 +656,7 @@ export class EditorDoc extends EventTarget {
 
   async addSource(bytes: Uint8Array, name: string): Promise<Source> {
     const pdf = await loadPdf(bytes);
-    const source: Source = { id: newId('s'), name, bytes, pdf, pages: await readPageInfo(pdf) };
+    const source: Source = { id: newId('s'), name, bytes, pdf, pages: await geometryOf(bytes, pdf) };
     this.sources.set(source.id, source);
     return source;
   }

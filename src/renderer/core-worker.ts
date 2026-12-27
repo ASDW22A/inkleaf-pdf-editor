@@ -12,6 +12,7 @@ interface CoreExports {
   ik_info_len(): number;
   ik_clear(): void;
   ik_inspect(ptr: number, len: number): number;
+  ik_page_geometry(ptr: number, len: number): number;
   ik_decrypt(ptr: number, len: number, pwPtr: number, pwLen: number): number;
   ik_redact(ptr: number, len: number, jobsPtr: number, jobsLen: number): number;
   ik_finalize(ptr: number, len: number): number;
@@ -28,7 +29,7 @@ interface CoreExports {
 
 export interface CoreRequest {
   id: number;
-  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data' | 'xfa-set-packets' | 'sign-prepare' | 'signatures';
+  op: 'inspect' | 'page-geometry' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data' | 'xfa-set-packets' | 'sign-prepare' | 'signatures';
   pdf: Uint8Array;
   /** Password for decrypt, JSON jobs for redact, JSON request for font, XML for xfa-set-data. */
   arg?: string;
@@ -69,6 +70,7 @@ function run(c: CoreExports, request: CoreRequest): CoreResponse {
   try {
     switch (request.op) {
       case 'inspect': status = c.ik_inspect(pdfPtr, pdfLen); break;
+      case 'page-geometry': status = c.ik_page_geometry(pdfPtr, pdfLen); break;
       case 'decrypt': status = c.ik_decrypt(pdfPtr, pdfLen, argPtr, argLen); break;
       case 'redact': status = c.ik_redact(pdfPtr, pdfLen, argPtr, argLen); break;
       case 'finalize': status = c.ik_finalize(pdfPtr, pdfLen); break;

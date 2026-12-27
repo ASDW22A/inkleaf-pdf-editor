@@ -516,6 +516,95 @@ fn finish(result: CoreResult<(Vec<u8>, String)>) -> i32 {
     }
 }
 
+/// A page's box, as the app lays it out: the crop box when the page has one,
+/// otherwise the media box, plus the page's own rotation.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageGeometry {
+    pub width: f64,
+    pub height: f64,
+    pub rotate: i64,
+    pub view: [f64; 4],
+}
+
+fn as_number(doc: &Document, o: &Object) -> Option<f64> {
+    match o {
+        Object::Reference(id) => doc.get_object(*id).ok().and_then(|x| as_number(doc, x)),
+        other => other.as_float().ok().map(f64::from).or_else(|| other.as_i64().ok().map(|i| i as f64)),
+    }
+}
+
+fn box_from(doc: &Document, o: &Object) -> Option<[f64; 4]> {
+    let arr = match o {
+        Object::Array(a) => Some(a.clone()),
+        Object::Reference(id) => doc.get_object(*id).ok().and_then(|x| x.as_array().ok().cloned()),
+        _ => None,
+    }?;
+    let nums: Vec<f64> = arr.iter().filter_map(|o| as_number(doc, o)).collect();
+    if nums.len() != 4 || (nums[2] - nums[0]).abs() <= 0.0 || (nums[3] - nums[1]).abs() <= 0.0 {
+        return None;
+    }
+    Some([nums[0], nums[1], nums[2], nums[3]])
+}
+
+/// A key a page inherits from its parents: /MediaBox and /Rotate are inherited,
+/// /CropBox is not, which is why only the first two are looked up this way.
+fn inherited<'a>(doc: &'a Document, dict: &'a lopdf::Dictionary, key: &[u8]) -> Option<&'a Object> {
+    let mut current = Some(dict);
+    while let Some(d) = current {
+        if let Ok(value) = d.get(key) {
+            return Some(value);
+        }
+        current = match d.get(b"Parent") {
+            Ok(Object::Reference(id)) => doc.get_object(*id).ok().and_then(|o| o.as_dict().ok()),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Every page's box and rotation, read straight from the page tree.
+///
+/// The app needs this before it can lay a document out, and it used to get it
+/// by asking pdf.js for every page - which pdf.js then keeps for the life of the
+/// document, megabytes each on a long file. Reading the page tree here costs a
+/// few milliseconds and leaves nothing behind, so pdf.js only ever sees a page
+/// that is actually drawn.
+pub fn page_geometry(bytes: &[u8]) -> CoreResult<Vec<PageGeometry>> {
+    let doc = load(bytes, None)?;
+    let mut out = Vec::new();
+    for (page_no, id) in doc.get_pages() {
+        let dict = doc
+            .get_object(id)
+            .and_then(|o| o.as_dict())
+            .map_err(|e| format!("Page {page_no} could not be read: {e}"))?;
+        let media = inherited(&doc, dict, b"MediaBox").and_then(|o| box_from(&doc, o));
+        let crop = dict.get(b"CropBox").ok().and_then(|o| box_from(&doc, o));
+        let view = crop
+            .or(media)
+            .ok_or_else(|| format!("Page {page_no} has no box"))?;
+        let rotate = inherited(&doc, dict, b"Rotate")
+            .and_then(|o| as_number(&doc, o))
+            .unwrap_or(0.0_f64)
+            .round() as i64;
+        out.push(PageGeometry {
+            width: (view[2] - view[0]).abs(),
+            height: (view[3] - view[1]).abs(),
+            rotate: ((rotate % 360) + 360) % 360,
+            view,
+        });
+    }
+    Ok(out)
+}
+
+/// # Safety
+/// The pointer/length pair must describe a readable region of wasm memory.
+#[no_mangle]
+pub unsafe extern "C" fn ik_page_geometry(pdf: *const u8, pdf_len: usize) -> i32 {
+    let bytes = slice(pdf, pdf_len);
+    finish(page_geometry(bytes).map(|pages| (Vec::new(), serde_json::to_string(&pages).unwrap())))
+}
+
 /// # Safety
 /// The pointer/length pair must describe a readable region of wasm memory.
 #[no_mangle]
