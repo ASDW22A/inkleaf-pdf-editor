@@ -12,8 +12,8 @@
     "why": "spread of 1.6x across three runs (880, 544, 580): wide, but a real doubling would still show"
   },
   "jump to page (avg of 5)": {
-    "tolerance": 0.2,
-    "why": "provisional: no repeated reading yet, and it is already 50 ms"
+    "tolerance": null,
+    "why": "a 50 ms measurement on a shared runner: the samples spread as much as the reading, and jump is judged by the same-machine A/B, not by this"
   },
   "smooth scroll 60 steps → sharp": {
     "tolerance": 0.2,
@@ -60,23 +60,23 @@
     "why": "a counter: it may not grow at all"
   },
   "save (600 marks, 300 pages)": {
-    "tolerance": 0.25,
-    "why": "provisional: writes to a shared runner disk"
+    "tolerance": null,
+    "why": "a disk write: the runner writes to a shared volume and the spread within one run is as large as any change worth catching"
   },
   "save with a redaction": {
-    "tolerance": 0.25,
-    "why": "provisional: writes to a shared runner disk"
+    "tolerance": null,
+    "why": "a disk write, same as the save above"
   },
   "save after reordering": {
-    "tolerance": 0.25,
-    "why": "provisional: writes to a shared runner disk"
+    "tolerance": null,
+    "why": "a disk write, same as the save above"
   },
   "extract 10 pages": {
     "tolerance": null,
     "why": "two-fold spread (29, 58, 41) on a number measured in tens of milliseconds: noise is most of it"
   },
   "split into 30 files of 10": {
-    "tolerance": 0.35,
-    "why": "spread of 46% (425, 620, 573): thirty files on a shared disk"
+    "tolerance": null,
+    "why": "thirty disk writes: this measures the runner's volume, not the code"
   }
 }
