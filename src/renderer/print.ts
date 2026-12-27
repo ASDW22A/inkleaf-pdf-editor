@@ -710,12 +710,20 @@ async function choosePages(
   /** What is on show, and which of its pictures are ready: two states with the
    * same key look the same on screen, so a draw is only worth doing when the key
    * has moved. It is what tells the window that the page it was waiting for has
-   * landed, or that the sheet on show is not the one drawn. */
+   * landed, or that the sheet on show is not the one drawn.
+   *
+   * The key has to name everything the picture is made of, or it says "already
+   * drawn" while the canvas holds the picture of another setting. Grey and the
+   * toner go into the pages themselves and the rest of the settings into the
+   * sheet, so all of them are in here: ticking Print as grayscale keeps the same
+   * sheet, and with the settings left out of the key the grey pages landed and
+   * nothing was drawn. */
   const showKey = (): string => {
-    if (!showsSheets()) return `${shown}:${pages.url(shown) ? 'y' : 'n'}:${toner}`;
+    const look = `${pages.grey ? 'grey' : 'colour'}:${toner}:${JSON.stringify(settings)}`;
+    if (!showsSheets()) return `${shown}:${pages.url(shown) ? 'y' : 'n'}:${look}`;
     const on = planOnShow();
     if (!on) return '';
-    return `${on.at}:${on.onSheet.map((p) => (p === null ? '-' : pages.url(p) ? 'y' : 'n')).join('')}:${toner}`;
+    return `${on.at}:${on.onSheet.map((p) => (p === null ? '-' : pages.url(p) ? 'y' : 'n')).join('')}:${look}`;
   };
 
   /** The pages the thing on show has no picture for yet: the page itself, or

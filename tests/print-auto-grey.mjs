@@ -224,6 +224,22 @@ const file = await fixture(path.join(out, 'three-pages.pdf'));
   const back = await change(win, () => press(win, '.print-grayscale'));
   check('off again, the colour comes back', back.redN > 200 && back.colourN > 200, JSON.stringify({ red: back.redN, colour: back.colourN }));
 
+  // A laid-out job whose sheet on show does not change: two pages across, then
+  // grayscale ticked on that same sheet. A redraw that decides from the sheet
+  // number alone sees nothing to do here and leaves the colour on screen, which
+  // is how ticking grayscale came to change nothing at all.
+  await change(win, () => setValue(win, '.print-across', '2'));
+  const across = await drawn(win, 1);
+  note('two pages across, in colour', `red ${across.redN}px, coloured ${across.colourN}px, sheet ${across.w}×${across.h}`);
+  check('two pages across, the sheet still has colour on it', across.redN > 200 && across.colourN > 200, JSON.stringify({ red: across.redN, colour: across.colourN }));
+  const acrossGrey = await change(win, () => press(win, '.print-grayscale'));
+  note('two pages across, grayscale', `red ${acrossGrey.redN}px, coloured ${acrossGrey.colourN}px, ink ${acrossGrey.inkN}px`);
+  check('a switch ticked on a laid-out sheet redraws it grey', acrossGrey.redN === 0 && acrossGrey.colourN < 30, JSON.stringify({ red: acrossGrey.redN, colour: acrossGrey.colourN }));
+  check('and it is still the same sheet of paper', acrossGrey.w === across.w && acrossGrey.h === across.h, `${acrossGrey.w}x${acrossGrey.h} / ${across.w}x${across.h}`);
+  // put the window back the way the sections after this expect it
+  await change(win, () => press(win, '.print-grayscale'));
+  await change(win, () => setValue(win, '.print-across', '1'));
+
   // --- auto-center: the page sits in the middle, or at its corner -------------
   console.log('Auto-Center moves the page in its place');
   await change(win, () => setSelect(win, '.print-scale', 'actual'));
