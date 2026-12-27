@@ -52,6 +52,19 @@ const expected = new Map(list('--expect-improved').map((entry) => {
 const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
 const run = JSON.parse(fs.readFileSync(runPath, 'utf8'));
 
+// A gate over an empty run passes everything, which is the worst thing it can
+// do. Refuse instead of reporting a green tick that measured nothing.
+const measuredInRun = Object.values(run).filter((v) => typeof v === 'number').length;
+const measuredInBaseline = Object.values(baseline).filter((v) => typeof v === 'number').length;
+if (!measuredInRun) {
+  console.error(`gate: ${runPath} holds no numbers, so there is nothing to compare. Refusing to pass it.`);
+  process.exit(2);
+}
+if (!measuredInBaseline) {
+  console.error(`gate: ${baselinePath} holds no numbers, so there is nothing to compare against. Refusing to pass it.`);
+  process.exit(2);
+}
+
 const isCount = (name) => /long tasks|worst long task/i.test(name);
 const isMemory = (name) => /memory/i.test(name) || /\(MB\)/i.test(name);
 

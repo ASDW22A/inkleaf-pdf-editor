@@ -77,6 +77,10 @@ await win.evaluate(() => window.__inkleaf.viewer.scrollToPage(window.__inkleaf.g
 await win.waitForTimeout(800);
 
 const afterRead = await memory();
+if (!afterRead.renderer || !afterRead.whole) {
+  console.error(`\nthe memory reading came back empty (window ${afterRead.renderer} MB, whole app ${afterRead.whole} MB), so nothing was measured.`);
+  process.exit(2);
+}
 const result = {
   file: path.basename(file),
   pages,

@@ -54,6 +54,8 @@ const open = async (file) => {
 
 const digest = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 const result = {};
+let measured = 0;
+let blank = [];
 
 for (const name of fixtures) {
   const file = path.join(root, 'tests', 'fixtures', name);
@@ -81,6 +83,13 @@ for (const name of fixtures) {
     }, i);
     runs.push(page);
   }
+  const runsSeen = runs.flat().filter(Boolean).length;
+  if (!runsSeen) {
+    console.error(`  ✗ ${name}: the page had no text runs at all, so it measured nothing`);
+    blank.push(name);
+    continue;
+  }
+  measured++;
   result[`${name}: runs`] = digest(runs);
 
   // three real words off the page, so Find is asked for something the file has
@@ -105,6 +114,12 @@ for (const name of fixtures) {
 }
 
 await app.evaluate(({ app: electronApp }) => electronApp.exit(0));
+
+// A run that measured nothing must not record nothing and call it a success.
+if (!measured || blank.length) {
+  console.error(`\n${measured} fixture(s) produced text${blank.length ? `, ${blank.length} produced none (${blank.join(', ')})` : ''}. Nothing is recorded and nothing is compared.`);
+  process.exit(2);
+}
 
 if (errors.length) {
   console.error(`\nthe app reported ${errors.length} error(s):`);

@@ -37,6 +37,8 @@ await win.evaluate(() => window.__inkleaf.autosave.setEnabled(false));
 
 const digest = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 const result = {};
+let measured = 0;
+let failedToWrite = [];
 
 for (const name of fixtures) {
   const file = path.join(root, 'tests', 'fixtures', name);
@@ -73,12 +75,25 @@ for (const name of fixtures) {
     return { size, numPages: pdf.numPages, pages };
   });
 
+  if (!written.size || !written.numPages) {
+    console.error(`  ✗ ${name}: the export produced ${written.size ?? 0} bytes and ${written.numPages ?? 0} pages, so it measured nothing`);
+    failedToWrite.push(name);
+    continue;
+  }
+  measured++;
   result[`${name}: pages`] = written.numPages ?? 0;
   result[`${name}: text`] = digest(written.pages ?? []);
   console.log(`  · ${name}: ${written.numPages ?? 0} page(s), ${written.size ?? 0} bytes written`);
 }
 
 await app.evaluate(({ app: electronApp }) => electronApp.exit(0));
+
+// A write path that produced nothing must not record nothing and call it a
+// success: an empty baseline is a green tick that measures nothing forever.
+if (!measured || failedToWrite.length) {
+  console.error(`\n${measured} document(s) were written${failedToWrite.length ? `, ${failedToWrite.length} were not (${failedToWrite.join(', ')})` : ''}. Nothing is recorded and nothing is compared.`);
+  process.exit(2);
+}
 
 if (record) {
   fs.writeFileSync(baselineFile, `${JSON.stringify(result, null, 2)}\n`);

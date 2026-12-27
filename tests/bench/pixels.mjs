@@ -37,6 +37,8 @@ await win.waitForFunction(() => !!window.__inkleaf, null, { timeout: 60000 });
 await win.evaluate(() => window.__inkleaf.autosave.setEnabled(false));
 
 const result = {};
+const measured = [];
+let empty = false;
 for (const name of fixtures) {
   const file = path.join(root, 'tests', 'fixtures', name);
   if (!fs.existsSync(file)) {
@@ -53,13 +55,20 @@ for (const name of fixtures) {
     const first = getDoc() && viewer.views.get(getDoc().pages[0].id);
     return !!first?.renderedKey;
   }, null, { timeout: 30000 });
+
+  // A page carries four canvases and they are not interchangeable: the preview
+  // is the first child and is freed (0 by 0) as soon as the sharp render lands,
+  // so asking for "the first canvas" finds nothing. The drawn one is whichever
+  // canvas has pixels, which is the largest.
+  await win.waitForFunction(() => [...document.querySelectorAll('.page')].some((el) => [...el.querySelectorAll('canvas')].some((c) => c.width > 0 && c.height > 0)), null, { timeout: 30000 }).catch(() => {});
   await win.waitForTimeout(400);
 
   const prints = await win.evaluate(() => {
     const out = [];
     for (const el of [...document.querySelectorAll('.page')].slice(0, 3)) {
-      const canvas = el.querySelector('canvas');
-      if (!canvas || !canvas.width || !canvas.height) continue;
+      const canvases = [...el.querySelectorAll('canvas')].filter((c) => c.width > 0 && c.height > 0);
+      if (!canvases.length) continue;
+      const canvas = canvases.reduce((a, b) => (a.width * a.height >= b.width * b.height ? a : b));
       const off = document.createElement('canvas');
       off.width = 32;
       off.height = 32;
@@ -72,13 +81,30 @@ for (const name of fixtures) {
     }
     return out;
   });
+  if (!prints.length) {
+    console.error(`\n  ✗ ${name}: no page had pixels to fingerprint. The page element carries canvases, but every one of them was empty, so this fixture measured nothing.`);
+    empty = true;
+    continue;
+  }
   prints.forEach((grey, i) => { result[`${name}: page ${i + 1}`] = grey; });
+  measured.push(name);
   console.log(`  · ${name}: ${prints.length} page(s) fingerprinted`);
+}
+
+// An instrument that measures nothing must not record nothing and call it a
+// success: an empty baseline is a green tick that measures nothing forever.
+if (empty || !measured.length) {
+  console.error(`\nno fixture produced a page fingerprint${empty ? ' (a fixture was blank)' : ''}. Nothing is recorded and nothing is compared.`);
+  process.exit(2);
 }
 
 await app.evaluate(({ app: electronApp }) => electronApp.exit(0));
 
 if (record) {
+  if (!Object.keys(result).length) {
+    console.error('\nnothing was fingerprinted, so nothing is written.');
+    process.exit(2);
+  }
   fs.writeFileSync(baselineFile, `${JSON.stringify(result)}\n`);
   console.log(`\nrecorded ${path.relative(root, baselineFile)}`);
   process.exit(errors.length ? 1 : 0);
