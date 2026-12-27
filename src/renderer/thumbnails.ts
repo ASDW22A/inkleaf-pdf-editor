@@ -9,6 +9,11 @@ import type { Viewer } from './viewer';
 import { xfaOf, xfaThumbnail } from './xfa';
 
 const THUMB_WIDTH = 132;
+// A thumbnail keeps the page it drew for as long as the page exists, so a long
+// document ends up holding one canvas per page ever shown. This many off-panel
+// thumbnails keep theirs; the ones farthest from the reader let go, and redraw
+// when they are scrolled back to. About 12 MB at a typical thumbnail size.
+const KEEP_THUMB_PAGES = 120;
 // The band at the top and bottom of the strip that scrolls it while a page is
 // dragged, in CSS pixels, and how far one frame of it moves: a wide band, so
 // the drag can be parked at the edge without hunting for the last few pixels.
@@ -497,6 +502,31 @@ export class Thumbnails extends EventTarget {
         t.rendering = false;
       }
     }
+    this.letGoFarPages(doc);
+  }
+
+  /**
+   * Frees the drawn page of thumbnails nobody is looking at, keeping the ones
+   * nearest the reader (see KEEP_THUMB_PAGES). The thumbnail's markers go with
+   * the canvas, so scrolling back to it draws it again rather than showing a
+   * blank: the check in renderVisible sees an unknown key and re-renders.
+   */
+  private letGoFarPages(doc: EditorDoc) {
+    const order = doc.pages.map((p) => p.id);
+    const here = this.viewer.currentPageId ? Math.max(0, doc.pageIndex(this.viewer.currentPageId)) : 0;
+    const held = order.filter((id) => !this.visible.has(id) && this.thumbs.get(id)?.page);
+    if (held.length <= KEEP_THUMB_PAGES) return;
+    const distance = new Map(held.map((id) => [id, Math.abs(order.indexOf(id) - here)]));
+    held
+      .sort((a, b) => (distance.get(b) ?? 0) - (distance.get(a) ?? 0))
+      .slice(0, held.length - KEEP_THUMB_PAGES)
+      .forEach((id) => {
+        const t = this.thumbs.get(id);
+        if (!t?.page) return;
+        t.page.width = t.page.height = 0;
+        t.page = null;
+        t.pageKey = '';
+      });
   }
 
   /** Identifies what the bare page picture depends on. */
