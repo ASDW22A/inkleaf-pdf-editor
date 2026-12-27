@@ -66,17 +66,37 @@ await win.waitForFunction(() => {
 const accounting = async () => win.evaluate(() => {
   const viewer = window.__inkleaf.viewer;
   const kept = viewer.kept;
+  const doc = window.__inkleaf.getDoc();
+  // The file's own bytes and the model built on them are a different kind of
+  // memory from our canvases, and a ceiling cannot be aimed without knowing
+  // which one is growing: the JS heap holds the document, its annotations and
+  // pdf.js's structures, while canvases live outside it.
+  let sourceBytes = 0;
+  let sources = 0;
+  for (const source of doc?.sources?.values?.() ?? []) {
+    sources++;
+    sourceBytes += source?.bytes?.byteLength ?? 0;
+  }
+  const annots = (doc?.pages ?? []).reduce((n, p) => n + (doc.annots(p.id)?.length ?? 0), 0);
+  const heap = performance.memory;
   return {
     'kept renders (pages)': kept?.pages ?? null,
     'kept renders (MB)': kept ? Math.round((kept.pixels * 4) / 1048576) : null,
     'page views held': viewer.views.size,
+    'source bytes (MB)': Math.round(sourceBytes / 1048576),
+    'sources': sources,
+    'pages in the document': doc?.pages?.length ?? null,
+    'annotations on them': annots,
+    'undo steps held': doc?.history?.length ?? null,
+    'JS heap (MB)': heap ? Math.round(heap.usedJSHeapSize / 1048576) : null,
+    'JS heap limit (MB)': heap ? Math.round(heap.jsHeapSizeLimit / 1048576) : null,
   };
 });
 
 const afterOpen = await memory();
 const openAccounting = await accounting();
 console.log(`  after opening ${path.basename(file)}: window ${afterOpen.renderer} MB, whole app ${afterOpen.whole} MB`);
-console.log(`    of which kept renders: ${openAccounting['kept renders (MB)'] ?? '—'} MB over ${openAccounting['kept renders (pages)'] ?? '—'} page(s)`);
+console.log(`    kept renders ${openAccounting['kept renders (MB)'] ?? '—'} MB over ${openAccounting['kept renders (pages)'] ?? '—'} page(s); source bytes ${openAccounting['source bytes (MB)'] ?? '—'} MB in ${openAccounting['sources'] ?? '—'} source(s); ${openAccounting['pages in the document'] ?? '—'} pages, ${openAccounting['annotations on them'] ?? '—'} annotations; JS heap ${openAccounting['JS heap (MB)'] ?? '—'} of ${openAccounting['JS heap limit (MB)'] ?? '—'} MB`);
 
 // The pages panel is where a thumbnail canvas per page lives, so it is opened
 // before reading through: a ceiling measured with the panel closed would miss
@@ -129,7 +149,7 @@ await win.waitForTimeout(800);
 const afterRead = await memory();
 const readAccounting = await accounting();
 console.log(`  after reading through: window ${afterRead.renderer} MB, whole app ${afterRead.whole} MB`);
-console.log(`    of which kept renders: ${readAccounting['kept renders (MB)'] ?? '—'} MB over ${readAccounting['kept renders (pages)'] ?? '—'} page(s)`);
+console.log(`    kept renders ${readAccounting['kept renders (MB)'] ?? '—'} MB over ${readAccounting['kept renders (pages)'] ?? '—'} page(s); source bytes ${readAccounting['source bytes (MB)'] ?? '—'} MB; JS heap ${readAccounting['JS heap (MB)'] ?? '—'} MB; ${readAccounting['page views held'] ?? '—'} page views held`);
 if (!afterRead.renderer || !afterRead.whole) {
   console.error(`\nthe memory reading came back empty (window ${afterRead.renderer} MB, whole app ${afterRead.whole} MB), so nothing was measured.`);
   process.exit(2);
@@ -145,6 +165,12 @@ const result = {
   'memory after open: whole app (MB)': afterOpen.whole,
   'memory after reading through: renderer (MB)': afterRead.renderer,
   'memory after reading through: whole app (MB)': afterRead.whole,
+  'source bytes (MB)': openAccounting['source bytes (MB)'],
+  'JS heap after open (MB)': openAccounting['JS heap (MB)'],
+  'JS heap after reading (MB)': readAccounting['JS heap (MB)'],
+  'page views held after reading': readAccounting['page views held'],
+  'annotations in the document': openAccounting['annotations on them'],
+  'undo steps held': readAccounting['undo steps held'],
   'kept renders after open (MB)': openAccounting['kept renders (MB)'],
   'kept renders after reading (MB)': readAccounting['kept renders (MB)'],
   'kept renders after reading (pages)': readAccounting['kept renders (pages)'],
