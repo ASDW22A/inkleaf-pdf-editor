@@ -15,7 +15,7 @@ import { loadPdf, type PDFDocumentProxy } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
   clampGrid, rememberPrinter, rememberZoom, rememberedPrinter, rememberedZoom, scaleFor as pageScale,
-  scaledPages, usesInches, type PagePicture, type PrintSettings,
+  scaledPages, usesInches, type PagePicture, type PrintSettings, type SheetPlan,
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
@@ -536,6 +536,9 @@ async function choosePages(
   let sheetTotal = 0;
   const showsSheets = () => !isPlain(settings);
   let drawing = 0;
+  /** The key of what is on the canvas: what the window compares the state with
+   * to know whether a draw is worth doing. */
+  let painted = '';
   let waitingToPrint = false;
   let handle: ModalHandle | null = null;
 
@@ -647,22 +650,107 @@ async function choosePages(
     next.disabled = here() >= hereTotal() - 1;
   };
 
-  const drawPage = async () => {
-    const run = ++drawing;
+  /** The plan the preview is on: the sheet the page on show lands on, and where
+   * that sheet sits in the job. Null when there is no sheet to show. */
+  const planOnShow = () => {
+    const sizes = Array.from({ length: total() }, (_, i) => pages.size(i) ?? shapes[i] ?? { w: 595, h: 842 });
+    const plan = planSheets(chosen, settings, sizes);
+    const at = Math.max(0, plan.sheets.findIndex((one) => one.includes(shown)));
+    const onSheet = plan.sheets[at] ?? plan.sheets[0];
+    return onSheet ? { plan, at, onSheet, sizes } : null;
+  };
+
+  /**
+   * The sentence under the picture: which sheet is on show, the pages on it, and
+   * the paper once. It is made from the plan and the settings and needs no
+   * picture at all, which is why it can be written the moment the counter moves.
+   * The count of sheets used to be appended after this as well, so a booklet
+   * read "Side 1 of 4 · pages 1 · 4 sheets of Letter": two counts of the same
+   * job, one of them calling a side a sheet. A place with no page on it is a
+   * blank half of the sheet, and it is named where it falls.
+   */
+  const captionFor = (on: { plan: SheetPlan; at: number; onSheet: (number | null)[] }): string => {
+    const onIt = on.onSheet.map((p) => (p === null ? t('blank') : pageText(p + 1))).join(isRtl() ? '، ' : ', ');
+    const paperName = t('{paper}, {orientation}', {
+      paper: on.plan.paper.name, orientation: on.plan.paper.landscape ? t('landscape') : t('portrait'),
+    });
+    // A booklet prints sides: two of them are the two faces of one sheet of
+    // paper, so the caption says which sheet and which face, not just a number
+    const sheetNo = settings.booklet ? Math.floor(on.at / 2) + 1 : on.at + 1;
+    const side = settings.booklet ? (on.at % 2 === 0 ? t('front') : t('back')) : '';
+    return settings.booklet
+      ? t('Side {n} of {total} · sheet {sheet}, {side} · pages {pages} · {paper}', { n: pageText(on.at + 1), total: pageText(on.plan.sheets.length), sheet: pageText(sheetNo), side, pages: onIt, paper: paperName })
+      : t('Sheet {n} of {total} · pages {pages} · {paper}', { n: pageText(on.at + 1), total: pageText(on.plan.sheets.length), pages: onIt, paper: paperName });
+  };
+
+  /**
+   * The counter, the caption and the facts for the state as it is now, and the
+   * only place any of them is written. They are made from the same plan in the
+   * same call, so a step through a job cannot move the counter while the words
+   * under it still describe the side before. That was the bug: the counter was
+   * written at the top of the draw and the caption at the end, after waiting for
+   * a page, and every path that returned early in between left them apart.
+   */
+  const say = () => {
     shown = Math.max(0, Math.min(shown, total() - 1));
+    if (showsSheets()) {
+      const on = planOnShow();
+      if (on) {
+        sheetAt = on.at;
+        sheetTotal = on.plan.sheets.length;
+        previewSize.textContent = captionFor(on);
+      }
+    } else {
+      previewSize.textContent = '';
+    }
     showCounter();
+    showFacts();
+  };
+
+  /** What is on show, and which of its pictures are ready: two states with the
+   * same key look the same on screen, so a draw is only worth doing when the key
+   * has moved. It is what tells the window that the page it was waiting for has
+   * landed, or that the sheet on show is not the one drawn.
+   *
+   * The key has to name everything the picture is made of, or it says "already
+   * drawn" while the canvas holds the picture of another setting. Grey and the
+   * toner go into the pages themselves and the rest of the settings into the
+   * sheet, so all of them are in here: ticking Print as grayscale keeps the same
+   * sheet, and with the settings left out of the key the grey pages landed and
+   * nothing was drawn. */
+  const showKey = (): string => {
+    const look = `${pages.grey ? 'grey' : 'colour'}:${toner}:${JSON.stringify(settings)}`;
+    if (!showsSheets()) return `${shown}:${pages.url(shown) ? 'y' : 'n'}:${look}`;
+    const on = planOnShow();
+    if (!on) return '';
+    return `${on.at}:${on.onSheet.map((p) => (p === null ? '-' : pages.url(p) ? 'y' : 'n')).join('')}:${look}`;
+  };
+
+  /** The pages the thing on show has no picture for yet: the page itself, or
+   * every page of the sheet. The draw says so in the window rather than passing
+   * a blank place off as an empty side of the sheet. */
+  const missingOnShow = (): number[] => {
+    if (!showsSheets()) return pages.url(shown) ? [] : [shown];
+    const on = planOnShow();
+    if (!on) return [];
+    return on.onSheet.filter((p): p is number => p !== null && !pages.url(p));
+  };
+
+  /** The picture itself, and nothing else: the words were written by say(). A
+   * draw that was superseded while it waited for a page writes nothing at all,
+   * so the screen never shows a side the caption is not naming. */
+  const paint = async (run: number) => {
+    const key = showKey();
     const plain = isPlain(settings);
     const size = pages.size(shown) ?? shapes[shown] ?? { w: 595, h: 842 };
     const fitted = fitTo(size);
-    // the page it shows is drawn on demand; nothing waits for the rest
+    // the page it shows is drawn on demand, and never waited for here: a page
+    // that is not ready yet is named in the window and drawn when it lands, so
+    // a slow page cannot hold the caption and the picture on the side before
     if (plain) {
-      if (!pages.url(shown)) {
-        waitNote.hidden = false;
-        waitNote.textContent = t('Preparing page {page} of {total}…', { page: pageText(shown + 1), total: pageText(total()) });
-        await pages.picture(shown).catch(() => undefined);
-        if (run !== drawing) return;
-      }
+      void pages.picture(shown).catch(() => undefined);
       const url = toner === 'off' ? pages.url(shown) : await tonerUrl(toner, shown).catch(() => null);
+      if (run !== drawing) return;
       if (!url) {
         waitNote.hidden = false;
         waitNote.textContent = pages.error ?? t('Preparing page {page} of {total}…', { page: pageText(shown + 1), total: pageText(total()) });
@@ -685,26 +773,23 @@ async function choosePages(
       sheet.dataset.toner = toner;
       // the picture the page was drawn from, for anyone checking what it shows
       sheet.dataset.src = url;
-      previewSize.textContent = '';
-      showFacts();
+      painted = key;
       return;
     }
     // laid out on paper: the sheet this page lands on, as it will print
-    const sizes = Array.from({ length: total() }, (_, i) => pages.size(i) ?? shapes[i] ?? { w: 595, h: 842 });
-    const plan = planSheets(chosen, settings, sizes);
-    const at = Math.max(0, plan.sheets.findIndex((one) => one.includes(shown)));
-    const onSheet = plan.sheets[at] ?? plan.sheets[0];
-    if (!onSheet) return;
-    sheetAt = at;
-    sheetTotal = plan.sheets.length;
-    showCounter();
+    const on = planOnShow();
+    if (!on) return;
+    const { plan, onSheet, sizes } = on;
     const pictures = new Map<number, PagePicture>();
     for (const page of onSheet) {
       if (page === null) continue;
-      if (!pages.url(page)) await pages.picture(page).catch(() => undefined);
+      // asked for, not waited for: the sheet is drawn with the pages that are
+      // ready, and drawn again when one of the others lands
+      void pages.picture(page).catch(() => undefined);
       const url = pages.url(page);
       if (!url) continue;
       pictures.set(page, await pictureOf(url, sizes[page]));
+      if (run !== drawing) return;
     }
     if (run !== drawing) return;
     const only = scaledPages(settings, total());
@@ -713,27 +798,37 @@ async function choosePages(
     sheet.style.width = `${paperFit.w}px`;
     sheet.style.height = `${paperFit.h}px`;
     sheet.hidden = false;
-    waitNote.hidden = true;
+    // a page still being made is said here, and the sheet is drawn again with
+    // it: the place it belongs in is empty for a moment, never passed off as a
+    // side with nothing on it
+    const missing = missingOnShow();
+    waitNote.hidden = missing.length === 0;
+    if (missing.length) {
+      waitNote.textContent = pages.error ?? t('Preparing page {page} of {total}…', { page: pageText(missing[0] + 1), total: pageText(total()) });
+    }
     sheet.dataset.page = String(shown);
     sheet.dataset.toner = toner;
-    // One sentence for the thing on show: which sheet it is, the pages on it,
-    // and the paper once. The count of sheets used to be appended after this
-    // as well, so a booklet read "Side 1 of 4 · pages 1 · 4 sheets of Letter":
-    // two counts of the same job, one of them calling a side a sheet.
-    // a place with no page on it is a blank half of the sheet, and it is named
-    // where it falls, so "pages blank, 1" says what the sheet really holds
-    const onIt = onSheet.map((p) => (p === null ? t('blank') : pageText(p + 1))).join(isRtl() ? '، ' : ', ');
-    const paperName = t('{paper}, {orientation}', {
-      paper: plan.paper.name, orientation: plan.paper.landscape ? t('landscape') : t('portrait'),
-    });
-    // A booklet prints sides: two of them are the two faces of one sheet of
-    // paper, so the caption says which sheet and which face, not just a number
-    const sheetNo = settings.booklet ? Math.floor(at / 2) + 1 : at + 1;
-    const side = settings.booklet ? (at % 2 === 0 ? t('front') : t('back')) : '';
-    previewSize.textContent = settings.booklet
-      ? t('Side {n} of {total} · sheet {sheet}, {side} · pages {pages} · {paper}', { n: pageText(at + 1), total: pageText(plan.sheets.length), sheet: pageText(sheetNo), side, pages: onIt, paper: paperName })
-      : t('Sheet {n} of {total} · pages {pages} · {paper}', { n: pageText(at + 1), total: pageText(plan.sheets.length), pages: onIt, paper: paperName });
-    showFacts();
+    painted = key;
+  };
+
+  /**
+   * The draw: the words first and always, then the picture for the state that
+   * was asked for last. The counter, the caption and the picture are therefore
+   * never a step apart, whatever the pages are doing. A draw that a newer one
+   * supersedes leaves the painting to it - the newer one runs on its own and
+   * always paints - and a picture that fails says why in the window instead of
+   * leaving the last side on screen under a moved counter.
+   */
+  const drawPage = async () => {
+    const run = ++drawing;
+    say();
+    try {
+      await paint(run);
+    } catch (err) {
+      if (run !== drawing) return;
+      waitNote.hidden = false;
+      waitNote.textContent = t('The preview couldn’t be drawn: {message}', { message: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   /** What the page on paper is, and the paper it is going on. */
@@ -1429,7 +1524,11 @@ async function choosePages(
       Object.assign(settings, rememberedSettings(doc.path, pages.fingerprint));
       showSettings();
     }
-    if (pages.url(shown) && sheet.dataset.page !== String(shown)) void drawPage();
+    // the page the window was waiting for has landed, or the sheet on show is not
+    // the one on the canvas: draw it. This used to ask only whether the page on
+    // show had a picture and the canvas was of another page, so a sheet waiting
+    // for its second page was never drawn again and stayed on the side before
+    if (showKey() !== painted) void drawPage();
   };
 
   const answer = await modal({
