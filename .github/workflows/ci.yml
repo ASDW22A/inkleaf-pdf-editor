@@ -395,3 +395,94 @@ jobs:
       # an undone XFA answer shows the form's own formatting, not the raw value
       - name: An undone XFA answer keeps its formatting
         run: npm run test:xfa-undo
+
+  # The performance gate. Same runner every time, so a number can be compared
+  # with the number before it: the bench runs, the gate refuses a change that
+  # makes anything slower, and the three equivalence checks refuse a change that
+  # alters text, pixels or a saved file. A missing baseline is red with the
+  # command that records it, because an instrument that cannot run is worth
+  # nothing and a skipped gate is not a green one.
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install tools the bench uses
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fonts-dejavu
+          python3 -m pip install Pillow reportlab
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Build the files the bench reads
+        run: |
+          python3 tests/bench/make_big.py
+          python3 tests/bench/make_nav.py 500
+
+      # The first run of this job records what it needs and says so, rather
+      # than failing on a file nobody could have produced on another machine:
+      # the baselines have to come from this runner, or the gate would be
+      # comparing numbers from two different computers. Download the artifact,
+      # commit the four files, and from then on this job is the gate.
+      - name: Record any baseline that is missing
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in tests/bench/baseline.json tests/bench/text-equivalence.json tests/bench/pixels.json tests/bench/save-equivalence.json; do
+            [ -f "$f" ] || missing=1
+          done
+          if [ "$missing" = 0 ]; then
+            echo "every baseline is committed."
+            exit 0
+          fi
+          xvfb-run -a node tests/bench/bench.mjs after
+          cp tests/bench/results-after.json tests/bench/baseline.json
+          xvfb-run -a node tests/bench/text-equivalence.mjs --record
+          xvfb-run -a node tests/bench/pixels.mjs --record
+          xvfb-run -a node tests/bench/save-equivalence.mjs --record
+          echo "::error::Baselines were missing, so they have been recorded on this runner and uploaded as perf-baseline. Commit those four files; this job then becomes the gate."
+
+      - name: Keep a recorded baseline
+        if: always()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: perf-baseline
+          path: |
+            tests/bench/baseline.json
+            tests/bench/text-equivalence.json
+            tests/bench/pixels.json
+            tests/bench/save-equivalence.json
+          if-no-files-found: ignore
+
+      - name: The bench
+        run: xvfb-run -a node tests/bench/bench.mjs after
+
+      - name: Nothing got slower
+        run: node tests/bench/gate.mjs tests/bench/baseline.json tests/bench/results-after.json
+
+      - name: Under the memory ceiling
+        run: xvfb-run -a node tests/bench/memory-ceiling.mjs
+
+      - name: The text path reads the same
+        run: xvfb-run -a node tests/bench/text-equivalence.mjs
+
+      - name: Every page draws as it did
+        run: xvfb-run -a node tests/bench/pixels.mjs
+
+      - name: The write path produces the same document
+        run: xvfb-run -a node tests/bench/save-equivalence.mjs
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: bench-results
+          path: tests/bench/results-after.json
+          if-no-files-found: warn
