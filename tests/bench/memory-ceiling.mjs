@@ -59,8 +59,24 @@ await win.waitForFunction(() => {
   return !!first?.renderedKey;
 }, null, { timeout: 30000 });
 
+// What the viewer itself is holding, beside what the operating system sees:
+// the kept renders are counted in pixels, so four bytes each is their share,
+// and whatever is left over is the document and the libraries rather than our
+// canvases. Without this split a ceiling only says "too much", not where.
+const accounting = async () => win.evaluate(() => {
+  const viewer = window.__inkleaf.viewer;
+  const kept = viewer.kept;
+  return {
+    'kept renders (pages)': kept?.pages ?? null,
+    'kept renders (MB)': kept ? Math.round((kept.pixels * 4) / 1048576) : null,
+    'page views held': viewer.views.size,
+  };
+});
+
 const afterOpen = await memory();
+const openAccounting = await accounting();
 console.log(`  after opening ${path.basename(file)}: window ${afterOpen.renderer} MB, whole app ${afterOpen.whole} MB`);
+console.log(`    of which kept renders: ${openAccounting['kept renders (MB)'] ?? '—'} MB over ${openAccounting['kept renders (pages)'] ?? '—'} page(s)`);
 
 // read through the document, a screenful at a time, then come back to the start
 const pages = await win.evaluate(() => window.__inkleaf.getDoc().pages.length);
@@ -77,6 +93,9 @@ await win.evaluate(() => window.__inkleaf.viewer.scrollToPage(window.__inkleaf.g
 await win.waitForTimeout(800);
 
 const afterRead = await memory();
+const readAccounting = await accounting();
+console.log(`  after reading through: window ${afterRead.renderer} MB, whole app ${afterRead.whole} MB`);
+console.log(`    of which kept renders: ${readAccounting['kept renders (MB)'] ?? '—'} MB over ${readAccounting['kept renders (pages)'] ?? '—'} page(s)`);
 if (!afterRead.renderer || !afterRead.whole) {
   console.error(`\nthe memory reading came back empty (window ${afterRead.renderer} MB, whole app ${afterRead.whole} MB), so nothing was measured.`);
   process.exit(2);
@@ -88,6 +107,9 @@ const result = {
   'memory after open: whole app (MB)': afterOpen.whole,
   'memory after reading through: renderer (MB)': afterRead.renderer,
   'memory after reading through: whole app (MB)': afterRead.whole,
+  'kept renders after open (MB)': openAccounting['kept renders (MB)'],
+  'kept renders after reading (MB)': readAccounting['kept renders (MB)'],
+  'kept renders after reading (pages)': readAccounting['kept renders (pages)'],
   'ceiling: renderer (MB)': rendererCeiling,
   'ceiling: whole app (MB)': appCeiling,
   errors,
