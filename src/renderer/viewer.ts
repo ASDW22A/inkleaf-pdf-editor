@@ -1261,33 +1261,39 @@ export class Viewer extends EventTarget {
   }
 
   /**
-   * Draws the page after the one being read, into the kept renders, when there
+   * Draws the pages just ahead of the reader into the kept renders, when there
    * is nothing else to draw. A page turn is then a canvas put back rather than
    * a page read and painted: the page was drawn before it was asked for.
    *
-   * One page, and only when nothing on screen is waiting: work done in advance
-   * must never come before work the reader is waiting on. The page already
-   * behind is not drawn this way, because the reader was just on it and its
-   * render is kept already.
+   * Three pages ahead and one behind, because ahead is where reading goes and
+   * a turn back lands on a page whose render is usually kept already. One page
+   * per pass, nearest first, and only when nothing on screen is waiting: work
+   * done in advance must never come before work the reader is waiting on. The
+   * kept renders bound it themselves, so a long scroll cannot fill the memory
+   * with pages nobody has reached.
    */
   private async prefetch(): Promise<void> {
     const doc = this.doc;
     if (!doc || this.asked || this.arriving) return;
     if (!this.currentPageId) return;
-    const next = doc.pages[doc.pageIndex(this.currentPageId) + 1];
-    const view = next ? this.views.get(next.id) : null;
-    // a page beside this one is drawn anyway; one already drawn needs nothing
-    if (!next || !view || this.near.has(next.id) || view.renderedKey) return;
-    const vp = await this.ensurePage(view);
-    if (this.doc !== doc) return;
-    const ratio = this.sharpRatio(vp);
-    const key = this.sharpKey(view, vp, ratio);
-    if (this.prefetched === `${next.id}:${key}`) return;
-    this.prefetched = `${next.id}:${key}`;
-    const bake = this.bake(view);
-    const kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
-    if (!kept || this.doc !== doc) return;
-    this.kept.put(next.id, kept);
+    const here = doc.pageIndex(this.currentPageId);
+    for (const step of [1, 2, 3, -1]) {
+      const next = doc.pages[here + step];
+      const view = next ? this.views.get(next.id) : null;
+      // a page beside this one is drawn anyway; one already drawn needs nothing
+      if (!next || !view || this.near.has(next.id) || view.renderedKey) continue;
+      const vp = await this.ensurePage(view);
+      if (this.doc !== doc) return;
+      const ratio = this.sharpRatio(vp);
+      const key = this.sharpKey(view, vp, ratio);
+      if (this.prefetched === `${next.id}:${key}`) continue;
+      this.prefetched = `${next.id}:${key}`;
+      const bake = this.bake(view);
+      const kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
+      if (!kept || this.doc !== doc) return;
+      this.kept.put(next.id, kept);
+      return;
+    }
   }
 
   /**
