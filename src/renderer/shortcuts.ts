@@ -110,6 +110,28 @@ export function normalKey(key: string): string {
   return [...ordered, main.length === 1 ? main.toUpperCase() : main].join('+');
 }
 
+/**
+ * The letter a press stands for: the one the layout types, except where that
+ * letter is not a Latin one.
+ *
+ * A shortcut follows the letter the layout types, not the key's place on a
+ * QWERTY board. On a German keyboard the key that types z sits where a US
+ * keyboard has y, so reading the position made Ctrl+Z arrive as Ctrl+Y; on a
+ * French AZERTY the key that types a sits at Q, so Ctrl+A arrived as Ctrl+Q.
+ * Undo and select-all were broken for both, in 3.6.0.
+ *
+ * The exception is a key that types a letter which is not a Latin one: on an
+ * Arabic, Russian or Greek layout the Z key types a letter of that alphabet,
+ * and following the letter there would mean Ctrl+Z did nothing at all. Those
+ * keys, and only those, are read from the keyboard's own code - which is also
+ * what makes P for the pen work on an Arabic layout.
+ */
+export function letterOf(e: KeyboardEvent): string {
+  const typed = e.key;
+  if (/^Key[A-Z]$/.test(e.code) && /\p{L}/u.test(typed) && !/^[A-Za-z]$/.test(typed)) return e.code.slice(3);
+  return typed;
+}
+
 /** The shortcut a key press makes, written as normalKey writes it; '' for a modifier on its own. */
 export function keyOf(e: KeyboardEvent): string {
   if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Dead', 'Unidentified'].includes(e.key)) return '';
@@ -129,8 +151,11 @@ export function keyOf(e: KeyboardEvent): string {
   // letter comes from the keyboard's own code.
   let main = e.key;
   const command = isMac ? e.metaKey : e.ctrlKey;
+  // Digits under a modifier go by where they are, so Shift+1 is 1 and not "!".
   if (/^Digit\d$/.test(e.code) && (e.altKey || e.shiftKey || command || main.length !== 1)) main = e.code.slice(5);
-  else if (/^Key[A-Z]$/.test(e.code) && (e.altKey || command || main.length !== 1 || !/\p{L}/u.test(main))) main = e.code.slice(3);
+  // Letters go through one rule, plain or with a command key, so the two
+  // cannot drift apart (see letterOf).
+  else if (/^Key[A-Z]$/.test(e.code) && main.length === 1 && /\p{L}/u.test(main)) main = letterOf(e);
   if (main === ' ') main = 'Space';
   return normalKey([...mods, main].join('+'));
 }
