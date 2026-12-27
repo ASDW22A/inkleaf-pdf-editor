@@ -78,6 +78,40 @@ const openAccounting = await accounting();
 console.log(`  after opening ${path.basename(file)}: window ${afterOpen.renderer} MB, whole app ${afterOpen.whole} MB`);
 console.log(`    of which kept renders: ${openAccounting['kept renders (MB)'] ?? '—'} MB over ${openAccounting['kept renders (pages)'] ?? '—'} page(s)`);
 
+// The pages panel is where a thumbnail canvas per page lives, so it is opened
+// before reading through: a ceiling measured with the panel closed would miss
+// the one thing a reader with the sidebar open actually pays for. In some runs
+// the panel is already open at startup, so this waits for a thumbnail rather
+// than assuming it has to be opened, and it measures the thumbnails' own work
+// rather than the click.
+const thumbnails = async () => win.evaluate(() => {
+  const canvases = [...document.querySelectorAll('canvas.thumb-canvas')];
+  let bytes = 0;
+  for (const c of canvases) bytes += c.width * c.height * 4;
+  return {
+    'thumbnails in the panel': document.querySelectorAll('.thumb').length,
+    'thumbnail canvases (MB)': Math.round(bytes / 1048576),
+  };
+});
+
+let panelOpen = await win.evaluate(() => document.querySelectorAll('.thumb').length > 0);
+if (!panelOpen) {
+  const tab = win.locator('.side-tab[data-side="pages"]');
+  if (await tab.count()) {
+    await tab.first().click().catch(() => {});
+    await win.waitForSelector('.thumb', { timeout: 20000 }).catch(() => {});
+    panelOpen = await win.evaluate(() => document.querySelectorAll('.thumb').length > 0);
+  }
+}
+if (panelOpen) {
+  // thumbnails are drawn lazily as the panel is scrolled, so give it a moment
+  await win.waitForTimeout(1500);
+}
+const thumbsBefore = await thumbnails();
+const withPanel = await memory();
+console.log(`  pages panel ${panelOpen ? 'open' : 'could not be opened'}: ${thumbsBefore['thumbnails in the panel']} thumbnail(s), ${thumbsBefore['thumbnail canvases (MB)']} MB of thumbnail canvases, window now ${withPanel.renderer} MB`);
+if (!panelOpen) console.log('    (the panel could not be opened, so the thumbnails\' share is not measured in this run)');
+
 // read through the document, a screenful at a time, then come back to the start
 const pages = await win.evaluate(() => window.__inkleaf.getDoc().pages.length);
 const step = Math.max(1, Math.floor(pages / 25));
@@ -100,9 +134,13 @@ if (!afterRead.renderer || !afterRead.whole) {
   console.error(`\nthe memory reading came back empty (window ${afterRead.renderer} MB, whole app ${afterRead.whole} MB), so nothing was measured.`);
   process.exit(2);
 }
+const worst = [afterOpen, withPanel, afterRead].reduce((a, b) => (b.renderer > a.renderer ? b : a));
 const result = {
   file: path.basename(file),
   pages,
+  'thumbnails in the panel': thumbsBefore['thumbnails in the panel'],
+  'thumbnail canvases (MB)': thumbsBefore['thumbnail canvases (MB)'],
+  'window with the pages panel open (MB)': withPanel.renderer,
   'memory after open: renderer (MB)': afterOpen.renderer,
   'memory after open: whole app (MB)': afterOpen.whole,
   'memory after reading through: renderer (MB)': afterRead.renderer,
@@ -121,8 +159,8 @@ if (errors.length) {
   console.error(`\nthe app reported ${errors.length} error(s) while reading through the document`);
   process.exit(1);
 }
-if (afterRead.renderer > rendererCeiling || afterRead.whole > appCeiling) {
-  console.error(`\nover the ceiling: window ${afterRead.renderer}/${rendererCeiling} MB, whole app ${afterRead.whole}/${appCeiling} MB`);
+if (worst.renderer > rendererCeiling || worst.whole > appCeiling) {
+  console.error(`\nover the ceiling: window ${worst.renderer}/${rendererCeiling} MB, whole app ${worst.whole}/${appCeiling} MB`);
   process.exit(1);
 }
 console.log('\nunder the ceiling.');
