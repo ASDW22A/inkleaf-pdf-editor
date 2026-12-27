@@ -325,6 +325,63 @@ export function sheetCaption(sheet: (number | null)[]): string {
   return runs && pages.length > 1 ? `${pages[0]}–${pages[pages.length - 1]}` : pages.join(', ');
 }
 
+// --- remembered for the window itself ---------------------------------------------------
+
+/** The printer last printed to, and how far the preview was zoomed. */
+const LAST = 'inkleaf.printLast';
+
+interface LastUsed {
+  printer?: string;
+  zoom?: number;
+}
+
+function readLast(): LastUsed {
+  try {
+    const raw = localStorage.getItem(LAST);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as LastUsed;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    logCaught('print-layout.ts readLast', err);
+    return {};
+  }
+}
+
+/**
+ * The printer the last job went to. A person with two printers prints to the
+ * same one every day; the window opened on the system's default instead, so the
+ * choice was made again for every job and every session.
+ */
+export function rememberedPrinter(): string {
+  const name = readLast().printer;
+  return typeof name === 'string' ? name.slice(0, 200) : '';
+}
+
+export function rememberPrinter(name: string): void {
+  const key = String(name ?? '').trim().slice(0, 200);
+  if (!key) return;
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ ...readLast(), printer: key }));
+  } catch (err) {
+    logCaught('print-layout.ts rememberPrinter', err);
+  }
+}
+
+/** How far the preview was zoomed, 50 to 200; 100 when nothing was remembered. */
+export function rememberedZoom(): number {
+  const zoom = Number(readLast().zoom);
+  return Number.isFinite(zoom) && zoom >= 50 && zoom <= 200 ? zoom : 100;
+}
+
+export function rememberZoom(zoom: number): void {
+  if (!Number.isFinite(zoom) || zoom < 50 || zoom > 200) return;
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ ...readLast(), zoom: Math.round(zoom) }));
+  } catch (err) {
+    logCaught('print-layout.ts rememberZoom', err);
+  }
+}
+
 // --- remembered for each document -------------------------------------------------------
 
 const KEY = 'inkleaf.printSettings';

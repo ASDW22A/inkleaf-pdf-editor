@@ -14,7 +14,8 @@ import { pageRange } from './page-range';
 import { loadPdf, type PDFDocumentProxy } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
-  clampGrid, scaleFor as pageScale, scaledPages, usesInches, type PagePicture, type PrintSettings,
+  clampGrid, rememberPrinter, rememberZoom, rememberedPrinter, rememberedZoom, scaleFor as pageScale,
+  scaledPages, usesInches, type PagePicture, type PrintSettings,
 } from './print-layout';
 import { logCaught } from './debug-log';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
@@ -322,73 +323,87 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
   const root = document.createElement('div');
   root.id = 'print-root';
   const sizeRule = document.createElement('style');
+  // The job is sent from here, while the window is still open. A print that
+  // fails then says so in the window that asked for it, with the printer's own
+  // reason, instead of closing and leaving an error box behind it - which is
+  // what happened before: the window closed, the error appeared somewhere else,
+  // and every setting the person had chosen had to be made again.
+  const send = async (picked: Picked) => {
+    try {
+      const sizes = Array.from({ length: pages.total }, (_, i) => pages.size(i) ?? { w: 595, h: 842 });
+      const urls = Array.from({ length: pages.total }, (_, i) => picked.urls?.[i] ?? pages.url(i) ?? '');
+      const printing = picked.pages;
+      let paper: { w: number; h: number } | undefined;
+      // A file keeps every copy the window asked for. printToPDF has no copies of
+      // its own, so the pages go in as many times as the job asks; a printer is
+      // told the count and does the repeating itself.
+      const rounds = picked.toFile ? Math.max(1, picked.copies) : 1;
+      if (isPlain(picked.settings)) {
+        // each page on its own sheet, fitted to the paper
+        for (let round = 0; round < rounds; round++) {
+          for (const i of printing) root.append(h('img', { src: urls[i], alt: '', 'data-pages': String(i + 1) }));
+        }
+      } else {
+        // the pages laid out on sheets of the chosen paper, at print resolution
+        const plan = planSheets(printing, picked.settings, sizes);
+        const only = scaledPages(picked.settings, urls.length);
+        const pictures = await loadPictures(urls, sizes, printing, (n, total) => progress(n, total));
+        const canvas = document.createElement('canvas');
+        for (let round = 0; round < rounds; round++) {
+          for (const sheet of plan.sheets) {
+            drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
+            const url = URL.createObjectURL(await jpeg(canvas));
+            spare.push(url);
+            root.append(h('img', { src: url, alt: '', 'data-pages': sheet.filter((p) => p !== null).map((p) => p + 1).join(',') }));
+          }
+        }
+        canvas.width = canvas.height = 0;
+        paper = plan.paper;
+        // the paper size goes to the print dialog, so it starts on the right paper
+        sizeRule.textContent = `@media print { @page { size: ${paper.w}mm ${paper.h}mm; margin: 0; } }`;
+        document.head.append(sizeRule);
+      }
+      document.body.append(root);
+      await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
+      document.documentElement.classList.add('printing');
+      const duplexMode = bookletDuplex(picked.settings);
+      const job = {
+        ...(paper ? { widthMm: paper.w, heightMm: paper.h } : {}),
+        copies: picked.copies,
+        // how the sheet meets the printer's unprintable edges, and which way a
+        // both-sided job turns the sheet; both are the printer's own business
+        // unless the window was told otherwise
+        ...(picked.settings.pageScaling !== 'none' ? { marginType: picked.settings.pageScaling } : {}),
+        ...(duplexMode !== 'auto' ? { duplexMode } : {}),
+      };
+      const result = picked.toFile
+        ? await window.inkleaf.printToFile!({ ...job, name: doc.name })
+        : await window.inkleaf.print({
+          ...job,
+          ...(picked.deviceName ? { deviceName: picked.deviceName } : {}),
+          // one copy has nothing to collate; more than one does
+          ...(picked.copies > 1 ? { collate: picked.collate } : {}),
+        });
+      if (!result.ok && !/cancel/i.test(result.reason ?? '')) {
+        // a job that failed without a word is worse than a failed job: it is said
+        // here, with the printer's name, rather than the window closing as if the
+        // pages had gone to paper
+        throw new Error(result.reason
+          ? t('Printing didn’t work: {reason}', { reason: causeOf(result.reason) })
+          : t('{name} did not take the job and gave no reason. It may be offline, out of paper or busy, and the job is in its queue. You can also print to a file.', { name: picked.deviceName || t('The printer') }));
+      }
+    } finally {
+      // the window comes back whether the job went through or not
+      document.documentElement.classList.remove('printing');
+      root.replaceChildren();
+      sizeRule.remove();
+      spare.forEach((u) => URL.revokeObjectURL(u));
+      spare.length = 0;
+    }
+  };
   try {
     beforePreview?.();
-    const picked = await choosePages(doc, pages, shapes, async () => pages.load(await copy()), current, selected);
-    if (!picked) return;
-    rememberSettings(doc.path, pages.fingerprint, picked.settings);
-    const sizes = Array.from({ length: pages.total }, (_, i) => pages.size(i) ?? { w: 595, h: 842 });
-    const urls = Array.from({ length: pages.total }, (_, i) => picked.urls?.[i] ?? pages.url(i) ?? '');
-    const printing = picked.pages;
-    let paper: { w: number; h: number } | undefined;
-    // A file keeps every copy the window asked for. printToPDF has no copies of
-    // its own, so the pages go in as many times as the job asks; a printer is
-    // told the count and does the repeating itself.
-    const rounds = picked.toFile ? Math.max(1, picked.copies) : 1;
-    if (isPlain(picked.settings)) {
-      // each page on its own sheet, fitted to the paper
-      for (let round = 0; round < rounds; round++) {
-        for (const i of printing) root.append(h('img', { src: urls[i], alt: '', 'data-pages': String(i + 1) }));
-      }
-    } else {
-      // the pages laid out on sheets of the chosen paper, at print resolution
-      const plan = planSheets(printing, picked.settings, sizes);
-      const only = scaledPages(picked.settings, urls.length);
-      const pictures = await loadPictures(urls, sizes, printing, (n, total) => progress(n, total));
-      const canvas = document.createElement('canvas');
-      for (let round = 0; round < rounds; round++) {
-        for (const sheet of plan.sheets) {
-          drawSheet(canvas, plan, sheet, picked.settings, only, DPI, (p) => pictures[p]);
-          const url = URL.createObjectURL(await jpeg(canvas));
-          spare.push(url);
-          root.append(h('img', { src: url, alt: '', 'data-pages': sheet.filter((p) => p !== null).map((p) => p + 1).join(',') }));
-        }
-      }
-      canvas.width = canvas.height = 0;
-      paper = plan.paper;
-      // the paper size goes to the print dialog, so it starts on the right paper
-      sizeRule.textContent = `@media print { @page { size: ${paper.w}mm ${paper.h}mm; margin: 0; } }`;
-      document.head.append(sizeRule);
-    }
-    document.body.append(root);
-    await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
-    document.documentElement.classList.add('printing');
-    const duplexMode = bookletDuplex(picked.settings);
-    const job = {
-      ...(paper ? { widthMm: paper.w, heightMm: paper.h } : {}),
-      copies: picked.copies,
-      // how the sheet meets the printer's unprintable edges, and which way a
-      // both-sided job turns the sheet; both are the printer's own business
-      // unless the window was told otherwise
-      ...(picked.settings.pageScaling !== 'none' ? { marginType: picked.settings.pageScaling } : {}),
-      ...(duplexMode !== 'auto' ? { duplexMode } : {}),
-    };
-    const result = picked.toFile
-      ? await window.inkleaf.printToFile!({ ...job, name: doc.name })
-      : await window.inkleaf.print({
-        ...job,
-        ...(picked.deviceName ? { deviceName: picked.deviceName } : {}),
-        // one copy has nothing to collate; more than one does
-        ...(picked.copies > 1 ? { collate: picked.collate } : {}),
-      });
-    if (!result.ok && !/cancel/i.test(result.reason ?? '')) {
-      // a job that failed without a word is worse than a failed job: it is said
-      // here, with the printer's name, rather than the window closing as if the
-      // pages had gone to paper
-      throw new Error(result.reason
-        ? t('Printing didn’t work: {reason}', { reason: causeOf(result.reason) })
-        : t('{name} did not take the job and gave no reason. It may be offline, out of paper or busy, and the job is in its queue. You can also print to a file.', { name: picked.deviceName || t('The printer') }));
-    }
+    await choosePages(doc, pages, shapes, async () => pages.load(await copy()), current, selected, send);
   } finally {
     document.documentElement.classList.remove('printing');
     root.remove();
@@ -398,14 +413,6 @@ async function printPages(doc: EditorDoc, progress: (done: number, total: number
     pages.release();
   }
 }
-
-/**
- * Which way the printer turns the sheet for these settings. A booklet is only
- * foldable if both sides are printed and the sheet is turned on its short edge,
- * so that is asked for whatever the printer's own default is: the imposition
- * puts the second half of the pages on the back, and a one-sided job puts them
- * on sheets of their own, in an order nothing can be folded out of.
- */
 export function bookletDuplex(s: PrintSettings): PrintSettings['duplex'] {
   return s.booklet ? 'short' : s.duplex;
 }
@@ -489,6 +496,9 @@ async function choosePages(
   prepare: () => Promise<void>,
   current: number,
   selected: number[] = [],
+  /** Sends the job. It runs while this window is open, so a failure can be said
+   * here, in the window that asked for it, and the person's settings stay. */
+  send?: (picked: Picked) => Promise<void>,
 ): Promise<Picked | null> {
   // how many pages there are: the document's own count until the copy says otherwise
   const total = () => pages.total || doc.pages.length;
@@ -516,6 +526,8 @@ async function choosePages(
     return job;
   };
   let shown = Math.max(0, Math.min(total() - 1, current));
+  /** The job this window sent, when it sent one itself. */
+  let pickedOut: Picked | null = null;
   // A laid-out job is previewed a sheet at a time, not a page at a time: the
   // picture on screen is a sheet, so the counter, the arrows and the slider
   // count sheets. `shown` stays the page drawn, and is the first page of the
@@ -555,15 +567,17 @@ async function choosePages(
   const pager = h('div', { class: 'print-pager' }, previous, counter, next);
   // How much of the pane the page fills. 100% is the page fitted to the pane,
   // as it has always been drawn; the rest zoom around that.
-  let zoom = 100;
+  let zoom = rememberedZoom();
   // Two percents live in this window and they are not the same thing: this one
   // only makes the preview bigger, and the Scale in the settings column is what
   // the page is printed at. They were both called Zoom.
   const zoomPick = h('select', { class: 'field-input print-zoom', 'aria-label': t('Preview zoom') },
     ...[50, 75, 100, 125, 150, 200].map((z) => new Option(`${shownNumber(z)}٪`, String(z)))) as HTMLSelectElement;
-  zoomPick.value = '100';
+  zoomPick.value = String(zoom);
   zoomPick.addEventListener('change', () => {
     zoom = Math.max(50, Math.min(200, Number(zoomPick.value) || 100));
+    // the preview is opened at the size it was last left at, as the window is
+    rememberZoom(zoom);
     void drawPage();
   });
   const zoomRow = h('label', { class: 'print-row print-zoom-row' }, h('span', { class: 'print-row-label' }, t('Preview zoom')), h('span', { class: 'print-row-controls' }, zoomPick));
@@ -899,9 +913,13 @@ async function choosePages(
       // of it, so the printer was drawn as "Inkleaf Fake Printer (defau".
       printerSelect.append(new Option(one.isDefault ? `✓ ${shown}` : shown, one.name));
     }
-    const usual = list.find((one) => one.isDefault) ?? list[0];
+    // the printer the last job went to, if this machine still has it; else the
+    // system's default, else the first one it lists
+    const last = rememberedPrinter();
+    const usual = list.find((one) => one.name === last) ?? list.find((one) => one.isDefault) ?? list[0];
     printerSelect.value = usual.name;
     deviceName = usual.name;
+    rememberPrinter(deviceName);
     showPrinterName();
     showPrinterState(usual.status);
     void readPrinterSettings(deviceName);
@@ -960,6 +978,7 @@ async function choosePages(
   };
   printerSelect.addEventListener('change', () => {
     deviceName = printerSelect.value;
+    rememberPrinter(deviceName);
     showPrinterName();
     showPrinterState(known.get(deviceName)?.status ?? 0);
     void readPrinterSettings(deviceName, true);
@@ -1115,7 +1134,9 @@ async function choosePages(
     h('label', {}, h('span', {}, t('Left')), mLeft), h('label', {}, h('span', {}, t('Right')), mRight), unit);
   const reset = h('button', { class: 'btn small print-reset', type: 'button' }, t('Reset'));
   const previewSize = h('p', { class: 'field-hint print-paper-note' });
-  const error = h('p', { class: 'field-error' });
+  // the window's own line for a job that did not go through: its own class, so
+  // it is not mistaken for the page range's error beside it
+  const error = h('p', { class: 'field-error print-error' });
 
   const inches = () => usesInches(settings.paper === 'auto' ? local : settings.paper);
   const toShown = (mm: number) => (inches() ? Math.round((mm / 25.4) * 100) / 100 : Math.round(mm * 10) / 10);
@@ -1449,6 +1470,34 @@ async function choosePages(
         }
         return false;
       }
+      // Everything is chosen and every page is made: this is the job. It goes
+      // out from here, while the window is still on screen, so a printer that
+      // refuses it says so in the window that asked - with the person's paper,
+      // their copies and their printer still in front of them.
+      const pickedJob: Picked = {
+        pages: chosen,
+        settings: { ...settings },
+        deviceName,
+        copies: Math.max(1, Math.min(999, Math.round(numberIn(copies, 1)))),
+        collate,
+        toFile,
+        urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => (chosen.includes(i) ? tonerUrl(toner, i).catch(() => '') : Promise.resolve('')))),
+      };
+      if (send) {
+        error.textContent = '';
+        try {
+          await send(pickedJob);
+        } catch (err) {
+          // the window stays open, and says what the printer said
+          error.textContent = err instanceof Error ? err.message : String(err);
+          error.scrollIntoView({ block: 'nearest' });
+          waitingToPrint = false;
+          showProgress();
+          return false;
+        }
+        rememberSettings(doc.path, pages.fingerprint, pickedJob.settings);
+      }
+      pickedOut = pickedJob;
       return true;
     },
     onOpen: (_close, own) => {
@@ -1474,17 +1523,19 @@ async function choosePages(
   pages.stopped = true;
   waitingToPrint = false;
   drawing++;
-  return answer === 'print'
-    ? {
-        pages: chosen,
-        settings: { ...settings },
-        deviceName,
-        copies: Math.max(1, Math.min(999, Math.round(numberIn(copies, 1)))),
-        collate,
-        toFile,
-        urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => (chosen.includes(i) ? tonerUrl(toner, i).catch(() => '') : Promise.resolve('')))),
-      }
-    : null;
+  // a job that was already sent is not sent again; a window that closed without
+  // one (the phone path, or a caller that sends for itself) still answers with it
+  if (answer !== 'print') return null;
+  if (pickedOut) return pickedOut;
+  return {
+    pages: chosen,
+    settings: { ...settings },
+    deviceName,
+    copies: Math.max(1, Math.min(999, Math.round(numberIn(copies, 1)))),
+    collate,
+    toFile,
+    urls: toner === 'off' ? undefined : await Promise.all(Array.from({ length: total() }, (_, i) => (chosen.includes(i) ? tonerUrl(toner, i).catch(() => '') : Promise.resolve('')))),
+  };
 }
 
 /** For tests and the curious: the paper sizes InkLeaf knows, in millimetres. */

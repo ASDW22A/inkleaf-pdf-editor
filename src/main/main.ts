@@ -1562,6 +1562,14 @@ function registerIpc() {
       // a wide sheet is given as upright paper turned sideways, as printers expect
       ...(width && height ? { pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape: width > height } : {}),
     };
+    // A fake printer that refuses the job, so the window's own answer to a
+    // printer that did not print can be driven without a printer: the reason is
+    // whatever the variable holds.
+    const fakeFailure = !app.isPackaged ? String(process.env.INKLEAF_FAKE_PRINTER_FAIL ?? '').trim() : '';
+    if (fakeFailure) {
+      resolve({ ok: false, reason: fakeFailure });
+      return;
+    }
     const fake = fakePrinterFile();
     if (fake) {
       // what reached the printer, page by page: the sheets the window drew are
@@ -1612,6 +1620,15 @@ function registerIpc() {
       if (picked.canceled || !picked.filePath) return { ok: false, reason: 'cancelled' };
       target = picked.filePath.toLowerCase().endsWith('.pdf') ? picked.filePath : `${picked.filePath}.pdf`;
     }
+    // The folder is made before a page is printed: a destination that cannot be
+    // written to is said now, with the reason, instead of after the whole job
+    // has been drawn and then thrown away.
+    try {
+      await fs.mkdir(path.dirname(target), { recursive: true });
+    } catch (err) {
+      logCaught('main.ts printToFile folder', err);
+      return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
     try {
       const data = await event.sender.printToPDF({
         printBackground: true,
@@ -1624,7 +1641,6 @@ function registerIpc() {
         // the window's own @page rule is the paper it drew on
         preferCSSPageSize: true,
       });
-      await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(target, data);
       return { ok: true, path: target };
     } catch (err) {
