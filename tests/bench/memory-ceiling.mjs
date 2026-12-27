@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The memory ceiling: open a long document, read through it the way a person
+// does, and fail if the app is still holding more than its budget. This is the
+// instrument that keeps a render cache honest: keeping pages has to stay inside
+// a ceiling, not just make scrolling faster.
+//
+//   python3 tests/bench/make_nav.py 500
+//   xvfb-run -a node tests/bench/memory-ceiling.mjs [file]
+//
+// Ceilings come from the plan: 400 MB for the window, 700 MB for the whole app
+// on a 500-page file. Override with CEILING_RENDERER_MB and CEILING_APP_MB while
+// a change is being tuned; the committed defaults are what CI enforces.
+
+import { _electron as electron } from 'playwright-core';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const file = process.argv[2] ?? path.join(root, 'tests', 'bench', 'nav.pdf');
+const rendererCeiling = Number(process.env.CEILING_RENDERER_MB ?? 400);
+const appCeiling = Number(process.env.CEILING_APP_MB ?? 700);
+
+if (!fs.existsSync(file)) {
+  console.error(`${file} is missing. Run: python3 tests/bench/make_nav.py 500`);
+  process.exit(2);
+}
+
+const app = await electron.launch({
+  args: ['--no-sandbox', root],
+  cwd: root,
+  env: { ...process.env, INKLEAF_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-mem-')) },
+});
+const win = await app.firstWindow();
+const errors = [];
+win.on('pageerror', (e) => errors.push(e.message));
+win.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await win.setViewportSize({ width: 1440, height: 900 });
+await win.waitForFunction(() => !!window.__inkleaf, null, { timeout: 60000 });
+await win.evaluate(() => window.__inkleaf.autosave.setEnabled(false));
+
+const memory = async () => {
+  const metrics = await app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, mb: Math.round((m.memory?.workingSetSize ?? 0) / 1024) })));
+  return {
+    renderer: metrics.filter((m) => m.type === 'Tab').reduce((a, m) => a + m.mb, 0),
+    whole: metrics.reduce((a, m) => a + m.mb, 0),
+  };
+};
+
+await app.evaluate(({ BrowserWindow }, f) => {
+  const fsm = process.mainModule.require('node:fs');
+  BrowserWindow.getAllWindows()[0].webContents.send('open-file', { path: f, name: 'nav.pdf', data: new Uint8Array(fsm.readFileSync(f)) });
+}, file);
+await win.waitForFunction(() => window.__inkleaf.tabCount() === 1, null, { timeout: 60000 });
+await win.waitForFunction(() => {
+  const { viewer, getDoc } = window.__inkleaf;
+  const first = getDoc() && viewer.views.get(getDoc().pages[0].id);
+  return !!first?.renderedKey;
+}, null, { timeout: 30000 });
+
+const afterOpen = await memory();
+console.log(`  after opening ${path.basename(file)}: window ${afterOpen.renderer} MB, whole app ${afterOpen.whole} MB`);
+
+// read through the document, a screenful at a time, then come back to the start
+const pages = await win.evaluate(() => window.__inkleaf.getDoc().pages.length);
+const step = Math.max(1, Math.floor(pages / 25));
+for (let i = 0; i < pages; i += step) {
+  await win.evaluate((index) => {
+    const { viewer, getDoc } = window.__inkleaf;
+    const doc = getDoc();
+    viewer.scrollToPage(doc.pages[Math.min(index, doc.pages.length - 1)].id);
+  }, i);
+  await win.waitForTimeout(350);
+}
+await win.evaluate(() => window.__inkleaf.viewer.scrollToPage(window.__inkleaf.getDoc().pages[0].id));
+await win.waitForTimeout(800);
+
+const afterRead = await memory();
+const result = {
+  file: path.basename(file),
+  pages,
+  'memory after open: renderer (MB)': afterOpen.renderer,
+  'memory after open: whole app (MB)': afterOpen.whole,
+  'memory after reading through: renderer (MB)': afterRead.renderer,
+  'memory after reading through: whole app (MB)': afterRead.whole,
+  'ceiling: renderer (MB)': rendererCeiling,
+  'ceiling: whole app (MB)': appCeiling,
+  errors,
+};
+console.log(JSON.stringify(result, null, 2));
+await app.evaluate(({ app: electronApp }) => electronApp.exit(0));
+
+if (errors.length) {
+  console.error(`\nthe app reported ${errors.length} error(s) while reading through the document`);
+  process.exit(1);
+}
+if (afterRead.renderer > rendererCeiling || afterRead.whole > appCeiling) {
+  console.error(`\nover the ceiling: window ${afterRead.renderer}/${rendererCeiling} MB, whole app ${afterRead.whole}/${appCeiling} MB`);
+  process.exit(1);
+}
+console.log('\nunder the ceiling.');

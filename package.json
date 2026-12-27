@@ -25,6 +25,8 @@
     "i18n": "node scripts/i18n.mjs",
     "test": "node scripts/build.mjs && node tests/smoke.mjs",
     "test:core": "cd core && cargo test",
+    "test:memory-ceiling": "node scripts/build.mjs && xvfb-run -a node tests/bench/memory-ceiling.mjs",
+    "bench:gate": "node tests/bench/gate.mjs tests/bench/baseline.json tests/bench/results-after.json",
     "test:formcalc": "node tests/formcalc.mjs",
     "test:debuglog": "node --experimental-strip-types tests/debug-log.mjs",
     "test:keyboard": "esbuild tests/keyboard.mjs --bundle --platform=node --format=esm --log-level=error --outfile=node_modules/.test-build/keyboard.mjs && node node_modules/.test-build/keyboard.mjs",
