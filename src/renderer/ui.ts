@@ -422,7 +422,11 @@ export function modal(options: ModalOptions): Promise<string> {
         geometry = measure();
         paint();
       }
-      (firstField(dialog) ?? footer.querySelector<HTMLElement>('.btn-primary') ?? footer.querySelector<HTMLElement>('button'))?.focus();
+      // A dialog that knows where the cursor belongs says so, and that wins over
+      // the first field it would otherwise pick: the print window's first typing
+      // box is Copies, which is not what a person opens it to type in.
+      const asked = dialog.querySelector<HTMLElement>('[data-autofocus]');
+      (asked ?? firstField(dialog) ?? footer.querySelector<HTMLElement>('.btn-primary') ?? footer.querySelector<HTMLElement>('button'))?.focus();
     });
   });
 }

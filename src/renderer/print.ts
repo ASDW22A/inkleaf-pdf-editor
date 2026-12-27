@@ -1240,6 +1240,10 @@ async function choosePages(
     summary: (value) => t('{count, plural, one {# page will print.} other {# pages will print.}}', { count: value.count }),
     onChange: () => update(),
   });
+  // The cursor starts in the pages field, not in Copies: the first typing box in
+  // the window used to be the copy count, so a typed page range landed there and
+  // Enter sent the job with three copies of everything.
+  (range.el.querySelector('.page-range-field') as HTMLElement | null)?.setAttribute('data-autofocus', '');
   const update = () => {
     error.textContent = '';
     chosen = range.value().pages;

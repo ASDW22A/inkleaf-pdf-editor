@@ -3830,6 +3830,10 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
      left-to-right field would show as "٣-١" unless the field overrides it */
   direction: ltr; unicode-bidi: isolate-override;
 }
+/* a field waiting for its choice to be made: readable, and ready to take the
+   cursor that would make it */
+.page-range-field-idle { opacity: .55; }
+.page-range-field-idle:focus { opacity: 1; }
 .page-range-sample { margin: 0; font-size: 11.5px; line-height: 1.5; }
 .page-range-row { display: grid; gap: 4px; font-size: 13px; }
 .page-range-subset { inline-size: 100%; min-inline-size: 0; }
