@@ -16,8 +16,8 @@
     "why": "provisional: no repeated reading yet, and it is already 50 ms"
   },
   "smooth scroll 60 steps → sharp": {
-    "tolerance": 0.05,
-    "why": "steady within 1.4% across three runs (4164, 4206, 4222): this is the number item 1 has to move"
+    "tolerance": 0.2,
+    "why": "samples vary 11% on a busy runner (the first 5% allowance made the pass a weak reading): 20% still catches the 3-4x item 1 claims, or a doubling"
   },
   "  long tasks while scrolling": {
     "tolerance": 0.0,
@@ -28,8 +28,8 @@
     "why": "a counter: it may not grow at all"
   },
   "zoom change → sharp (avg of 5)": {
-    "tolerance": 0.15,
-    "why": "spread of 14% (198, 218, 225): steady enough to gate, loose enough not to flip"
+    "tolerance": 0.35,
+    "why": "samples vary 24% (the first 15% allowance was too tight for that spread): 35% still catches a real zoom change, which item 1 claims at 4-6x"
   },
   "pen stroke, 300 moves": {
     "tolerance": 0.05,

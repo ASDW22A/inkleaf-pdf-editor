@@ -45,6 +45,13 @@ const KEEP_RENDERS = 60;
 // one step: a canvas this much larger than the page needs would cost more memory
 // than the redraw it saves.
 const ADOPT_WASTE = 1.6;
+// Drawing pages ahead is background work, and it must never compete with the
+// thing the reader is doing. Typing is the case that matters: the inline editor
+// is a textarea, and a keystroke path that has to wait behind a page render
+// shows up as typing that feels heavy. So no prefetch while text is being
+// edited, none within this long of a keystroke, and no more than one page per
+// quiet period.
+const PREFETCH_QUIET_MS = 300;
 
 function blankCanvas(cls: string) {
   const c = document.createElement('canvas');
@@ -579,6 +586,10 @@ export class Viewer extends EventTarget {
   private lastScroll = 0;
   /** When the zoom last changed, for the sharp-render settle above. */
   private lastZoom = 0;
+  /** When a key was last pressed anywhere in the window (see PREFETCH_QUIET_MS). */
+  private lastKeystroke = 0;
+  /** When a page was last drawn in advance (see PREFETCH_QUIET_MS). */
+  private lastPrefetchAt = 0;
   /** Page tops in document order, for finding the current page quickly. */
   private offsets: number[] = [];
   private offsetsValid = false;
@@ -614,6 +625,12 @@ export class Viewer extends EventTarget {
       }
       this.scheduleRender(0);
     }, { root: container, rootMargin: '400px 0px' });
+
+    // any key at all, capture phase, so it counts whatever has focus: the
+    // inline editor, a form field, or the page itself
+    window.addEventListener('keydown', () => {
+      this.lastKeystroke = performance.now();
+    }, { capture: true, passive: true });
 
     container.addEventListener('scroll', () => {
       this.lastScroll = performance.now();
@@ -1359,6 +1376,30 @@ export class Viewer extends EventTarget {
     const doc = this.doc;
     if (!doc || this.asked || this.arriving) return;
     if (!this.currentPageId) return;
+    // never while someone is typing: the page ahead can wait, the keystroke
+    // cannot. An open inline editor is a textarea holding focus, and a key
+    // pressed a moment ago counts even after focus has moved on.
+    const active = document.activeElement as HTMLElement | null;
+    const editing = !!active && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || active.isContentEditable);
+    const sinceKey = performance.now() - this.lastKeystroke;
+    if (editing) {
+      // a slow trickle rather than a 300 ms loop: while the editor is open this
+      // pass would otherwise come back twenty times a second to find nothing
+      this.scheduleRender(1000);
+      return;
+    }
+    if (sinceKey < PREFETCH_QUIET_MS) {
+      this.scheduleRender(PREFETCH_QUIET_MS - sinceKey);
+      return;
+    }
+    // one page per quiet period, so a long scroll cannot turn background work
+    // into a queue of renders that the next keystroke has to wait behind
+    const sincePrefetch = performance.now() - this.lastPrefetchAt;
+    if (sincePrefetch < PREFETCH_QUIET_MS) {
+      this.scheduleRender(PREFETCH_QUIET_MS - sincePrefetch + 5);
+      return;
+    }
+    this.lastPrefetchAt = performance.now();
     const here = doc.pageIndex(this.currentPageId);
     for (const step of [1, 2, 3, -1]) {
       const next = doc.pages[here + step];

@@ -472,15 +472,19 @@ jobs:
         run: node tests/bench/gate.mjs --baseline tests/bench/baseline.json --run tests/bench/results-after1.json,tests/bench/results-after2.json,tests/bench/results-after3.json
 
       - name: Under the memory ceiling
+        if: always()
         run: xvfb-run -a node tests/bench/memory-ceiling.mjs
 
       - name: The text path reads the same
+        if: always()
         run: xvfb-run -a node tests/bench/text-equivalence.mjs
 
       - name: Every page draws as it did
+        if: always()
         run: xvfb-run -a node tests/bench/pixels.mjs
 
       - name: The write path produces the same document
+        if: always()
         run: xvfb-run -a node tests/bench/save-equivalence.mjs
 
       - name: Keep the numbers
