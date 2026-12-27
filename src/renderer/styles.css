@@ -3126,7 +3126,9 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-page-number { width: 3.6em; min-width: 3.6em; text-align: center; padding-block: 2px; padding-inline: 2px; font-variant-numeric: tabular-nums; }
 .print-of { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .print-total { font-weight: 650; color: var(--ink); }
-.print-slider { width: 100%; accent-color: var(--accent); }
+/* the slider stops short of the pane on both sides: run edge to edge, its thumb
+   sat on the dialog's own edge and read as if it had been pushed out of it */
+.print-slider { width: calc(100% - 6px); margin-inline: 3px; accent-color: var(--accent); }
 [dir="rtl"] .print-prev .icon, [dir="rtl"] .print-next .icon { transform: scaleX(-1); }
 .print-options { display: flex; flex-direction: column; gap: 10px; overflow: hidden auto; min-height: 0; padding-block-start: 7px; }
 .print-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13.5px; }
