@@ -27,6 +27,7 @@
     "test:core": "cd core && cargo test",
     "test:memory-ceiling": "node scripts/build.mjs && xvfb-run -a node tests/bench/memory-ceiling.mjs",
     "bench:gate": "node tests/bench/gate.mjs tests/bench/baseline.json tests/bench/results-after.json",
+    "bench:laptop": "node tests/bench/laptop.mjs",
     "bench:text": "xvfb-run -a node tests/bench/text-equivalence.mjs",
     "bench:pixels": "xvfb-run -a node tests/bench/pixels.mjs",
     "bench:save": "xvfb-run -a node tests/bench/save-equivalence.mjs",
