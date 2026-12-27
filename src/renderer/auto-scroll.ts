@@ -12,6 +12,8 @@ const DEAD_ZONE = 12;
 const FULL_SPEED = 160;
 /** Top speed, in CSS pixels per frame at 60 frames a second. */
 const MAX_SPEED = 18;
+/** The class on the scroller while the page is actually moving, not only on. */
+const MOVING = 'auto-scrolling-moving';
 
 export interface AutoScroll {
   /** Stops it. Safe to call twice. */
@@ -30,6 +32,7 @@ export interface AutoScroll {
 export function startAutoScroll(scroller: HTMLElement, x: number, y: number): AutoScroll {
   let at = { x, y };
   let speed = { x: 0, y: 0 };
+  let moving = false;
   let frame = 0;
   let stopped = false;
 
@@ -40,9 +43,18 @@ export function startAutoScroll(scroller: HTMLElement, x: number, y: number): Au
     return Math.sign(offset) * reach * reach * MAX_SPEED;
   };
 
+  // the pointer says which of the two states the page is in: in your hand, or
+  // moving under it. Only the change is written, once per change, not per frame.
+  const setMoving = (now: boolean) => {
+    if (now === moving) return;
+    moving = now;
+    scroller.classList.toggle(MOVING, now);
+  };
+
   const step = () => {
     if (stopped) return;
     speed = { x: rate(at.x - x), y: rate(at.y - y) };
+    setMoving(speed.x !== 0 || speed.y !== 0);
     if (speed.x) scroller.scrollLeft += speed.x;
     if (speed.y) scroller.scrollTop += speed.y;
     frame = requestAnimationFrame(step);
@@ -72,6 +84,7 @@ export function startAutoScroll(scroller: HTMLElement, x: number, y: number): Au
     window.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('pointerdown', onDown, true);
     window.removeEventListener('keydown', onKey, true);
+    scroller.classList.remove(MOVING);
     scroller.classList.remove('auto-scrolling');
   };
 

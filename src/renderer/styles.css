@@ -961,6 +961,13 @@ html[data-theme='dark'] .btn:not(.btn-ghost):disabled { background: var(--desk);
 .viewport[data-hover="turn"] { cursor: url("assets/rotate-cursor.svg") 12 12, grab; }
 .viewport[data-tool="hand"] .page, .viewport[data-tool="hand"] { cursor: grab; }
 .viewport.panning, .viewport.panning .page { cursor: grabbing; }
+/* The middle-button scroll (auto-scroll.ts) is a drag too, and the pointer says
+   so: an open hand from the click, so the page is in your hand before anything
+   moves, and the fist while it is moving, so the movement is not a surprise.
+   Every part of the page is covered, because the pointer stays where the click
+   landed while the pages travel under it. */
+.viewport.auto-scrolling, .viewport.auto-scrolling * { cursor: grab; }
+.viewport.auto-scrolling-moving, .viewport.auto-scrolling-moving * { cursor: grabbing; }
 .viewport[data-tool="text"] .page { cursor: text; }
 .viewport[data-tool="edit-text"] .page { cursor: text; }
 .viewport[data-tool="eraser"] .page { cursor: cell; }
