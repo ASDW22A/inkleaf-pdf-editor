@@ -40,6 +40,11 @@ const KEEP_PREVIEWS = 40;
 const KEEP_PIXELS = 16_000_000;
 // and never more pages than this, however small the window is
 const KEEP_RENDERS = 60;
+// A page that was drawn at a higher zoom is still sharp enough to stand in for
+// the page one zoom step down, so it is put back instead of drawn again. Only
+// one step: a canvas this much larger than the page needs would cost more memory
+// than the redraw it saves.
+const ADOPT_WASTE = 1.6;
 
 function blankCanvas(cls: string) {
   const c = document.createElement('canvas');
@@ -85,21 +90,6 @@ class KeptRenders {
     return this.held;
   }
 
-  /** Takes the render kept for a page, if it was made for the key the page is at now. */
-  take(pageId: string, key: string): KeptRender | null {
-    const kept = this.byPage.get(pageId);
-    if (!kept) return null;
-    // it belongs to the page again: the page keeps it, or hands it back
-    this.byPage.delete(pageId);
-    this.held -= kept.pixels;
-    if (kept.key !== key) {
-      // drawn for another zoom, rotation or set of marks: no use now
-      release(kept.canvas);
-      return null;
-    }
-    return kept;
-  }
-
   /**
    * Takes whatever is kept for a page, whatever zoom it was drawn for. The
    * caller decides what it is good for: a render made at another zoom cannot
@@ -109,6 +99,28 @@ class KeptRenders {
   takeNearest(pageId: string): KeptRender | null {
     const kept = this.byPage.get(pageId);
     if (!kept) return null;
+    this.byPage.delete(pageId);
+    this.held -= kept.pixels;
+    return kept;
+  }
+
+  /**
+   * Takes a render kept for a page that is at least as sharp as the page needs
+   * now, whatever zoom it was drawn at, as long as only the zoom differs (same
+   * rotation, same marks behind) and it is not wasteful to use it.
+   *
+   * This is what makes a zoom step cheaper than a redraw: the page one step
+   * down needs fewer pixels than were painted for it, and every layer of a page
+   * is stretched to the page box by CSS, so a larger canvas is the same page,
+   * only sharper than it had to be.
+   */
+  takeAtLeast(pageId: string, key: string, minWidth: number, minHeight: number): KeptRender | null {
+    const kept = this.byPage.get(pageId);
+    if (!kept) return null;
+    const suffix = (k: string) => k.split(':').slice(1).join(':');
+    if (suffix(kept.key) !== suffix(key)) return null;
+    if (kept.canvas.width < minWidth || kept.canvas.height < minHeight) return null;
+    if (kept.canvas.width > minWidth * ADOPT_WASTE || kept.canvas.height > minHeight * ADOPT_WASTE) return null;
     this.byPage.delete(pageId);
     this.held -= kept.pixels;
     return kept;
@@ -456,7 +468,7 @@ export class PageView {
   }
 
   /** Puts a kept render back on the page, as the page was when it was drawn. */
-  adoptSharp(kept: KeptRender): boolean {
+  adoptSharp(kept: KeptRender, asKey?: string): boolean {
     // a canvas that has been freed holds nothing to put back
     if (!kept.canvas.width || !kept.canvas.height) return false;
     this.cancelRender();
@@ -465,7 +477,9 @@ export class PageView {
     this.base = kept.canvas;
     this.pixelRatio = kept.ratio;
     this.bakedHighlights = kept.baked;
-    this.renderedKey = kept.key;
+    // a render adopted from a higher zoom is recorded under the key this page is
+    // at now: it is sharp enough for it, so it must not be drawn again
+    this.renderedKey = asKey ?? kept.key;
     return true;
   }
 
@@ -1299,8 +1313,18 @@ export class Viewer extends EventTarget {
     for (const view of pages) {
       if (view.renderedKey) continue;
       const vp = await this.ensurePage(view);
-      const kept = this.kept.take(view.ref.id, this.sharpKey(view, vp, this.sharpRatio(vp)));
-      if (!kept || !view.adoptSharp(kept)) continue;
+      const ratio = this.sharpRatio(vp);
+      const key = this.sharpKey(view, vp, ratio);
+      // the render made at this zoom if there is one, and otherwise one drawn a
+      // step up: it is still sharper than this page needs, and putting it back
+      // is cheaper than drawing the same page again. take() would free a render
+      // it cannot use, so the search goes through takeAtLeast, which keeps it.
+      const kept = this.kept.takeAtLeast(view.ref.id, key, Math.floor(vp.width * ratio), Math.floor(vp.height * ratio));
+      if (!kept) continue;
+      if (!view.adoptSharp(kept, key)) {
+        release(kept.canvas);
+        continue;
+      }
       if (view.ref.id === this.asked) this.asked = null;
       if (this.textSelectable) view.layOutText(vp);
       if (this.near.has(view.ref.id)) {
