@@ -40,6 +40,18 @@ const KEEP_PREVIEWS = 40;
 const KEEP_PIXELS = 16_000_000;
 // and never more pages than this, however small the window is
 const KEEP_RENDERS = 60;
+// A page that was drawn at a higher zoom is still sharp enough to stand in for
+// the page one zoom step down, so it is put back instead of drawn again. Only
+// one step: a canvas this much larger than the page needs would cost more memory
+// than the redraw it saves.
+const ADOPT_WASTE = 1.6;
+// Drawing pages ahead is background work, and it must never compete with the
+// thing the reader is doing. Typing is the case that matters: the inline editor
+// is a textarea, and a keystroke path that has to wait behind a page render
+// shows up as typing that feels heavy. So no prefetch while text is being
+// edited, none within this long of a keystroke, and no more than one page per
+// quiet period.
+const PREFETCH_QUIET_MS = 300;
 
 function blankCanvas(cls: string) {
   const c = document.createElement('canvas');
@@ -85,18 +97,39 @@ class KeptRenders {
     return this.held;
   }
 
-  /** Takes the render kept for a page, if it was made for the key the page is at now. */
-  take(pageId: string, key: string): KeptRender | null {
+  /**
+   * Takes whatever is kept for a page, whatever zoom it was drawn for. The
+   * caller decides what it is good for: a render made at another zoom cannot
+   * stand in for a sharp draw, but it is still the page, so it can hold the
+   * place while the sharp one is made. The canvas belongs to the caller now.
+   */
+  takeNearest(pageId: string): KeptRender | null {
     const kept = this.byPage.get(pageId);
     if (!kept) return null;
-    // it belongs to the page again: the page keeps it, or hands it back
     this.byPage.delete(pageId);
     this.held -= kept.pixels;
-    if (kept.key !== key) {
-      // drawn for another zoom, rotation or set of marks: no use now
-      release(kept.canvas);
-      return null;
-    }
+    return kept;
+  }
+
+  /**
+   * Takes a render kept for a page that is at least as sharp as the page needs
+   * now, whatever zoom it was drawn at, as long as only the zoom differs (same
+   * rotation, same marks behind) and it is not wasteful to use it.
+   *
+   * This is what makes a zoom step cheaper than a redraw: the page one step
+   * down needs fewer pixels than were painted for it, and every layer of a page
+   * is stretched to the page box by CSS, so a larger canvas is the same page,
+   * only sharper than it had to be.
+   */
+  takeAtLeast(pageId: string, key: string, minWidth: number, minHeight: number): KeptRender | null {
+    const kept = this.byPage.get(pageId);
+    if (!kept) return null;
+    const suffix = (k: string) => k.split(':').slice(1).join(':');
+    if (suffix(kept.key) !== suffix(key)) return null;
+    if (kept.canvas.width < minWidth || kept.canvas.height < minHeight) return null;
+    if (kept.canvas.width > minWidth * ADOPT_WASTE || kept.canvas.height > minHeight * ADOPT_WASTE) return null;
+    this.byPage.delete(pageId);
+    this.held -= kept.pixels;
     return kept;
   }
 
@@ -333,6 +366,42 @@ export class PageView {
     this.previewKey = key;
   }
 
+  /**
+   * Holds the page's place with a render made at another zoom: the kept canvas
+   * is copied into a preview at this zoom's size. A copy of pixels already
+   * drawn, instead of a second parse and paint of the same page, so a zoom
+   * change shows the page straight away and the sharp render follows.
+   *
+   * The kept canvas is freed either way: it was drawn for a zoom this page is
+   * no longer at, and the sharp render is what the page will keep.
+   */
+  adoptPreview(kept: KeptRender, key: string, cssViewport: PageViewport, seeThrough = false): boolean {
+    this.cancelRender();
+    const canvas = blankCanvas('page-preview');
+    const usable = kept.canvas.width > 0 && kept.canvas.height > 0;
+    if (usable) {
+      const vp = pageViewport(this.pdfPage!, cssViewport.scale * PREVIEW_RATIO, cssViewport.rotation, this.ref.crop, this.ref.resize);
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext('2d', { alpha: seeThrough });
+      if (ctx) {
+        ctx.imageSmoothingQuality = 'low';
+        ctx.drawImage(kept.canvas, 0, 0, canvas.width, canvas.height);
+      } else {
+        canvas.width = canvas.height = 0;
+      }
+    }
+    release(kept.canvas);
+    if (!canvas.width || !canvas.height) {
+      release(canvas);
+      return false;
+    }
+    this.el.replaceChild(canvas, this.preview);
+    (this as { preview: HTMLCanvasElement }).preview = canvas;
+    this.previewKey = key;
+    return true;
+  }
+
   async renderSharp(key: string, cssViewport: PageViewport, ratio: number, withForms: boolean, bake: Bake, seeThrough = false): Promise<boolean> {
     const vp = pageViewport(this.pdfPage!, cssViewport.scale * ratio, cssViewport.rotation, this.ref.crop, this.ref.resize);
     const canvas = blankCanvas('page-base');
@@ -406,7 +475,7 @@ export class PageView {
   }
 
   /** Puts a kept render back on the page, as the page was when it was drawn. */
-  adoptSharp(kept: KeptRender): boolean {
+  adoptSharp(kept: KeptRender, asKey?: string): boolean {
     // a canvas that has been freed holds nothing to put back
     if (!kept.canvas.width || !kept.canvas.height) return false;
     this.cancelRender();
@@ -415,7 +484,9 @@ export class PageView {
     this.base = kept.canvas;
     this.pixelRatio = kept.ratio;
     this.bakedHighlights = kept.baked;
-    this.renderedKey = kept.key;
+    // a render adopted from a higher zoom is recorded under the key this page is
+    // at now: it is sharp enough for it, so it must not be drawn again
+    this.renderedKey = asKey ?? kept.key;
     return true;
   }
 
@@ -515,6 +586,12 @@ export class Viewer extends EventTarget {
   private lastScroll = 0;
   /** When the zoom last changed, for the sharp-render settle above. */
   private lastZoom = 0;
+  /** When a key was last pressed anywhere in the window (see PREFETCH_QUIET_MS). */
+  private lastKeystroke = 0;
+  /** When a page was last drawn in advance (see PREFETCH_QUIET_MS). */
+  private lastPrefetchAt = 0;
+  /** The page being drawn in advance right now, if any (see standDownPrefetch). */
+  private prefetching: PageView | null = null;
   /** Page tops in document order, for finding the current page quickly. */
   private offsets: number[] = [];
   private offsetsValid = false;
@@ -551,6 +628,12 @@ export class Viewer extends EventTarget {
       this.scheduleRender(0);
     }, { root: container, rootMargin: '400px 0px' });
 
+    // any key at all, capture phase, so it counts whatever has focus: the
+    // inline editor, a form field, or the page itself
+    window.addEventListener('keydown', () => {
+      this.lastKeystroke = performance.now();
+    }, { capture: true, passive: true });
+
     container.addEventListener('scroll', () => {
       this.lastScroll = performance.now();
       // A scroll we started arrives at the page that was asked for. Until it
@@ -564,7 +647,7 @@ export class Viewer extends EventTarget {
       this.scheduleRender(SETTLE_MS);
     }, { passive: true });
     // Scrolling by hand means the page asked for is no longer wanted.
-    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; this.asked = null; }, { passive: true });
+    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; this.asked = null; this.standDownPrefetch(); }, { passive: true });
 
     // A press on a page says which page you are on. In two-page view both are
     // on screen, so the press is what tells the one you mean from the other.
@@ -866,6 +949,7 @@ export class Viewer extends EventTarget {
     if (!view) return;
     // this page is the one to draw first: it is where the reader is going
     this.asked = id;
+    this.standDownPrefetch();
     const into = Math.min(1, Math.max(0, down || 0)) * view.el.offsetHeight;
     if (this.mode === 'single') {
       this.showOnly(id);
@@ -1148,7 +1232,16 @@ export class Viewer extends EventTarget {
         if (needPreview) {
           const vp = await this.ensurePage(needPreview);
           needPreview.pixelRatio = this.sharpRatio(vp);
-          await needPreview.renderPreview(this.previewKey(needPreview), vp, needPreview.ref.src === doc.mainSource, this.bake(needPreview).fn, this.hasBehind(needPreview));
+          const key = this.previewKey(needPreview);
+          // a page drawn before at another zoom already has its pixels: copying
+          // them into this zoom's place is a drawImage, where rendering a
+          // preview is a second parse and paint of the same page. This is what
+          // a zoom step waits on, so it goes first and the sharp render follows.
+          const kept = this.kept.takeNearest(needPreview.ref.id);
+          const adopted = kept ? needPreview.adoptPreview(kept, key, vp, this.hasBehind(needPreview)) : false;
+          if (!adopted) {
+            await needPreview.renderPreview(key, vp, needPreview.ref.src === doc.mainSource, this.bake(needPreview).fn, this.hasBehind(needPreview));
+          }
           if (this.doc !== doc) return;
           if (this.near.has(needPreview.ref.id) && needPreview.previewKey) {
             this.drawMarks(needPreview);
@@ -1240,8 +1333,18 @@ export class Viewer extends EventTarget {
     for (const view of pages) {
       if (view.renderedKey) continue;
       const vp = await this.ensurePage(view);
-      const kept = this.kept.take(view.ref.id, this.sharpKey(view, vp, this.sharpRatio(vp)));
-      if (!kept || !view.adoptSharp(kept)) continue;
+      const ratio = this.sharpRatio(vp);
+      const key = this.sharpKey(view, vp, ratio);
+      // the render made at this zoom if there is one, and otherwise one drawn a
+      // step up: it is still sharper than this page needs, and putting it back
+      // is cheaper than drawing the same page again. take() would free a render
+      // it cannot use, so the search goes through takeAtLeast, which keeps it.
+      const kept = this.kept.takeAtLeast(view.ref.id, key, Math.floor(vp.width * ratio), Math.floor(vp.height * ratio));
+      if (!kept) continue;
+      if (!view.adoptSharp(kept, key)) {
+        release(kept.canvas);
+        continue;
+      }
       if (view.ref.id === this.asked) this.asked = null;
       if (this.textSelectable) view.layOutText(vp);
       if (this.near.has(view.ref.id)) {
@@ -1261,33 +1364,81 @@ export class Viewer extends EventTarget {
   }
 
   /**
-   * Draws the page after the one being read, into the kept renders, when there
+   * Draws the pages just ahead of the reader into the kept renders, when there
    * is nothing else to draw. A page turn is then a canvas put back rather than
    * a page read and painted: the page was drawn before it was asked for.
    *
-   * One page, and only when nothing on screen is waiting: work done in advance
-   * must never come before work the reader is waiting on. The page already
-   * behind is not drawn this way, because the reader was just on it and its
-   * render is kept already.
+   * Three pages ahead and one behind, because ahead is where reading goes and
+   * a turn back lands on a page whose render is usually kept already. One page
+   * per pass, nearest first, and only when nothing on screen is waiting: work
+   * done in advance must never come before work the reader is waiting on. The
+   * kept renders bound it themselves, so a long scroll cannot fill the memory
+   * with pages nobody has reached.
    */
+  /**
+   * Stops a page being drawn in advance, because the reader has asked for a
+   * page: the page they asked for must not queue behind background work.
+   * Cancelling leaves the page undrawn and it is drawn when it is reached.
+   */
+  private standDownPrefetch() {
+    const view = this.prefetching;
+    if (!view) return;
+    this.prefetching = null;
+    view.cancelRender();
+  }
+
   private async prefetch(): Promise<void> {
     const doc = this.doc;
     if (!doc || this.asked || this.arriving) return;
     if (!this.currentPageId) return;
-    const next = doc.pages[doc.pageIndex(this.currentPageId) + 1];
-    const view = next ? this.views.get(next.id) : null;
-    // a page beside this one is drawn anyway; one already drawn needs nothing
-    if (!next || !view || this.near.has(next.id) || view.renderedKey) return;
-    const vp = await this.ensurePage(view);
-    if (this.doc !== doc) return;
-    const ratio = this.sharpRatio(vp);
-    const key = this.sharpKey(view, vp, ratio);
-    if (this.prefetched === `${next.id}:${key}`) return;
-    this.prefetched = `${next.id}:${key}`;
-    const bake = this.bake(view);
-    const kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
-    if (!kept || this.doc !== doc) return;
-    this.kept.put(next.id, kept);
+    // never while someone is typing: the page ahead can wait, the keystroke
+    // cannot. An open inline editor is a textarea holding focus, and a key
+    // pressed a moment ago counts even after focus has moved on.
+    const active = document.activeElement as HTMLElement | null;
+    const editing = !!active && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || active.isContentEditable);
+    const sinceKey = performance.now() - this.lastKeystroke;
+    if (editing) {
+      // a slow trickle rather than a 300 ms loop: while the editor is open this
+      // pass would otherwise come back twenty times a second to find nothing
+      this.scheduleRender(1000);
+      return;
+    }
+    if (sinceKey < PREFETCH_QUIET_MS) {
+      this.scheduleRender(PREFETCH_QUIET_MS - sinceKey);
+      return;
+    }
+    // one page per quiet period, so a long scroll cannot turn background work
+    // into a queue of renders that the next keystroke has to wait behind
+    const sincePrefetch = performance.now() - this.lastPrefetchAt;
+    if (sincePrefetch < PREFETCH_QUIET_MS) {
+      this.scheduleRender(PREFETCH_QUIET_MS - sincePrefetch + 5);
+      return;
+    }
+    this.lastPrefetchAt = performance.now();
+    const here = doc.pageIndex(this.currentPageId);
+    for (const step of [1, 2, 3, -1]) {
+      const next = doc.pages[here + step];
+      const view = next ? this.views.get(next.id) : null;
+      // a page beside this one is drawn anyway; one already drawn needs nothing
+      if (!next || !view || this.near.has(next.id) || view.renderedKey) continue;
+      const vp = await this.ensurePage(view);
+      if (this.doc !== doc) return;
+      const ratio = this.sharpRatio(vp);
+      const key = this.sharpKey(view, vp, ratio);
+      if (this.prefetched === `${next.id}:${key}`) continue;
+      this.prefetched = `${next.id}:${key}`;
+      const bake = this.bake(view);
+      this.prefetching = view;
+      let kept: KeptRender | null = null;
+      try {
+        kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
+      } finally {
+        if (this.prefetching === view) this.prefetching = null;
+      }
+      if (!kept || this.doc !== doc) return;
+      this.kept.put(next.id, kept);
+      return;
+    }
   }
 
   /**
