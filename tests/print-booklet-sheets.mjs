@@ -14,6 +14,8 @@
 //  - the caption names the sheet, its side of the fold and the pages on it;
 //  - a typed number is a sheet number, and the ends of the range disable the
 //    arrows that would leave it;
+//  - a step moves the counter, the caption and the picture together, even when
+//    the steps are clicked faster than the pages can be drawn;
 //  - several pages per sheet counts sheets the same way;
 //  - the Arabic window says it in Arabic.
 //
@@ -177,6 +179,56 @@ await section('A booklet counts its sheets, and the caption says which one', asy
     const typed = await view(win);
     check('a typed 4 goes to the fourth side, not page 4', typed.current === '4' && /Side 4 of 4/.test(typed.caption), `${typed.current} ${typed.caption}`);
     check('which is the back of the second sheet', /sheet 2, back/.test(typed.caption) && /pages 4, 5/.test(typed.caption), typed.caption);
+    check('no page errors', errors.length === 0, errors.join(', '));
+  } finally {
+    await closeApp(app);
+  }
+});
+
+await section('A step moves the counter, the caption and the picture together', async () => {
+  const { app, win, errors } = await launch(file);
+  try {
+    await openPrint(win);
+    await win.check('.print-booklet');
+    await settle(win, 1400);
+    const first = await view(win);
+
+    // The words under the picture are made from the plan and the settings, not
+    // from the page, so they move with the counter at the moment of the click.
+    // They used to be written at the end of the draw, after waiting for a page:
+    // a step then left "Side 1 of 4" under a counter that already said 2, and
+    // when the page was slow it stayed that way for seconds.
+    const agree = async (label, ms) => {
+      await win.waitForTimeout(ms);
+      const now = await view(win);
+      const side = /(?:Side|وجه)\s*(\d+)\s+of/.exec(now.caption);
+      check(`${label}: the counter and the caption name the same side`, !!side && side[1] === now.current, `counter ${now.current}, caption ${now.caption}`);
+      return now;
+    };
+
+    await win.click('.print-next');
+    await agree('one step in, read at once', 120);
+    await win.click('.print-next');
+    await agree('a second step, while the first is still being drawn', 120);
+    await win.click('.print-next');
+    const last = await agree('three steps in, read at once', 120);
+    check('the last step is the side the counter names', last.current === '4', last.current);
+    check('and the picture is the last side, not the first', last.picture !== first.picture, 'the picture never moved');
+
+    // three steps clicked faster than the pages can be drawn: the one asked for
+    // last is the one on screen, so nothing is left showing a side in between
+    await settle(win, 1600);
+    const settled = await view(win);
+    check('the window settles on the side it was asked for', settled.current === '4' && /Side 4 of 4/.test(settled.caption), `${settled.current} ${settled.caption}`);
+    check('and nothing is still saying it is preparing a page', await win.evaluate(() => document.querySelector('.print-wait')?.hidden !== false), 'a wait note is still showing');
+
+    // and back the other way, two steps as fast
+    await win.click('.print-prev');
+    await win.click('.print-prev');
+    await settle(win, 1600);
+    const back = await view(win);
+    check('two steps back land on the second side', back.current === '2' && /Side 2 of 4/.test(back.caption), `${back.current} ${back.caption}`);
+    check('and the picture is that side', back.picture !== settled.picture, 'the picture did not change on the way back');
     check('no page errors', errors.length === 0, errors.join(', '));
   } finally {
     await closeApp(app);
