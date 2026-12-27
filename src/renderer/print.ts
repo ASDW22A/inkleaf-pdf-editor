@@ -1409,7 +1409,9 @@ async function choosePages(
   };
 
   const answer = await modal({
-    title: t('Print'),
+    // The window says which document it will print: with three PDFs open it was
+    // the one thing it did not say.
+    title: t('Print — {name}', { name: doc.name }),
     size: 'xl',
     remember: 'print',
     body: h('div', { class: 'print-dialog' }, options, pane),
