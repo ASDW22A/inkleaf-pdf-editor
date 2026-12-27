@@ -556,14 +556,17 @@ async function choosePages(
   // How much of the pane the page fills. 100% is the page fitted to the pane,
   // as it has always been drawn; the rest zoom around that.
   let zoom = 100;
-  const zoomPick = h('select', { class: 'field-input print-zoom', 'aria-label': t('Zoom') },
+  // Two percents live in this window and they are not the same thing: this one
+  // only makes the preview bigger, and the Scale in the settings column is what
+  // the page is printed at. They were both called Zoom.
+  const zoomPick = h('select', { class: 'field-input print-zoom', 'aria-label': t('Preview zoom') },
     ...[50, 75, 100, 125, 150, 200].map((z) => new Option(`${shownNumber(z)}٪`, String(z)))) as HTMLSelectElement;
   zoomPick.value = '100';
   zoomPick.addEventListener('change', () => {
     zoom = Math.max(50, Math.min(200, Number(zoomPick.value) || 100));
     void drawPage();
   });
-  const zoomRow = h('label', { class: 'print-row print-zoom-row' }, h('span', { class: 'print-row-label' }, t('Zoom')), h('span', { class: 'print-row-controls' }, zoomPick));
+  const zoomRow = h('label', { class: 'print-row print-zoom-row' }, h('span', { class: 'print-row-label' }, t('Preview zoom')), h('span', { class: 'print-row-controls' }, zoomPick));
   const pane = h('div', { class: 'print-pane' }, h('h3', { class: 'print-heading' }, t('Preview')), stage, prepPanel, pager, slider, zoomRow, facts);
 
   /** The size the preview draws at: the page fitted to the pane, at twice the pixels. */
