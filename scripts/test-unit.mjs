@@ -14,6 +14,7 @@ const suites = [
   ['test:formcalc', 'XFA form calculations'],
   ['test:pagerange', 'the page-range control’s reading of pages, in Arabic and English'],
   ['test:keyboard', 'what a key press stands for, on German, French, Arabic and Russian layouts'],
+  ['test:doc-properties', 'the document properties window: read, written, and Arabic'],
   ['test:shellmenu', 'the File Explorer menu’s registry, arguments and naming'],
   ['test:debuglog', 'the debug log and a settings write that fails'],
   ['test:updateflow', 'the update path with fake events'],
