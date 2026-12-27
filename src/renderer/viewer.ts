@@ -1188,6 +1188,15 @@ export class Viewer extends EventTarget {
         }
       }
     } catch (err) {
+      // A page fetch or draw that was in flight when the document was torn
+      // down has nowhere to land: closing a tab destroys its pdf.js transport
+      // (app.ts close-tab -> EditorDoc.destroy -> loadingTask.destroy), and a
+      // promise that was waiting on it rejects with "Transport destroyed".
+      // Only that case is not an error, and only when the document this loop
+      // was drawing is no longer the one on screen: a document that is still
+      // open must never lose a page quietly, so any other failure is reported.
+      const tornDown = this.doc !== doc;
+      if (tornDown && /Transport destroyed/.test((err as Error)?.message ?? '')) return;
       console.error('page render failed', err);
     }
   }

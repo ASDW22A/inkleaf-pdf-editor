@@ -100,9 +100,18 @@ const accounting = async () => win.evaluate(() => {
   };
 });
 
+// Before anything touches the pages panel: how many thumbnails have already
+// drawn themselves, and how many page views pdf.js is holding. This is what
+// tells "the panel renders what it shows" from "the panel renders the file".
+const thumbsAtOpen = await win.evaluate(() => {
+  const canvases = [...document.querySelectorAll('canvas.thumb-canvas')].filter((c) => c.width > 0);
+  return { drawn: canvases.length, elements: document.querySelectorAll('.thumb').length };
+});
+
 const afterOpen = await memory();
 const openAccounting = await accounting();
 console.log(`  after opening ${path.basename(file)}: window ${afterOpen.renderer} MB, whole app ${afterOpen.whole} MB`);
+console.log(`    thumbnails already drawn at open: ${thumbsAtOpen.drawn} of ${thumbsAtOpen.elements} elements`);
 console.log(`    kept renders ${openAccounting['kept renders (MB)'] ?? '—'} MB over ${openAccounting['kept renders (pages)'] ?? '—'} page(s); source bytes ${openAccounting['source bytes (MB)'] ?? '—'} MB in ${openAccounting['sources'] ?? '—'} source(s); ${openAccounting['pages in the document'] ?? '—'} pages, ${openAccounting['annotations on them'] ?? '—'} annotations; JS heap ${openAccounting['JS heap (MB)'] ?? '—'} of ${openAccounting['JS heap limit (MB)'] ?? '—'} MB`);
 
 // The pages panel is where a thumbnail canvas per page lives, so it is opened
@@ -165,6 +174,8 @@ const worst = [afterOpen, withPanel, afterRead].reduce((a, b) => (b.renderer > a
 const result = {
   file: path.basename(file),
   pages,
+  'thumbnails drawn at open': thumbsAtOpen.drawn,
+  'thumbnail elements at open': thumbsAtOpen.elements,
   'thumbnails in the panel': thumbsBefore['thumbnails in the panel'],
   'thumbnail canvases (MB)': thumbsBefore['thumbnail canvases (MB)'],
   'window with the pages panel open (MB)': withPanel.renderer,

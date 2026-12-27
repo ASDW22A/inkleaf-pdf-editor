@@ -67,6 +67,7 @@
     "test:macros-app": "node scripts/build.mjs && xvfb-run -a node tests/macros-app.mjs",
     "test:macros-builder": "node scripts/build.mjs && xvfb-run -a node tests/macros-builder.mjs",
     "test:macro-stop": "node scripts/build.mjs && xvfb-run -a node tests/macro-stop-app.mjs",
+    "test:close-render": "node scripts/build.mjs && xvfb-run -a node tests/close-while-rendering.mjs",
     "test:far-jump": "node scripts/build.mjs && xvfb-run -a node tests/far-jump.mjs",
     "test:zoom-settle": "node scripts/build.mjs && xvfb-run -a node tests/zoom-settle.mjs",
     "test:text-grows": "node scripts/build.mjs && xvfb-run -a node tests/text-grows.mjs",

@@ -477,10 +477,28 @@ export class Thumbnails extends EventTarget {
   private async renderVisible() {
     const doc = this.doc;
     if (!doc) return;
+    // A panel that is collapsed has no box, and every thumbnail inside it is a
+    // zero-sized element in the same place, which the observer can report as
+    // intersecting: the whole file then renders a page per page for a strip
+    // nobody can see. When the panel is shown, app.ts schedules this again.
+    if (!this.list.getClientRects().length) return;
+    // And a thumbnail is drawn only when it is really near the strip's own
+    // viewport, whatever the observer said: the strip can be laid out with no
+    // height for a moment while a panel opens, and every element in it then
+    // looks like it is on screen, which drew a page per page for the whole
+    // file. The margin matches the observer's, so nothing that would have been
+    // drawn in advance stops being drawn.
+    const strip = this.list.parentElement?.getBoundingClientRect();
+    const nearStrip = (el: HTMLElement) => {
+      if (!strip) return true;
+      const r = el.getBoundingClientRect();
+      return r.bottom >= strip.top - 400 && r.top <= strip.bottom + 400;
+    };
     for (const id of this.visible) {
       const t = this.thumbs.get(id);
       const ref = doc.page(id);
       if (!t || !ref || t.rendering) continue;
+      if (!nearStrip(t.el)) continue;
       const rotation = doc.displayRotation(ref);
       const annots = doc.annots(id);
       const decor = doc.decor;
@@ -566,5 +584,18 @@ export class Thumbnails extends EventTarget {
       t.xfa.remove();
       t.xfa = null;
     }
+
+    // The page has been drawn to a thumbnail, and pdf.js keeps the parsed page
+    // for the life of the document: on a long file that is the whole file held
+    // in memory, page by page, because the strip follows the reading position
+    // and draws each page it passes. Free it again unless the viewer is drawing
+    // that same page object right now.
+    if (this.viewer.views.get(id)?.pdfPage !== page) {
+      // pdf.js returns a promise here and the app's typings say boolean: take
+      // whichever it is, and never let a rejection escape as a renderer error
+      const pending: unknown = page.cleanup();
+      if (pending && typeof (pending as Promise<unknown>).catch === 'function') void (pending as Promise<unknown>).catch(() => undefined);
+    }
   }
+
 }

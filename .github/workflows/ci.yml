@@ -158,6 +158,11 @@ jobs:
       - name: A far jump on a long file
         run: npm run test:far-jump
 
+      # closing a tab while a page of it is still being fetched: quiet, and the
+      # same page in an open document still draws
+      - name: Closing a tab mid-render
+        run: npm run test:close-render
+
       - name: A zoom burst settles before the sharp render
         run: npm run test:zoom-settle
 
