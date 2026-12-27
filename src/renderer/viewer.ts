@@ -590,6 +590,8 @@ export class Viewer extends EventTarget {
   private lastKeystroke = 0;
   /** When a page was last drawn in advance (see PREFETCH_QUIET_MS). */
   private lastPrefetchAt = 0;
+  /** The page being drawn in advance right now, if any (see standDownPrefetch). */
+  private prefetching: PageView | null = null;
   /** Page tops in document order, for finding the current page quickly. */
   private offsets: number[] = [];
   private offsetsValid = false;
@@ -645,7 +647,7 @@ export class Viewer extends EventTarget {
       this.scheduleRender(SETTLE_MS);
     }, { passive: true });
     // Scrolling by hand means the page asked for is no longer wanted.
-    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; this.asked = null; }, { passive: true });
+    for (const kind of ['wheel', 'keydown'] as const) container.addEventListener(kind, () => { this.arriving = null; this.asked = null; this.standDownPrefetch(); }, { passive: true });
 
     // A press on a page says which page you are on. In two-page view both are
     // on screen, so the press is what tells the one you mean from the other.
@@ -947,6 +949,7 @@ export class Viewer extends EventTarget {
     if (!view) return;
     // this page is the one to draw first: it is where the reader is going
     this.asked = id;
+    this.standDownPrefetch();
     const into = Math.min(1, Math.max(0, down || 0)) * view.el.offsetHeight;
     if (this.mode === 'single') {
       this.showOnly(id);
@@ -1372,6 +1375,18 @@ export class Viewer extends EventTarget {
    * kept renders bound it themselves, so a long scroll cannot fill the memory
    * with pages nobody has reached.
    */
+  /**
+   * Stops a page being drawn in advance, because the reader has asked for a
+   * page: the page they asked for must not queue behind background work.
+   * Cancelling leaves the page undrawn and it is drawn when it is reached.
+   */
+  private standDownPrefetch() {
+    const view = this.prefetching;
+    if (!view) return;
+    this.prefetching = null;
+    view.cancelRender();
+  }
+
   private async prefetch(): Promise<void> {
     const doc = this.doc;
     if (!doc || this.asked || this.arriving) return;
@@ -1413,7 +1428,13 @@ export class Viewer extends EventTarget {
       if (this.prefetched === `${next.id}:${key}`) continue;
       this.prefetched = `${next.id}:${key}`;
       const bake = this.bake(view);
-      const kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
+      this.prefetching = view;
+      let kept: KeptRender | null = null;
+      try {
+        kept = await view.renderKept(key, vp, ratio, next.src === doc.mainSource, bake.fn, bake.list, this.hasBehind(view));
+      } finally {
+        if (this.prefetching === view) this.prefetching = null;
+      }
       if (!kept || this.doc !== doc) return;
       this.kept.put(next.id, kept);
       return;
