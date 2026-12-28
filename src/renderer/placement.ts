@@ -56,12 +56,50 @@ export function sourcePlacements(doc: { pages: readonly PageRef[]; annots(pageId
   return jobs;
 }
 
+/** A box in the shape the core takes. */
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+/** Everything a source's display copy has to show, per page. */
+export interface SourceJob {
+  page: number;
+  rects: Rect[];
+  pictureRects: Rect[];
+  placements: Placement[];
+}
+
+/**
+ * What one source needs taken out or moved, in the shape the core takes: the
+ * same job the save runs (exporter.ts redactionJobs), so the page on screen
+ * shows what the file will hold once it is saved. A delete is therefore really
+ * gone from the view the moment it is made, without writing anything.
+ */
+export function sourceJobs(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): SourceJob[] {
+  const jobs: SourceJob[] = [];
+  for (const page of doc.pages) {
+    if (page.src !== srcId) continue;
+    const annots = doc.annots(page.id);
+    const box = (b: { x: number; y: number; w: number; h: number }): Rect => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
+    // a box round a picture takes the picture out and leaves the words; a
+    // redaction, or a box that deletes words or a shape, takes everything
+    const pictureRects = annots.flatMap((a) =>
+      a.type === 'image' && a.cover ? [a.cover]
+        : a.type === 'redact' && a.objectDelete && a.objectKind === 'image' ? [a] : []).map(box);
+    const rects = annots.flatMap((a) => (a.type === 'replace' ? [a.cover]
+      : a.type === 'redact' && !(a.objectDelete && a.objectKind === 'image') ? [a]
+        : [])).map(box);
+    const placements = placementsOn(annots);
+    if (!rects.length && !pictureRects.length && !placements.length) continue;
+    jobs.push({ page: page.index, rects, pictureRects, placements });
+  }
+  return jobs;
+}
+
 /**
  * Identifies what a source's display copy should show, so a copy made earlier
  * can be told apart from one the marks have since made out of date. Empty when
- * nothing on that source has moved.
+ * nothing on that source has moved or been taken out.
  */
 export function placementSignature(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): string {
-  const jobs = sourcePlacements(doc, srcId);
+  const jobs = sourceJobs(doc, srcId);
   return jobs.length ? JSON.stringify(jobs) : '';
 }

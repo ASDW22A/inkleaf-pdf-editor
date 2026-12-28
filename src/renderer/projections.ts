@@ -17,7 +17,7 @@
 import { core } from './core';
 import type { EditorDoc } from './document';
 import { loadPdf } from './pdf';
-import { placementSignature, sourcePlacements } from './placement';
+import { placementSignature, sourceJobs } from './placement';
 
 /** Quiet time after the last change before a display copy is made. */
 const DELAY = 40;
@@ -77,7 +77,10 @@ export class Projections {
         }
         const source = doc.sources.get(srcId);
         if (!source) continue;
-        const jobs = sourcePlacements(doc, srcId).map(({ page, placements }) => ({ page, rects: [], placements }));
+        // the same job the save runs: a delete is really gone from the page on
+        // screen the moment it is made, and undo brings it back by dropping the
+        // box from the job (the file itself is never touched here)
+        const jobs = sourceJobs(doc, srcId);
         let bytes: Uint8Array;
         try {
           ({ pdf: bytes } = await core.redact(source.bytes, jobs));
