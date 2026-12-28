@@ -185,6 +185,9 @@ pub struct StreamReport {
     pub skipped_fonts: Vec<String>,
     /// Inline pictures (BI ... EI) that sat under a box and were taken out.
     pub removed_inline_images: usize,
+    /// Painted paths a box took out, and paths a box cut down to its outside.
+    pub removed_paths: usize,
+    pub clipped_paths: usize,
     /// Fonts we can't measure that have text which may sit under a box.
     /// That text can't be removed safely, so the caller has to stop.
     pub unsure_fonts: Vec<String>,
@@ -244,6 +247,12 @@ struct Redactor<'a> {
     edits: StreamEdits<'a>,
     /// BDC ops whose copy of the text has to be dropped, with what to write instead.
     rewrite_marks: Vec<(usize, Vec<u8>)>,
+    /// The box of the path being built, in device space, and the op it began at
+    /// with its own bytes, so a clip can be put in front of it.
+    path: Option<[f64; 4]>,
+    path_start: Option<(usize, Vec<u8>)>,
+    /// The transform the path's points were given in.
+    path_ctm: Matrix,
 }
 
 impl<'a> Redactor<'a> {
@@ -261,6 +270,9 @@ impl<'a> Redactor<'a> {
             marked: Vec::new(),
             edits,
             rewrite_marks: Vec::new(),
+            path: None,
+            path_start: None,
+            path_ctm: IDENTITY,
         }
     }
 
@@ -380,6 +392,57 @@ impl<'a> Redactor<'a> {
         }
     }
 
+    /// Records one point of the path being built, in device space.
+    fn path_point(&mut self, x: f64, y: f64, index: usize, data: &[u8], op: &Op) {
+        let (dx, dy) = apply(&self.gs.ctm, x, y);
+        match &mut self.path {
+            Some(b) => {
+                b[0] = b[0].min(dx);
+                b[1] = b[1].min(dy);
+                b[2] = b[2].max(dx);
+                b[3] = b[3].max(dy);
+            }
+            None => {
+                self.path = Some([dx, dy, dx, dy]);
+                self.path_ctm = self.gs.ctm;
+                self.path_start = Some((index, data[op.start..op.end].to_vec()));
+            }
+        }
+    }
+
+    /// A painted path: dropped when a box covers it, and cut down to the
+    /// outside of the box when a box crosses it. Words and pictures keep their
+    /// own rules; this is the third kind of thing a page is made of.
+    fn paint_path(&mut self, op: &Op, data: &[u8]) -> Option<Vec<u8>> {
+        let area = self.path.take()?;
+        let start = self.path_start.take();
+        if matches!(op.operator.as_str(), "n") {
+            return None;
+        }
+        if area[2] - area[0] <= 0.0 || area[3] - area[1] <= 0.0 {
+            return None;
+        }
+        if self.rects.iter().any(|r| r.covers_all(area)) {
+            self.report.removed_paths += 1;
+            return Some(b"n".to_vec());
+        }
+        let cut = self.rects.iter().find(|r| r.covers(area))?;
+        // the clip goes in the path's own space, in front of the op that began
+        // the path, and the paint keeps its own bytes
+        let inv = invert(&self.path_ctm)?;
+        let (x0, y0) = apply(&inv, cut.x0.min(cut.x1), cut.y0.min(cut.y1));
+        let (x1, y1) = apply(&inv, cut.x0.max(cut.x1), cut.y0.max(cut.y1));
+        let (lx, hx) = (x0.min(x1), x0.max(x1));
+        let (ly, hy) = (y0.min(y1), y0.max(y1));
+        let (index, first) = start?;
+        let clip = format!("q\n{lx:.4} {ly:.4} {:.4} {:.4} re W n\n", hx - lx, hy - ly);
+        self.rewrite_marks.push((index, [clip.as_bytes(), first.as_slice()].concat()));
+        self.report.clipped_paths += 1;
+        let mut out = data[op.start..op.end].to_vec();
+        out.extend_from_slice(b"\nQ");
+        Some(out)
+    }
+
     /// Returns replacement bytes for `op`, or None to keep it as-is.
     fn process(&mut self, index: usize, op: &Op, data: &[u8]) -> Option<Vec<u8>> {
         let nums: Vec<f64> = op.operands.iter().filter_map(Operand::num).collect();
@@ -421,6 +484,28 @@ impl<'a> Redactor<'a> {
                 self.tm = self.tlm;
             }
             "T*" => self.move_line(0.0, -self.gs.leading),
+            // A path being built: its points, through the transform they are
+            // given in. A painted shape has to be removable like any other
+            // object, and the words and pictures rules below never see it.
+            "m" | "l" if nums.len() >= 2 => self.path_point(n(nums.len() - 2), n(nums.len() - 1), index, data, op),
+            "c" if nums.len() >= 6 => {
+                self.path_point(n(0), n(1), index, data, op);
+                self.path_point(n(2), n(3), index, data, op);
+                self.path_point(n(4), n(5), index, data, op);
+            }
+            "v" | "y" if nums.len() >= 4 => {
+                self.path_point(n(0), n(1), index, data, op);
+                self.path_point(n(2), n(3), index, data, op);
+            }
+            "re" if nums.len() >= 4 => {
+                let (x, y, w, h) = (n(0), n(1), n(2), n(3));
+                self.path_point(x, y, index, data, op);
+                self.path_point(x + w, y, index, data, op);
+                self.path_point(x, y + h, index, data, op);
+                self.path_point(x + w, y + h, index, data, op);
+            }
+            // the path is painted (or ended): what a box does to it happens here
+            "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => return self.paint_path(op, data),
             "Do" => {
                 let Operand::Name(name) = op.operands.first()?.clone() else { return None };
                 // A box that takes a picture out whole drops the drawing: what
@@ -753,6 +838,37 @@ mod tests {
         assert_eq!(report.removed_glyphs, 2);
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("[<4142> -1200 <4546>] TJ"), "{text}");
+    }
+
+    #[test]
+    fn removes_a_filled_path_a_box_covers() {
+        // a filled rectangle wholly inside the box: the shape is gone
+        let content = b"0 0 1 rg 10 10 100 50 re f";
+        let rect = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+        let (out, report) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
+        assert_eq!(report.removed_paths, 1, "the paint is dropped");
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains(" re f"), "{text}");
+    }
+
+    #[test]
+    fn cuts_a_path_down_to_the_outside_of_the_box() {
+        // a filled rectangle a box crosses: drawn again, clipped to its outside
+        let content = b"0 0 1 rg 10 10 400 50 re f";
+        let rect = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+        let (out, report) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
+        assert_eq!(report.clipped_paths, 1, "the paint is clipped");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(" re W n"), "{text}");
+        assert!(text.contains(" re f"), "{text}");
+    }
+
+    #[test]
+    fn leaves_a_path_a_box_misses_alone() {
+        let content = b"0 0 1 rg 10 10 100 50 re f";
+        let rect = Rect { x0: 300.0, y0: 300.0, x1: 400.0, y1: 400.0 };
+        let (out, _) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
+        assert_eq!(String::from_utf8(out).unwrap(), "0 0 1 rg 10 10 100 50 re f");
     }
 
     #[test]
