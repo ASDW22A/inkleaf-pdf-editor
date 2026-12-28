@@ -1888,11 +1888,15 @@ export class Editor extends EventTarget {
           // picture the PDF itself drew is still the Edit object tool's to move,
           // so a group holding one moves the marks around it and leaves it be.
           const original = doc.annots(pageId).find((a) => a.id === hit.id);
-          const draggable = !!original && original.type !== 'other' && !(original.type === 'image' && original.native);
+          // a redaction cannot be dragged off what it removes (see the 'object'
+          // case): the content under it is still there until the save takes it out
+          const draggable = !!original && original.type !== 'other' && original.type !== 'redact'
+            && !(original.type === 'image' && original.native);
           if (this.selected.length > 1) {
             this.drag = {
               kind: 'move-many', view, start: [ux, uy], moved: false, pressed: picked,
-              originals: draggable ? this.selectedAnnots() : [],
+              // a redaction in the group stays put: see the 'object' case
+              originals: draggable ? this.selectedAnnots().filter((a) => a.type !== 'redact') : [],
             };
             capture();
           } else if (draggable) {
@@ -2097,6 +2101,10 @@ export class Editor extends EventTarget {
         const hit = this.coveringMark(view, ux, uy);
         if (hit && hit.type !== 'other') {
           this.select({ pageId, id: hit.id });
+          // a redaction is a box that says what is under it is gone: the save
+          // takes the content out, so dragging the box off it would show the
+          // content again and make the delete a lie. It stays where it was put.
+          if (hit.type === 'redact') return;
           this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
           capture();
           return;
