@@ -1361,12 +1361,25 @@ export class Editor extends EventTarget {
     // of single-spaced text reaches the line above it
     const pad = 0.25;
     const box = { x: sel.box.x - pad, y: sel.box.y - pad, w: sel.box.w + pad * 2, h: sel.box.h + pad * 2 };
-    doc.addAnnot(sel.pageId, {
-      // white: the save strips what is under the box, so the page is left as
-      // it was around it, and the screen shows the object gone at once
-      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
-      objectKind: sel.kind,
-    });
+    // A picture drawn over the object is not the object: the box takes out
+    // everything inside it, so a picture that overlaps it would lose the part
+    // inside - deleting a band would eat the top of the photo on top of it.
+    // The pictures' own boxes are cut out of it first, and what is left is
+    // taken out in pieces (one mark each, one undo step).
+    let pieces = [box];
+    for (const o of this.objectCache.get(sel.pageId) ?? []) {
+      if (o.kind !== 'image' || o.unavailable) continue;
+      pieces = pieces.flatMap((p) => subtractBox(p, o.box));
+      if (!pieces.length) break;
+    }
+    for (const p of pieces) {
+      doc.addAnnot(sel.pageId, {
+        // the fill is never seen: a cover that removes an object is not drawn
+        // (render.ts), the page is redrawn from the redaction instead
+        id: newId('obj'), type: 'redact', x: p.x, y: p.y, w: p.w, h: p.h, color: '#ffffff', objectDelete: true,
+        objectKind: sel.kind,
+      });
+    }
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -3229,4 +3242,19 @@ function coverBox(doc: EditorDoc, pageId: string, box: Box): Box & { color: stri
   const x1 = area ? Math.min(area.x + area.w, box.x + box.w + pad) : box.x + box.w + pad;
   const y1 = area ? Math.min(area.y + area.h, box.y + box.h + pad) : box.y + box.h + pad;
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, color: '#ffffff' };
+}
+
+/** `box` without the part `cut` covers: the pieces that are left, up to four. */
+export function subtractBox(box: Box, cut: Box): Box[] {
+  const ix0 = Math.max(box.x, cut.x);
+  const iy0 = Math.max(box.y, cut.y);
+  const ix1 = Math.min(box.x + box.w, cut.x + cut.w);
+  const iy1 = Math.min(box.y + box.h, cut.y + cut.h);
+  if (ix1 <= ix0 || iy1 <= iy0) return [box];
+  const out: Box[] = [];
+  if (ix0 > box.x) out.push({ x: box.x, y: box.y, w: ix0 - box.x, h: box.h });
+  if (ix1 < box.x + box.w) out.push({ x: ix1, y: box.y, w: box.x + box.w - ix1, h: box.h });
+  if (iy0 > box.y) out.push({ x: ix0, y: box.y, w: ix1 - ix0, h: iy0 - box.y });
+  if (iy1 < box.y + box.h) out.push({ x: ix0, y: iy1, w: ix1 - ix0, h: box.y + box.h - iy1 });
+  return out.filter((b) => b.w > 0.01 && b.h > 0.01);
 }

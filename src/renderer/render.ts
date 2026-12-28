@@ -444,10 +444,13 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       break;
     case 'whiteout':
     case 'redact':
-      // The box the Edit object tool puts over a deleted object. The save
-      // strips what is under it, so the page is left as it was around it, and
-      // drawing it here is what makes the object go away the moment it is
-      // deleted instead of only after the next save.
+      // A box that removes words or a picture is not drawn: the page on screen
+      // is rebuilt from the core's own redaction (projections.ts), so the
+      // content is really gone and the page's background shows where it was.
+      // A filled shape is the exception: the core takes out glyphs and
+      // pictures, not painted paths, so a shape is still only covered and the
+      // fill has to be drawn here until it can be removed for real.
+      if (a.type === 'redact' && a.objectDelete && (a.objectKind === 'text' || a.objectKind === 'image')) break;
       ctx.save();
       if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
       ctx.fillStyle = (a.type === 'redact' && a.objectDelete ? coverFill?.(a) : null) ?? a.color;
