@@ -811,7 +811,8 @@ export class Editor extends EventTarget {
   private withoutDeleted(pageId: string, objects: PageObject[]): PageObject[] {
     const doc = this.doc;
     if (!doc) return objects;
-    const boxes = doc.annots(pageId).filter((a) => a.type === 'redact' && a.objectDelete);
+    const boxes = doc.annots(pageId).filter((a) => a.type === 'redact' && a.objectDelete) as unknown as
+      { x: number; y: number; w: number; h: number }[];
     if (!boxes.length) return objects;
     // the part of an object another picture covers is not on screen at all, so
     // it does not have to be under a delete box: the band runs behind the photo
@@ -1470,34 +1471,6 @@ export class Editor extends EventTarget {
     }
     this.viewer.setHidden(pageId, null);
     this.forgetPictures(pageId);
-  }
-
-  /**
-   * The picture that carried a shape is only there while the drag lasts: once
-   * the page draws the shape in its new place itself (projections.ts, from the
-   * move this mark recorded), the picture goes, so the file keeps the path and
-   * nothing else. Not an edit of its own: the mark was never committed, and
-   * taking it away leaves the document exactly as the move made it.
-   */
-  private settleShapeMark(pageId: string, markId: string) {
-    const doc = this.doc;
-    const page = doc?.pages.find((p) => p.id === pageId);
-    if (!doc || !page) return;
-    const until = performance.now() + 4000;
-    const step = () => {
-      if (this.doc !== doc) return;
-      if (doc.projectionKey(page.src)) {
-        if (doc.annots(pageId).some((a) => a.id === markId)) {
-          doc.removeAnnot(pageId, markId);
-          this.forgetPictures(pageId);
-          this.viewer.redraw([pageId]);
-        }
-        return;
-      }
-      if (performance.now() > until) return;
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
   }
 
   private markWithAsset(assetId: string): { pageId: string; annot: Annot } | null {
@@ -2663,7 +2636,9 @@ export class Editor extends EventTarget {
     // it used to end up outside the page: the file drew it where nothing shows,
     // the page kept a hole where it was, and the strip it hung over read as a
     // white band across the top.
-    return original.type === 'image' && original.native ? keepOnPage(view, moved) : moved;
+    return original.type === 'image' && original.native
+      ? (keepOnPage(view, moved as unknown as { x: number; y: number; w: number; h: number }) as unknown as Annot)
+      : moved;
   }
 
   private onPointerMove(e: PointerEvent) {
@@ -3004,8 +2979,9 @@ export class Editor extends EventTarget {
         // far it wandered on the way: the file keeps what it had and no undo
         // step is made, or a stray point of drift would sit in his undo list.
         const landed = drag.target ?? drag.original;
-        const jiggled = drag.moved &&
-          Math.hypot(landed.x - drag.original.x, landed.y - drag.original.y) * this.viewer.scale < 3;
+        const at = landed as unknown as { x: number; y: number };
+        const from = drag.original as unknown as { x: number; y: number };
+        const jiggled = drag.moved && Math.hypot(at.x - from.x, at.y - from.y) * this.viewer.scale < 3;
         if (drag.moved && !jiggled) {
           // the one place the mark moves: the outline's last place, in a single
           // step, so one undo puts it back where it was
@@ -3019,7 +2995,7 @@ export class Editor extends EventTarget {
           if (drag.original.type === 'image' && drag.original.shapeCover) {
             const cover = doc.annots(pageId).find((x) => x.id === (drag.original as ImageAnnot).shapeCover);
             if (cover && cover.type === 'redact') {
-              doc.updateAnnot(pageId, { ...cover, objectMove: { dx: landed.x - drag.original.x, dy: landed.y - drag.original.y } });
+              doc.updateAnnot(pageId, { ...cover, objectMove: { dx: at.x - from.x, dy: at.y - from.y } });
             }
             // The picture carried the shape only while the drag lasted. It goes
             // before the move is recorded, so the undo step holds the move and

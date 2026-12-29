@@ -884,7 +884,8 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
         : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a) || objectText(a))) ? [a]
           : []))
       .map(box);
-    const textObjects = annots.filter((a) => a.type === 'redact' && objectText(a)).map(box);
+    const textObjects = annots.filter((a) => a.type === 'redact' && objectText(a))
+      .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
     const pictureRects = picturesOnly.map(box);
     // a shape he moved is written as the same path translated; a shape he
     // deleted goes out of the file altogether
@@ -892,7 +893,8 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
       a.type === 'redact' && objectShape(a) && a.objectMove
         ? [{ box: [a.x, a.y, a.x + a.w, a.y + a.h] as [number, number, number, number], dx: a.objectMove.dx, dy: a.objectMove.dy }]
         : []);
-    const objects = annots.filter((a) => a.type === 'redact' && objectShape(a) && !a.objectMove).map(box);
+    const objects = annots.filter((a) => a.type === 'redact' && objectShape(a) && !a.objectMove)
+      .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
     if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !shapeMoves.length && !placements.length) continue;
