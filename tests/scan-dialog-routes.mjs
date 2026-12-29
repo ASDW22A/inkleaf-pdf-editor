@@ -15,6 +15,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -67,7 +71,7 @@ for (const [language, expected] of [
   check(`${language}: File > Scan to PDF opens “${expected.make.heading}”`, make?.heading === expected.make.heading, JSON.stringify(make));
   check(`${language}: and its button says “${expected.make.button}”`, !!make?.buttons.includes(expected.make.button), JSON.stringify(make?.buttons));
   check(`${language}: the two routes do not say the same thing`, insert?.heading !== make?.heading && JSON.stringify(insert?.buttons) !== JSON.stringify(make?.buttons));
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll good.');

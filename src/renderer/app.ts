@@ -14,12 +14,14 @@ import { OutlinePanel } from './outline';
 import { printDocument } from './print';
 import { compressDialog, decorDialog, imagesToPdf, pdfToImages, protectDialog, ToolHost } from './tools';
 import { watermarkDialog } from './watermark';
+import { documentProperties } from './doc-properties';
 import { NO_DECOR } from './document';
 import { DISCORD_URL, DONATE_URL, ISSUES_URL, REDDIT_URL, REPO_URL } from '../shared/config';
 import { isMobile, supports } from '../shared/platform';
 import { AutoSave, SaveState } from './autosave';
+import { exportWithOverride } from './export-anyway';
 import { Projections } from './projections';
-import type { Box } from './types';
+import type { Box, PageRef } from './types';
 import type { ReadingMode } from './viewer';
 import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands';
 import { ChangeDetail, EditorDoc } from './document';
@@ -42,7 +44,7 @@ import { handlesFor, newId } from './geometry';
 import { installCopyOrder } from './copy-order';
 import { Inspector } from './inspector';
 import {
-  blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
+  blankPdf, extractPages, insertBlankPage, insertPdfFiles, insertSourcePages, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
 import { logCaught } from './debug-log';
 import type { PDFPageProxy } from './pdf';
@@ -75,33 +77,6 @@ let packaged = true;
 async function exportPdf(target: EditorDoc, pageIds?: string[], options?: ExportOptions): Promise<ExportResult> {
   const { exportPdf } = await import('./exporter');
   return exportPdf(target, pageIds, options);
-}
-
-/**
- * An export for a save. When text needs a font this computer does not have,
- * the words would be written as glyphs no other reader can find, so the
- * person is asked before anything is written. A save that answers "anyway"
- * writes it and says so afterwards; cancel leaves the document unsaved.
- */
-async function exportForSave(target: EditorDoc, options: ExportOptions): Promise<ExportResult | null> {
-  const { exportPdf: run, MissingFaceError, UnreadableTextError } = await import('./exporter');
-  for (;;) {
-    try {
-      return await run(target, undefined, options);
-    } catch (err) {
-      if (!(err instanceof MissingFaceError) && !(err instanceof UnreadableTextError)) throw err;
-      const choice = await modal({
-        title: t('Some text will not be searchable'),
-        body: t('Part of this text would be saved as shapes, so no other program could read or search its words. That happens when the font it needs is not on this computer, or when the text cannot be written as letters. Save anyway, or wait and save again.'),
-        buttons: [
-          { label: t('Save Anyway'), value: 'anyway' },
-          { label: t('Wait and Save Later'), value: 'cancel', primary: true },
-        ],
-      });
-      if (choice !== 'anyway') return null;
-      options = { ...options, allowUnsearchableText: true };
-    }
-  }
 }
 
 // --- tabs -------------------------------------------------------------------
@@ -145,7 +120,12 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
     if (chosen && (chosen.type === 'text' || chosen.type === 'replace')) return 'annot';
     return editor.tool === 'object' ? 'annot' : editor.tool === 'select' ? 'picture' : false;
   },
-  objectSelection: () => editor.objectSelection,
+  // the outline follows the picture, not the file: a moved picture is a mark of
+  // its own and the box the page used to draw it in is no longer where it is
+  objectSelection: () => {
+    const picked = editor.objectSelection;
+    return picked ? editor.objectSelectionFor(picked.pageId) : null;
+  },
   afterRender: (view) => {
     void forms.layout(view);
     findBar.layout(view);
@@ -350,13 +330,27 @@ function progress(message: string) {
 
 // --- auto-save ------------------------------------------------------------------
 
+/** The failure each document has already been put on the desktop for. */
+const notifiedOf = new WeakMap<EditorDoc, string>();
+
 const autosave = new AutoSave({
   docs: () => tabs.map((t) => t.doc),
   busy: () => editor.text.active || editor.gesturing || isModalOpen(),
   write: async (target) => {
     const at = target.version();
-    const { exportPdf } = await import('./exporter');
-    const { bytes } = await exportPdf(target, undefined, { requireCleanUp: true });
+    const { exportPdf, MissingFaceError, UnreadableTextError } = await import('./exporter');
+    let bytes: Uint8Array;
+    try {
+      ({ bytes } = await exportPdf(target, undefined, { requireCleanUp: true }));
+    } catch (err) {
+      // in the background there is nobody to ask about text that would land as
+      // shapes, so the write stops and the reason is said in words: the way
+      // forward is File › Save, which asks
+      if (err instanceof MissingFaceError || err instanceof UnreadableTextError) {
+        throw new Error(t('Some text needs a font this computer doesn’t have.'), { cause: err });
+      }
+      throw err;
+    }
     try {
       await api.save(target.path!, bytes);
     } catch (err) {
@@ -369,6 +363,22 @@ const autosave = new AutoSave({
   },
   // a signed PDF saved in the background would lose its signature unasked
   keepForPerson: wouldBreakSignature,
+  // A background save that could not write is said out loud: a toast in the
+  // window, and a notification on the desktop when the window is not the one
+  // being looked at. A file he believes is saved, and isn't, is the worst
+  // thing a background save can leave behind.
+  failed: (target, message, fresh) => {
+    // once for each new reason: a write that fails every few seconds must not
+    // turn into a wall of the same sentence
+    if (fresh) toast(t('Auto Save couldn’t write “{name}”: {reason} Save it from File › Save to choose what to do.', { name: target.name, reason: message }), 'error', 15000);
+    // the desktop is told when the window is not the one being looked at, and
+    // once per reason: the window itself is enough when it is in front
+    const key = `${target.path ?? target.name}|${message}`;
+    if (!document.hasFocus() && notifiedOf.get(target) !== key) {
+      notifiedOf.set(target, key);
+      void api.notify?.(t('InkLeaf PDF couldn’t save {name}', { name: target.name }), t('{reason} Save it from File › Save to choose what to do.', { reason: message }));
+    }
+  },
   changed: () => updateSaveState(),
 });
 
@@ -1226,14 +1236,15 @@ async function flattenDoc(target: EditorDoc) {
   if (target.dirty && !(await confirmDialog(t('Flatten this document?'),
     t('Every annotation becomes part of the page, and that can’t be undone. Nothing is saved until you save.'), t('Flatten')))) return;
   const done = await withBusy(t('Flattening the annotations…'), async () => {
-    const { exportPdf } = await import('./exporter');
     const { flattenAnnotations } = await import('./pdf-clean');
     const { PDFDocument } = await import('pdf-lib');
-    const written = (await exportPdf(target, undefined, { requireCleanUp: true })).bytes;
+    const written = (await exportWithOverride(target, undefined, { requireCleanUp: true }))?.bytes;
+    if (!written) return null;
     const pdf = await PDFDocument.load(written);
     const report = flattenAnnotations(pdf);
     return { report, bytes: await pdf.save() };
   });
+  if (!done) return;
   const next = await EditorDoc.open(done.bytes, target.name, target.path);
   next.markUnsaved();
   replaceTabDoc(target, next);
@@ -1430,7 +1441,7 @@ async function save(saveAs = false): Promise<boolean> {
     const brokeSignatures = !kept && !xfaOf(current) && (await signatureState(current, trustedRoots)).checks.length > 0;
     const exported = kept
       ? { bytes: kept, warnings: [] as string[] }
-      : await withBusy(t('Saving…'), () => exportForSave(current, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
+      : await withBusy(t('Saving…'), () => exportWithOverride(current, undefined, { requireCleanUp: true, beforeWrite: () => { at = current.version(); }, dropSignatureBoxes: brokeSignatures }));
     // in an unpackaged build a test may hold the save here, between the
     // snapshot above and the write below, so it can prove an answer typed in
     // that window still leaves the document dirty. A packaged build has no
@@ -1649,9 +1660,13 @@ async function signWithCertificate(target: EditorDoc, fixedField?: string) {
     const r = place.rect;
     const picture = r ? await signaturePicture(r[2] - r[0], r[3] - r[1], signatureLines(choice.identity.details.name, at, choice.reason, choice.location), choice.picture) : undefined;
     // the file's own bytes when nothing's been changed, so earlier signatures stay valid
-    const base = target.untouched ? signedFileBytes(target) : (await exportPdf(target)).bytes;
-    return signBytes(base, choice, place, picture, at);
+    if (target.untouched) return signBytes(signedFileBytes(target), choice, place, picture, at);
+    const made = await exportWithOverride(target);
+    // the person chose to wait: nothing is signed, and nothing is saved
+    if (!made) return null;
+    return signBytes(made.bytes, choice, place, picture, at);
   });
+  if (!signed) return;
   const name = `${target.name.replace(/\.pdf$/i, '')} (signed).pdf`;
   const path = await api.saveAs(signed, name);
   if (!path) {
@@ -1926,25 +1941,122 @@ function reversePages() {
     : t('Reversed the page order.'));
 }
 
-/** Copies pages, as a PDF, onto the app's own page clipboard. */
+/**
+ * Copies pages, as a PDF, onto the app's own page clipboard. The copy is a file
+ * of its own, so it is exported the way a save exports one, clean-up pass and
+ * all: that pass re-reads the whole file, which takes a moment on a big one, so
+ * the window says what it is doing, and it can refuse, so a refusal reaches the
+ * reader in plain words instead of the menu going quiet.
+ */
 async function copyPages(ids: string[]) {
-  if (!doc || !ids.length) return;
-  const { exportPdf } = await import('./exporter');
-  const { bytes } = await exportPdf(doc, ids, { requireCleanUp: true });
-  const done = await window.inkleaf.copyPages?.(bytes, ids.length);
+  const source = doc;
+  if (!source || !ids.length) return;
+  const { CleanUpRefused, ExportRefused } = await import('./exporter');
+  let bytes: Uint8Array;
+  try {
+    const copy = await withBusy(t('Copying pages…'), () => exportWithOverride(source, ids, { requireCleanUp: true }));
+    // the person chose to wait rather than write words no reader could find
+    if (!copy) return;
+    bytes = copy.bytes;
+  } catch (err) {
+    // the window gets words about the copy; the console keeps what threw, so a
+    // report of it still says which line and which file
+    const said = err instanceof CleanUpRefused
+      // the copy had to be clean and could not be made so: the pages carry
+      // something that still belongs to the pages left behind
+      ? t('Nothing was copied. A link, a bookmark or a form field on these pages points at another page in the file, and a copy can’t carry that with it.')
+      // the export itself says what is wrong and how out of it, in the reader's
+      // language already: an XFA form, a page set with nothing in it
+      : err instanceof ExportRefused ? t('Nothing was copied. {reason}', { reason: (err as Error).message })
+        // anything else it trips over says nothing a reader can use
+        : t('Nothing was copied. The file holds something a copy can’t take with it.');
+    showError(t('Couldn’t copy those pages.'), new Error(said, { cause: err }));
+    return;
+  }
+  // where the copy goes back to: straight after the last page that was copied
+  const inOrder = [...ids].sort((a, b) => source.pageIndex(a) - source.pageIndex(b));
+  const last = source.pageIndex(inOrder[inOrder.length - 1]);
+  const done = await window.inkleaf.copyPages?.(bytes, ids.length, last + 1);
   if (!done?.ok) {
     toast(t('Couldn’t copy those pages.'), 'error');
     return;
   }
-  const first = doc.pageIndex(ids[0]) + 1;
+  // which pages went onto the clipboard, in the order the copy has them, so a
+  // paste in this window can put their links back where they belong
+  lastCopy = { doc: source, pageIds: inOrder };
+  const first = source.pageIndex(ids[0]) + 1;
   toast(ids.length === 1
     ? t('Copied page {page}.', { page: first })
     : t('{count, plural, one {Copied # page.} other {Copied # pages.}}', { count: ids.length }));
 }
 
-/** Inserts the pages on the app's page clipboard at `at`. Nothing on the
- * clipboard is not an error: it says so and leaves the document alone. */
-async function pastePages(at: number) {
+/**
+ * Inserts the pages on the app's page clipboard after the page they were copied
+ * from, wherever the reader happens to be looking now, which is what Foxit does.
+ * A copy taken in another file lands at the same place in this one: the nearest
+ * thing this document has to where it came from. Nothing on the clipboard is not
+ * an error: it says so and leaves the document alone.
+ */
+/** The pages the last copy in this window took, in the order the copy has them. */
+let lastCopy: { doc: EditorDoc; pageIds: string[] } | null = null;
+
+/**
+ * The source a copy's pages live in, made the first time those pages are pasted
+ * here and used again after that: a second paste of the same copy adds pages,
+ * not another file called "Copied pages.pdf" to the document.
+ */
+const pastedSources = new WeakMap<EditorDoc, Map<string, string>>();
+
+function clipFingerprint(data: Uint8Array): string {
+  // enough to tell one copy from another: its length, and a hash of the bytes
+  // sampled across it, which is all a clipboard needs to be recognised by
+  let h = 0x811c9dc5;
+  const step = Math.max(1, Math.floor(data.length / 2048));
+  for (let i = 0; i < data.length; i += step) {
+    h ^= data[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${data.length}:${h.toString(36)}`;
+}
+
+async function pastedSource(target: EditorDoc, clip: { data: Uint8Array; name: string }): Promise<string> {
+  let known = pastedSources.get(target);
+  if (!known) {
+    known = new Map();
+    pastedSources.set(target, known);
+  }
+  const key = clipFingerprint(clip.data);
+  const had = known.get(key);
+  if (had && target.sources.has(had)) return had;
+  const source = await target.addSource(clip.data, clip.name);
+  known.set(key, source.id);
+  return source.id;
+}
+
+/**
+ * Puts the links of a copied run of pages back on the pages they came with. A
+ * link that pointed at another page of the same copy now opens that page as it
+ * sits in this document; one that pointed at a page left behind is left out,
+ * because there is nothing here for it to open, and a link-shaped annotation
+ * that opens nothing is a trap; a web or email address comes across as it is.
+ */
+function repasteLinks(target: EditorDoc, from: readonly string[], created: readonly PageRef[]) {
+  const to = new Map(from.map((pageId, i) => [pageId, created[i]?.id] as const));
+  created.forEach((page, i) => {
+    for (const annot of target.annots(from[i]) ?? []) {
+      if (annot.type !== 'link') continue;
+      if (annot.target.kind === 'page') {
+        const landed = to.get(annot.target.pageId);
+        if (!landed) continue;
+        target.addAnnot(page.id, { ...annot, id: newId('link'), target: { ...annot.target, pageId: landed } });
+      } else {
+        target.addAnnot(page.id, { ...annot, id: newId('link') });
+      }
+    }
+  });
+}
+
+async function pastePages() {
   if (!doc) return;
   const clip = await window.inkleaf.pastePages?.();
   if (!clip || !clip.data?.length) {
@@ -1952,9 +2064,29 @@ async function pastePages(at: number) {
     return;
   }
   const target = doc;
-  const before = target.pages.length;
-  await withBusy(t('Pasting pages…'), () => insertPdfFiles(target, [{ name: clip.name, data: clip.data }], at));
-  if (target.pages.length > before && target === doc) viewer.scrollToPage(target.pages[Math.min(at, target.pages.length - 1)].id);
+  const at = Math.min(Math.max(0, Math.round(Number(clip.after) || 0)), target.pages.length);
+  // a copy taken from this very document knows where each page came from, so
+  // the links between the copied pages can be put back on the pages they came
+  // with rather than left pointing at the ones they were copied from
+  const from = lastCopy && lastCopy.doc === target && lastCopy.pageIds.length === clip.count ? lastCopy.pageIds : null;
+  let created: PageRef[] = [];
+  try {
+    created = await withBusy(t('Pasting pages…'), async () => {
+      const srcId = await pastedSource(target, clip);
+      return insertSourcePages(target, srcId, at, {
+        links: !from,
+        then: from ? (pages) => repasteLinks(target, from, pages) : undefined,
+      });
+    });
+  } catch (err) {
+    toast(t('Couldn’t insert “{name}”: {message}', { name: clip.name, message: (err as Error).message }), 'error', 7000);
+    return;
+  }
+  if (!created.length || target !== doc) return;
+  // what came in is what the panel shows as picked, so the next thing done to
+  // "the pages" is done to these
+  viewer.scrollToPage(created[0].id);
+  thumbs.select(created.map((p) => p.id));
 }
 
 thumbs.addEventListener('delete', (e) => deletePages((e as CustomEvent<string[]>).detail));
@@ -2107,7 +2239,21 @@ async function tool(title: string, work: () => Promise<unknown>) {
   }
 }
 
+/**
+ * Runs a command and then repaints the marks that say what is on. Every way in
+ * - the ribbon, the classic bar, a menu, a key - comes through here, so a
+ * control never keeps a mark the app has moved on from (the reading mode was
+ * the one that did: Continuous stayed marked whatever was picked).
+ */
 async function run(command: Command) {
+  try {
+    return await runCommand(command);
+  } finally {
+    updateRibbon();
+  }
+}
+
+async function runCommand(command: Command) {
   closeMenu();
   if (!supports(command)) return;
   if (isModalOpen() && !['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'].includes(command)) return;
@@ -2127,6 +2273,7 @@ async function run(command: Command) {
     case 'save': return void save();
     case 'save-as': return void save(true);
     case 'save-regular': return tool(t('Couldn’t make a regular PDF'), () => saveRegular(doc!));
+    case 'document-properties': return void documentProperties(doc!);
     case 'form-data-import': return tool(t('Couldn’t import the form data'), () => importFormData(doc!));
     case 'form-data-export': return tool(t('Couldn’t export the form data'), () => exportFormData(doc!));
     case 'sign-certificate': return tool(t('Couldn’t sign'), () => signWithCertificate(doc!));
@@ -2279,7 +2426,7 @@ async function run(command: Command) {
     case 'underline-text': return markSelectedWords('underline');
     case 'strike-text': return markSelectedWords('strike');
     case 'squiggly-text': return markSelectedWords('squiggly');
-    case 'paste-pages': return pastePages(afterCurrentIndex());
+    case 'paste-pages': return pastePages();
 
     // Foxit's three page windows, and the files a PDF carries
     case 'rearrange-pages': return tool(t('Couldn’t rearrange the pages'), async () => {
@@ -2402,14 +2549,20 @@ async function run(command: Command) {
       const current = doc!;
       if (editor.text.active) editor.text.finish();
       return tool(isMobile() ? t('Couldn’t send it to the computer') : t('Couldn’t send it to the phone'), async () =>
-        (await import('./link-ui')).sendToDevice(current.name, async () => (await withBusy(t('Making PDF…'), () => exportPdf(current, undefined, { requireCleanUp: true }))).bytes));
+        (await import('./link-ui')).sendToDevice(current.name, async () => {
+          const made = await withBusy(t('Making PDF…'), () => exportWithOverride(current, undefined, { requireCleanUp: true }));
+          // nothing to send when the person chose to wait
+          if (!made) throw new Error(t('Nothing was sent: the PDF was not made.'));
+          return made.bytes;
+        }));
     }
     case 'share': {
       const current = doc!;
       if (editor.text.active) editor.text.finish();
       return tool(t('Couldn’t share it'), async () => {
-        const { bytes } = await withBusy(t('Making PDF…'), () => exportPdf(current, undefined, { requireCleanUp: true }));
-        await api.shareFile?.(bytes, current.name);
+        const made = await withBusy(t('Making PDF…'), () => exportWithOverride(current, undefined, { requireCleanUp: true }));
+        if (!made) return;
+        await api.shareFile?.(made.bytes, current.name);
       });
     }
     case 'language': return tool(t('Couldn’t change the language'), chooseLanguage);
@@ -2656,8 +2809,8 @@ async function combineForShell(request: ShellJobRequest): Promise<{ bytes: Uint8
   if (!pdfs.length) return null;
   const combined = await combinedDoc(pdfs, listed.name);
   if (!combined) return null;
-  const { exportPdf } = await import('./exporter');
-  const bytes = (await withBusy(t('Making the PDF…'), async () => exportPdf(combined, undefined, { requireCleanUp: true }))).bytes;
+  const bytes = (await withBusy(t('Making the PDF…'), async () => exportWithOverride(combined, undefined, { requireCleanUp: true })))?.bytes;
+  if (!bytes) return null;
   if (notes.size) toast([...notes].join(' '), 'info', 9000);
   return { bytes, name: listed.name };
 }
@@ -2684,6 +2837,12 @@ type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'images' | 'pdfa' | 'txt' | 'md' 
 
 /** "Convert PDF to…": pick a format, then convert the open document (with its edits). */
 async function convertFromPdf(target: EditorDoc, initial: ExportFormat = 'docx') {
+  // An XFA form draws itself: its words are in the form's own packet, not on
+  // the page, so a page of it reads as blank to every export. Converting one
+  // used to crash on the first page with "undefined is not iterable"; with
+  // that crash gone it would hand back a blank document instead, which is
+  // worse than being told. The copy it needs is one command away.
+  if (xfaOf(target)) return toast(t('This is an XFA form. Save it as a regular PDF first.'), 'info', 7000);
   const formats: { value: ExportFormat; title: string; detail: string; icon: string }[] = [
     { value: 'docx', title: t('Word'), detail: t('Editable text with headings, paragraphs and pictures.'), icon: 'file-text' },
     { value: 'xlsx', title: t('Excel'), detail: t('Tables become rows and columns, one sheet per page. Numbers stay numbers.'), icon: 'table' },
@@ -2742,9 +2901,10 @@ async function convertFromPdf(target: EditorDoc, initial: ExportFormat = 'docx')
 async function saveAsPdfA(target: EditorDoc) {
   const result = await withBusy(t('Making a PDF/A…'), async () => {
     const [{ toPdfA }] = await Promise.all([import('./pdfa')]);
-    const { bytes } = await exportPdf(target, undefined, { requireCleanUp: true });
-    return toPdfA(bytes, target.name.replace(/\.pdf$/i, ''));
+    const made = await exportWithOverride(target, undefined, { requireCleanUp: true });
+    return made ? toPdfA(made.bytes, target.name.replace(/\.pdf$/i, '')) : null;
   });
+  if (!result) return;
   const path = await api.saveCopy(result.bytes, `${target.name.replace(/\.pdf$/i, '')} (PDF-A).pdf`, 'pdf');
   if (!path) return;
   if (result.warnings.length) {
@@ -2832,9 +2992,10 @@ async function unlockFile() {
       return 'none' as const;
     }
     const opened = await EditorDoc.open(bytes, file.name, null);
-    const { bytes: plain } = await withBusy(t('Unlocking…'), () => exportPdf(opened));
+    const plain = await withBusy(t('Unlocking…'), () => exportWithOverride(opened));
     opened.destroy();
-    const path = await api.saveCopy(plain, file.name.replace(/(\.pdf)?$/i, ' (unlocked).pdf'), 'pdf');
+    if (!plain) return 'none' as const;
+    const path = await api.saveCopy(plain.bytes, file.name.replace(/(\.pdf)?$/i, ' (unlocked).pdf'), 'pdf');
     return path ? ('saved' as const) : ('none' as const);
   });
   if (done === 'saved') toast(t('Saved an unlocked copy. The original still has its password.'), 'success');
@@ -2974,15 +3135,19 @@ async function runHubTool(command: string) {
 }
 
 async function exportWord(target: EditorDoc) {
+  if (xfaOf(target)) return toast(t('This is an XFA form. Save it as a regular PDF first.'), 'info', 7000);
   const bytes = await withBusy(t('Reading the document…'), async () => {
-    const [{ pdfToWord }, { exportPdf }, { loadPdf }] = await Promise.all([import('./word'), import('./exporter'), import('./pdf')]);
-    const pdf = await loadPdf((await exportPdf(target)).bytes);
+    const [{ pdfToWord }, { loadPdf }] = await Promise.all([import('./word'), import('./pdf')]);
+    const made = await exportWithOverride(target);
+    if (!made) return null;
+    const pdf = await loadPdf(made.bytes);
     try {
       return await pdfToWord(pdf, (n, total) => progress(t('Converting page {n} of {total}…', { n, total })));
     } finally {
       void pdf.loadingTask.destroy();
     }
   });
+  if (!bytes) return;
   const path = await api.saveCopy(bytes, `${target.name.replace(/\.pdf$/i, '')}.docx`, 'docx');
   if (path) toast(t('Saved the Word document.'), 'success');
 }
@@ -3583,6 +3748,9 @@ function setLayout(useRibbon: boolean, remember: boolean) {
       updateRibbon();
       viewer.layout();
     });
+    // the ribbon draws its buttons afresh on every tab and every relabel, so it
+    // is told how to mark them each time rather than being marked once
+    ribbon.setPainter(updateRibbon);
     ribbon.el.addEventListener('click', (e) => {
       const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');
       if (button && !(button as HTMLButtonElement).disabled) chooseTool(button.dataset.tool as Tool);
@@ -3639,7 +3807,13 @@ function setLayout(useRibbon: boolean, remember: boolean) {
  * beyond the document itself.
  */
 function disabledReason(command: Command): string {
-  if (command === 'rearrange-pages' && doc && doc.pages.length < 2) return t('This document has one page, so there is nothing to rearrange.');
+  if (!doc || doc.pages.length >= 2) return '';
+  // the commands that change the order of the pages have nothing to do in a
+  // document of one page, and each one says so on its own greyed button
+  if (command === 'rearrange-pages') return t('This document has one page, so there is nothing to rearrange.');
+  if (command === 'reverse-pages') return t('This document has one page, so there is nothing to reverse.');
+  if (command === 'move-pages') return t('This document has one page, so there is nothing to move.');
+  if (command === 'swap-pages') return t('This document has one page, so there is nothing to swap.');
   return '';
 }
 
@@ -3731,7 +3905,7 @@ function buildMenu(items: (MenuItem | 'separator')[], level: number): HTMLElemen
     const trailing = item.submenu ? icon('chevron-right')
       : item.checked ? icon('check')
           : item.hint ? h('span', { class: 'menu-hint' }, item.hint) : null;
-    const b = h('button', { class: `menu-item${item.submenu ? ' has-sub' : ''}`, role: 'menuitem', disabled: !!item.disabled },
+    const b = h('button', { class: `menu-item${item.submenu ? ' has-sub' : ''}`, role: 'menuitem', disabled: !!item.disabled, 'data-command': item.command },
       item.icon ? icon(item.icon) : h('span', { class: 'icon' }),
       h('span', { class: 'menu-label' }, item.label),
       trailing,
@@ -3907,8 +4081,14 @@ document.addEventListener('keydown', (e) => {
 const THEME_ICONS: Record<string, string> = { 'theme-system': 'monitor', 'theme-light': 'sun', 'theme-dark': 'moon' };
 
 function menuFromTable(entries: MenuEntry[]): (MenuItem | 'separator')[] {
-  return entries
+  const shown = entries
     .filter((entry) => entry === 'separator' || !(entry.devOnly && packaged))
+    // a command this device cannot do is not offered: an item that is clicked
+    // and does nothing reads as the app being broken
+    .filter((entry) => entry === 'separator' || supports(entry.command))
+    // and taking one out must not leave two lines where it used to be
+    .filter((entry, i, all) => entry !== 'separator' || (i > 0 && i < all.length - 1 && all[i - 1] !== 'separator'));
+  return shown
     .map((entry) => {
       if (entry === 'separator') return 'separator' as const;
       const key = commandKey(entry.command);
@@ -4178,6 +4358,9 @@ viewer.addEventListener('pagechange', () => {
   textView.refresh();
   ruler.schedule();
 });
+// a file can come back in the view it was left in, and Read right to left turns
+// the two-page view on: the ribbon's mark follows whichever way it went
+viewer.addEventListener('modechange', () => updateRibbon());
 viewer.addEventListener('zoom', () => {
   $('#zoom-label').textContent = `${Math.round(viewer.scale * 100)}%`;
   if (editor.text.active) editor.text.layout();
@@ -4804,6 +4987,13 @@ async function start() {
             return { bytes: out.bytes, note: notes.join(', ') };
           },
           convert: async (kind, bytes, d) => {
+            // An XFA form's pages read as blank to a conversion: its words are
+            // in the form's own packet, not on the page. Written out anyway,
+            // the row said "done" and the file was an empty Word document -
+            // the quietest way to hand someone nothing. The two Convert
+            // commands turn it away by name; a batch says the same sentence
+            // in the row instead.
+            if (xfaOf(d)) throw new Error(t('This is an XFA form. Save it as a regular PDF first.'));
             const { loadPdf } = await import('./pdf');
             const loaded = await loadPdf(bytes);
             const progress = (_page: number, _total: number) => undefined;

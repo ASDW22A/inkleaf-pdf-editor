@@ -4,11 +4,11 @@ import { t } from '../shared/i18n';
 import { annotBounds, downThePage, newId } from './geometry';
 import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
-import { hideDeleted, otherMarksIn } from './other-marks';
-import { readOwnMarks } from './own-marks';
+import { hideAnnotations, otherMarksIn } from './other-marks';
+import { noteFromFile, readNoteOpacities, readOwnMarks } from './own-marks';
 import { isFiniteBox } from './mark-box';
 import { movedPicture } from './placement';
-import type { Annot, Attachment, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import type { Annot, Attachment, Box, Decor, DocInfo, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 import { logCaught } from './debug-log';
 import { measureText } from './fonts';
 
@@ -53,6 +53,9 @@ export interface Protection {
 }
 
 export const NO_DECOR: Decor = { watermark: null, background: null, numbers: null, header: null, footer: null };
+
+/** A document that says nothing about itself in its information dictionary. */
+export const NO_INFO: DocInfo = { title: null, author: null, subject: null, keywords: null };
 
 /** How a page's marks move when the page is given a new size: the scale, and the shift that centres them. */
 interface Fit {
@@ -123,10 +126,22 @@ export class EditorDoc extends EventTarget {
   /** How the original was locked, when the file itself was encrypted: what a copy keeps. */
   protection: Protection | null = null;
 
-  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [] };
-  /** Changes outside the undo history (OCR adds a text layer to a source). */
+  private state: Snapshot = { pages: [], annots: {}, forms: {}, xfa: {}, decor: NO_DECOR, outline: null, lang: null, attachments: [], info: NO_INFO };
+  /** How many times a source's own bytes have been swapped, for a save's generation. */
   private sourceEdits = 0;
-  private sourceEditsSaved = 0;
+  /**
+   * The sources each undo step was taken with. A source's own bytes can change
+   * without a page or a mark changing - OCR adds a text layer to it - so a step
+   * has to remember the sources too: without them the one edit Ctrl+Z could not
+   * take back would be the text a scan was read into, and the only way out of
+   * it would be to close without saving.
+   */
+  private sourceSteps: Map<string, Source>[] = [];
+  /** The sources the file came with, and the ones last written out. */
+  private openedSources!: Map<string, Source>;
+  private savedSources!: Map<string, Source>;
+  /** Set when the document exists nowhere on disk yet: made here, or restored. */
+  private unsaved = false;
   /** A burst of typing is being folded into one undo step (see commitTyping). */
   private typing = false;
   private history: Snapshot[] = [];
@@ -141,6 +156,11 @@ export class EditorDoc extends EventTarget {
   private adoptedMarks = new Set<string>();
   /** Other apps' marks as they were in the file, by page id (other-marks.ts). */
   private othersFound = new Map<string, OtherAnnot[]>();
+  /**
+   * The file's own text-mark annotations (own-marks.ts), which the reader must
+   * not draw: the marks are drawn here instead, at the same strength.
+   */
+  private ownAnnotations = new Set<string>();
   /** Pages whose links were read back from the file (link-targets.ts): the exporter replaces them. */
   private adoptedLinks = new Set<string>();
   /** The file's own links as they were, by page id, so a deleted one can go on save. */
@@ -153,6 +173,8 @@ export class EditorDoc extends EventTarget {
   private projections = new Map<string, { key: string; pdf: PDFDocumentProxy }>();
   private savedAt!: Snapshot;
   private openedAt!: Snapshot;
+  /** The properties the file came with, to tell a save what was changed here. */
+  private openedInfo!: DocInfo;
 
   static async open(bytes: Uint8Array, name: string, path: string | null): Promise<EditorDoc> {
     const doc = new EditorDoc();
@@ -161,9 +183,13 @@ export class EditorDoc extends EventTarget {
     const source = await doc.addSource(bytes, name);
     doc.mainSource = source.id;
     doc.state.pages = source.pages.map((_, index) => ({ id: newId('p'), src: source.id, index, rotation: 0 }));
-    // the file's own language, so the properties panel shows what the file
-    // says rather than a guess, and saving it again keeps it
-    doc.state.lang = await languageOf(bytes);
+    // the file's own language and its own properties, so the properties panel
+    // shows what the file says rather than a guess, and saving it again keeps
+    // both
+    const properties = await propertiesOf(bytes);
+    doc.state.lang = properties.lang;
+    doc.state.info = properties.info;
+    doc.openedInfo = properties.info;
     // the files the PDF already carries, read from the file itself: the
     // Attachments window lists what a reader would see, and a save writes them
     // back, so attaching one and saving again doesn't quietly drop the rest
@@ -254,8 +280,9 @@ export class EditorDoc extends EventTarget {
       // their marks sit under ours, as they do in the file
       annots[page.id] = [...theirs, ...mine, ...(annots[page.id] ?? [])];
     }
+    for (const id of own?.annotations ?? []) this.ownAnnotations.add(id);
     this.state = { ...this.state, annots, ...(own?.decor ? { decor: own.decor } : {}) };
-    if (others.size) hideDeleted(source.pdf, () => this.deletedOthers());
+    if (others.size || this.ownAnnotations.size) hideAnnotations(source.pdf, () => this.hiddenAnnotations());
     this.resetHistory();
     this.emit({ kind: 'all' });
   }
@@ -301,6 +328,89 @@ export class EditorDoc extends EventTarget {
     this.state = { ...this.state, annots };
     this.resetHistory();
     this.emit({ kind: 'annots', pageIds: [...found.keys()] });
+  }
+
+  /**
+   * Picks up what pages that have just come in from another file carry, the way
+   * opening a file does: InkLeaf's own marks read back from the copy's own
+   * description (text boxes, pictures, drawn highlights), the marks other apps
+   * left on those pages, and their links. Without this a pasted page arrives as
+   * a picture of itself, with nothing on it that can be clicked or moved.
+   *
+   * `pages` are the pages just inserted from `srcId`, each one still saying
+   * which page of that file it came from. Comments are not here: insertPages
+   * adopts those as it puts the pages in.
+   */
+  async adoptPasted(srcId: string, pages: readonly PageRef[], options: { links?: boolean } = {}): Promise<void> {
+    const source = this.sources.get(srcId);
+    if (!source || !pages.length) return;
+    const meta = await source.pdf.getMetadata().catch(() => null);
+    const custom = (meta?.info as { Custom?: Map<string, unknown> | Record<string, unknown> } | undefined)?.Custom;
+    const flagged = !!(custom instanceof Map ? custom.get('InkLeafMarks') : custom?.InkLeafMarks);
+    const [own, others] = await Promise.all([
+      flagged ? readOwnMarks(source.bytes) : Promise.resolve(null),
+      otherMarksIn(source.pdf),
+    ]);
+    // pictures first: each one becomes an asset of this document
+    const assetFor = new Map<string, string>();
+    for (const [old, url] of own?.pictures ?? []) {
+      try {
+        assetFor.set(old, (await this.addAsset(url)).id);
+      } catch {
+        return; // a picture that won't load: leave these pages as they came in
+      }
+    }
+
+    const annots = { ...this.state.annots };
+    // ids already in play, so a mark read back from the copy cannot take one:
+    // pasting into the file the pages came from meets the very same ids again
+    const taken = new Set<string>();
+    for (const page of this.state.pages) for (const a of this.state.annots[page.id] ?? []) taken.add(a.id);
+    const keep = (a: Annot): string => {
+      const id = a.id && !taken.has(a.id) ? a.id : newId(a.type === 'image' ? 'img' : 'mk');
+      taken.add(id);
+      return id;
+    };
+
+    let found = false;
+    for (const page of pages) {
+      const mine = (own?.pages.get(page.index) ?? []).map((a): Annot => (
+        a.type === 'image' ? { ...a, id: keep(a), asset: assetFor.get(a.asset) ?? a.asset } : { ...a, id: keep(a) }
+      ));
+      // a text mark is saved as a real PDF annotation too, so it comes back as
+      // somebody's annotation as well; the description above already has it
+      const mineBoxes = (own?.pages.get(page.index) ?? []).filter((a) => a.type === 'markup').map(annotBounds);
+      const theirs = (others.get(page.index) ?? []).filter((t) => !mineBoxes.some((b) => sameBox(b, t)));
+      if (!mine.length && !theirs.length) continue;
+      annots[page.id] = [...theirs, ...mine, ...(annots[page.id] ?? [])];
+      found = true;
+    }
+
+    // then the links, which point at pages of the file they came from. A paste
+    // that knows where each page came from repoints them itself and says so.
+    const byIndex = new Map(pages.map((p) => [p.index, p] as const));
+    const links = options.links === false ? new Map<string, { box: Box; border: LinkAnnot['border']; target: LinkAnnot['target']; fileRef: string }[]>() : await fileLinksIn(source.pdf, {
+      srcId,
+      pages: this.state.pages,
+      place: (index, left, top) => {
+        const page = byIndex.get(index);
+        if (!page) return null;
+        const down = downThePage(this.viewBox(page), this.displayRotation(page), left, top);
+        return down === undefined ? { pageId: page.id } : { pageId: page.id, down };
+      },
+    });
+    for (const page of pages) {
+      const here = links.get(page.id);
+      if (!here?.length) continue;
+      annots[page.id] = [...(annots[page.id] ?? []), ...here.map((l): LinkAnnot => ({
+        id: newId('link'), type: 'link', ...l.box, target: l.target, border: l.border, fileRef: l.fileRef,
+      }))];
+      found = true;
+    }
+
+    if (!found) return;
+    this.state = { ...this.state, annots };
+    this.emit({ kind: 'all' });
   }
 
   /** True when this page's links were read back in, so the saved file may replace them. */
@@ -354,6 +464,13 @@ export class EditorDoc extends EventTarget {
   }
 
   /** Other apps' marks deleted from the main file, by their object there. */
+  /** Everything pdf.js must leave out of its drawing of the page (other-marks.ts). */
+  hiddenAnnotations(): Set<string> {
+    const hidden = this.deletedOthers();
+    for (const id of this.ownAnnotations) hidden.add(id);
+    return hidden;
+  }
+
   deletedOthers(): Set<string> {
     const present = new Set<string>();
     for (const list of Object.values(this.state.annots)) for (const a of list) if (a.type === 'other') present.add(a.fileRef);
@@ -383,51 +500,56 @@ export class EditorDoc extends EventTarget {
     await Promise.all(source.pages.map(async (_, index) => {
       try {
         const page = await source.pdf.getPage(index + 1);
-        const annots = (await page.getAnnotations({ intent: 'display' })) as {
-          subtype?: string; rect?: number[]; contentsObj?: { str?: string }; titleObj?: { str?: string };
-          id?: string; inReplyTo?: string | null;
-          color?: Uint8ClampedArray | null; modificationDate?: string | null; creationDate?: string | null;
-        }[];
-        const notes = annots.filter((a) => a.subtype === 'Text' && a.rect).map((a): NoteAnnot => {
-          const [x0, y0, x1, y1] = a.rect!;
-          const c = a.color && a.color.length >= 3 ? a.color : [255, 209, 102];
-          return {
-            id: newId('note'),
-            type: 'note',
-            // our icon is a fixed 20 pt square, anchored at the note's top-left
-            x: Math.min(x0, x1), y: Math.max(y0, y1) - 20, w: 20, h: 20,
-            text: a.contentsObj?.str ?? '',
-            author: a.titleObj?.str ?? '',
-            color: `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`,
-            created: parsePdfDate(a.creationDate ?? a.modificationDate) ?? Date.now(),
-            ...(a.id ? { fileRef: a.id } : {}),
-            ...(a.inReplyTo ? { replyTo: a.inReplyTo } : {}),
-          };
-        });
+        const annots = (await page.getAnnotations({ intent: 'display' })) as (Parameters<typeof noteFromFile>[0] & { subtype?: string })[];
+        // a comment as the file has it: its words, its author, the comment it
+        // replies to and the review state it carries (own-marks.ts)
+        const notes = annots.filter((a) => a.subtype === 'Text' && a.rect).map((a) => noteFromFile(a));
         if (notes.length) found.set(index, notes);
       } catch {
         // a page whose annotations can't be read just has no notes for us
       }
     }));
+    // A comment's icon is as solid as it was saved, and that is its own
+    // constant opacity: pdf.js doesn't hand /CA over for a comment, so the
+    // file is read for it (own-marks.ts)
+    const all = [...found.values()].flat();
+    if (all.length) {
+      const solid = await readNoteOpacities(source.bytes);
+      for (const n of all) {
+        const ca = n.fileRef ? solid.get(n.fileRef) : undefined;
+        if (ca !== undefined) n.opacity = ca;
+      }
+    }
     return found;
   }
 
   /**
    * Swaps in new bytes for a source (OCR adds an invisible text layer). Page
-   * ids stay the same, so marks and history are untouched.
+   * ids stay the same, so marks are untouched; the swap is an undo step of its
+   * own, so one Ctrl+Z puts the bytes that were there before back. A run of
+   * them (OCR over several files) passes step: false and records one step at
+   * the end, so the whole run is one thing to undo.
    */
-  async replaceSource(srcId: string, bytes: Uint8Array) {
+  async replaceSource(srcId: string, bytes: Uint8Array, { step = true }: { step?: boolean } = {}) {
     const old = this.sources.get(srcId);
     if (!old) return;
     const pdf = await loadPdf(bytes);
     const pages = await readPageInfo(pdf);
     this.sources.set(srcId, { ...old, bytes, pdf, pages });
-    void old.pdf.loadingTask.destroy();
+    // the reader the old bytes were read by is not destroyed here: an undo
+    // comes back to those bytes, and it needs that reader to draw them again
+    // (it goes when the last step holding it is gone: forgetSources, destroy)
     this.clearProjection(srcId);
     await this.repointPictures(srcId);
     this.sourceEdits++;
     this.emit({ kind: 'all', pageIds: this.state.pages.map((p) => p.id) });
-    this.dispatchEvent(new CustomEvent('history'));
+    if (step) this.recordStep();
+    else this.dispatchEvent(new CustomEvent('history'));
+  }
+
+  /** Records the sources as they stand now as an undo step (see replaceSource). */
+  commitSourceEdit() {
+    this.recordStep();
   }
 
   /**
@@ -517,12 +639,17 @@ export class EditorDoc extends EventTarget {
   }
 
   destroy() {
-    for (const s of this.sources.values()) {
+    // the sources the undo history is holding are destroyed with the document
+    // too: a swapped-out source (OCR) has a reader of its own
+    const sources = new Set<Source>(this.sources.values());
+    for (const map of this.sourceSteps) for (const source of map.values()) sources.add(source);
+    for (const source of sources) {
       // an XFA form's scripts stop with it
-      scriptsOf(s.pdf)?.destroy();
-      void s.pdf.loadingTask.destroy();
+      scriptsOf(source.pdf)?.destroy();
+      void source.pdf.loadingTask.destroy();
     }
     this.sources.clear();
+    this.sourceSteps = [];
     for (const p of this.projections.values()) void p.pdf.loadingTask.destroy();
     this.projections.clear();
   }
@@ -708,10 +835,7 @@ export class EditorDoc extends EventTarget {
   adoptXfaAnswers(answers: Record<string, unknown>) {
     if (!this.untouched || Object.keys(this.state.xfa).length) return;
     this.state = { ...this.state, xfa: answers };
-    this.history = [this.snapshot()];
-    this.cursor = 0;
-    this.savedAt = this.history[0];
-    this.openedAt = this.history[0];
+    this.resetHistory();
     this.dispatchEvent(new CustomEvent('history'));
   }
 
@@ -739,10 +863,46 @@ export class EditorDoc extends EventTarget {
    * document unsaved, it is undone with the rest, and it reaches the file's
    * catalog when the file is saved.
    */
-  setLang(code: string | null) {
+  setLang(code: string | null, commit = true) {
     if (this.state.lang === code) return;
     this.state.lang = code;
-    this.commit();
+    if (commit) this.commit();
+  }
+
+  /** Title, author, subject and keywords, as the properties window shows them. */
+  get documentInfo(): DocInfo {
+    return this.state.info;
+  }
+
+  /**
+   * True when the properties were changed here rather than read from the file.
+   * Only a change is written: a save leaves the file's own information
+   * dictionary and XMP packet exactly as they came, so a title stored in a way
+   * this code reads with the wrong encoding is never written back as garbage.
+   */
+  get propertiesEdited(): boolean {
+    return this.state.info !== this.openedInfo;
+  }
+
+  /**
+   * Sets any of the document's own properties. A change like any other: it
+   * makes the document unsaved, it is undone with the rest, and it reaches the
+   * file's information dictionary when the file is saved. An empty value is
+   * the field taken out of the file, not an empty line left in it.
+   */
+  setInfo(patch: Partial<DocInfo>, commit = true) {
+    const next = { ...this.state.info };
+    let changed = false;
+    for (const key of ['title', 'author', 'subject', 'keywords'] as const) {
+      if (!(key in patch)) continue;
+      const value = clean(patch[key]);
+      if (value === this.state.info[key]) continue;
+      next[key] = value;
+      changed = true;
+    }
+    if (!changed) return;
+    this.state.info = next;
+    if (commit) this.commit();
   }
 
   /** Crops pages to `box` (clipped to each page), or uncrops them with null. */
@@ -795,8 +955,13 @@ export class EditorDoc extends EventTarget {
 
   // --- page edits (each is its own undo step) ---------------------------------
 
-  /** Adds pages; `notes` are comments already in those pages, by source index. */
-  insertPages(at: number, pages: Omit<PageRef, 'id'>[], notes?: Map<number, NoteAnnot[]>): PageRef[] {
+  /**
+   * Adds pages; `notes` are comments already in those pages, by source index.
+   * `commit: false` leaves the history to the caller, for pages that still have
+   * something to pick up once they are in: one undo step then covers the pages
+   * and what came with them, and redo brings both back.
+   */
+  insertPages(at: number, pages: Omit<PageRef, 'id'>[], notes?: Map<number, NoteAnnot[]>, options: { commit?: boolean } = {}): PageRef[] {
     const created = pages.map((p) => ({ ...p, id: newId('p') }));
     const list = [...this.state.pages];
     list.splice(at, 0, ...created);
@@ -804,7 +969,7 @@ export class EditorDoc extends EventTarget {
     this.adoptNotes(created, notes);
     this.emit({ kind: 'pages' });
     this.emit({ kind: 'annots', pageIds: created.map((p) => p.id) });
-    this.commit();
+    if (options.commit !== false) this.commit();
     return created;
   }
 
@@ -1066,8 +1231,15 @@ export class EditorDoc extends EventTarget {
     return { ...this.state, annots: { ...this.state.annots }, xfa: { ...this.state.xfa } };
   }
 
+  /** Two sets of sources holding the same bytes, in the same readers. */
+  private static sameSources(a: Map<string, Source>, b: Map<string, Source>): boolean {
+    if (a.size !== b.size) return false;
+    for (const [id, source] of a) if (b.get(id) !== source) return false;
+    return true;
+  }
+
   private static same(a: Snapshot, b: Snapshot): boolean {
-    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang) return false;
+    if (a.pages !== b.pages || a.forms !== b.forms || a.decor !== b.decor || a.outline !== b.outline || a.lang !== b.lang || a.info !== b.info) return false;
     if (!sameFiles(a.attachments, b.attachments)) return false;
     if (!sameAnswers(a.xfa, b.xfa)) return false;
     const ka = Object.keys(a.annots), kb = Object.keys(b.annots);
@@ -1087,9 +1259,12 @@ export class EditorDoc extends EventTarget {
   private resetHistory() {
     const now = this.snapshot();
     this.history = [now];
+    this.sourceSteps = [new Map(this.sources)];
     this.cursor = 0;
     this.savedAt = now;
     this.openedAt = now;
+    this.openedSources = new Map(this.sources);
+    this.savedSources = new Map(this.sources);
   }
 
   /**
@@ -1102,18 +1277,46 @@ export class EditorDoc extends EventTarget {
    * bytes are no longer the file's own.
    */
   get untouched(): boolean {
-    return EditorDoc.same(this.state, this.openedAt) && this.sourceEdits === 0;
+    return !this.unsaved && EditorDoc.same(this.state, this.openedAt) && EditorDoc.sameSources(this.sources, this.openedSources);
   }
 
   /** Records the current state as an undo step if anything changed. */
   commit(): boolean {
     if (EditorDoc.same(this.state, this.history[this.cursor])) return false;
+    this.recordStep();
+    return true;
+  }
+
+  /**
+   * Records the state and the sources as one undo step. The two go together:
+   * the step an undo comes back to has to say which bytes the pages were drawn
+   * from, or a source swapped in between would survive the undo.
+   */
+  private recordStep() {
     this.history = this.history.slice(0, this.cursor + 1);
+    this.sourceSteps = this.sourceSteps.slice(0, this.cursor + 1);
     this.history.push(this.snapshot());
-    if (this.history.length > MAX_HISTORY) this.history.shift();
+    this.sourceSteps.push(new Map(this.sources));
+    if (this.history.length > MAX_HISTORY) {
+      this.history.shift();
+      this.forgetSources(this.sourceSteps.shift()!);
+    }
     this.cursor = this.history.length - 1;
     this.dispatchEvent(new CustomEvent('history'));
-    return true;
+  }
+
+  /**
+   * A step no undo can reach any more: a source only that step held can go, and
+   * with it the reader kept for its bytes.
+   */
+  private forgetSources(step: Map<string, Source>) {
+    const still = new Set<Source>();
+    for (const map of this.sourceSteps) for (const source of map.values()) still.add(source);
+    for (const source of step.values()) {
+      if (still.has(source)) continue;
+      scriptsOf(source.pdf)?.destroy();
+      void source.pdf.loadingTask.destroy();
+    }
   }
 
   /**
@@ -1131,6 +1334,7 @@ export class EditorDoc extends EventTarget {
     if (this.cursor !== this.history.length - 1) return this.commit();
     if (EditorDoc.same(this.state, this.history[this.cursor])) return false;
     this.history[this.cursor] = this.snapshot();
+    this.sourceSteps[this.cursor] = new Map(this.sources);
     this.dispatchEvent(new CustomEvent('history'));
     return true;
   }
@@ -1142,7 +1346,7 @@ export class EditorDoc extends EventTarget {
 
   /** Throws away uncommitted changes (e.g. a cancelled drag). */
   revert() {
-    this.restore(this.history[this.cursor]);
+    this.restore(this.history[this.cursor], this.sourceSteps[this.cursor]);
   }
 
   get canUndo() {
@@ -1159,19 +1363,20 @@ export class EditorDoc extends EventTarget {
     this.commit();
     if (!this.canUndo) return;
     this.cursor--;
-    this.restore(this.history[this.cursor]);
+    this.restore(this.history[this.cursor], this.sourceSteps[this.cursor]);
   }
 
   redo() {
     if (!this.canRedo) return;
     this.cursor++;
-    this.restore(this.history[this.cursor]);
+    this.restore(this.history[this.cursor], this.sourceSteps[this.cursor]);
   }
 
-  private restore(snap: Snapshot) {
+  private restore(snap: Snapshot, sources: Map<string, Source>) {
     const before = this.state;
+    const swapped = this.restoreSources(sources);
     this.state = { ...snap, annots: { ...snap.annots } };
-    if (before.pages !== this.state.pages) {
+    if (swapped || before.pages !== this.state.pages) {
       this.emit({ kind: 'all', pageIds: this.state.pages.map((p) => p.id) });
     } else {
       // only repaint the pages whose marks actually differ
@@ -1186,18 +1391,35 @@ export class EditorDoc extends EventTarget {
   }
 
   /**
+   * Puts the sources a step was taken with back: one swapped in after it (an
+   * OCR text layer) is swapped out again for the one the step held. A source
+   * the step doesn't have is left alone - pages that came from it may still be
+   * in the document.
+   */
+  private restoreSources(sources: Map<string, Source>): boolean {
+    let swapped = false;
+    for (const [id, was] of sources) {
+      if (this.sources.get(id) === was) continue;
+      this.sources.set(id, was);
+      this.clearProjection(id);
+      swapped = true;
+    }
+    return swapped;
+  }
+
+  /**
    * Whether there is work the file doesn't have. The live state counts, not
    * just the last undo step: a value typed into a form field reaches the
    * document on the first keystroke, and the window must not say "Saved"
    * while that answer is only here.
    */
   get dirty(): boolean {
-    return !EditorDoc.same(this.state, this.savedAt) || this.sourceEdits !== this.sourceEditsSaved;
+    return this.unsaved || !EditorDoc.same(this.state, this.savedAt) || !EditorDoc.sameSources(this.sources, this.savedSources);
   }
 
   /** A document made in Inkleaf (converted, say) that exists nowhere on disk yet. */
   markUnsaved() {
-    this.sourceEdits++;
+    this.unsaved = true;
     this.dispatchEvent(new CustomEvent('history'));
   }
 
@@ -1205,18 +1427,19 @@ export class EditorDoc extends EventTarget {
    * Identifies the state a save is being made from. Saving takes a moment,
    * and edits made meanwhile mustn't be marked as saved.
    */
-  version(): { snapshot: Snapshot; sourceEdits: number } {
+  version(): { snapshot: Snapshot; sourceEdits: number; sources: Map<string, Source> } {
     // an answer still being typed is part of what a save writes, so it becomes
     // a step before the save reads the state
     this.commit();
-    return { snapshot: this.history[this.cursor], sourceEdits: this.sourceEdits };
+    return { snapshot: this.history[this.cursor], sourceEdits: this.sourceEdits, sources: new Map(this.sources) };
   }
 
   markSaved(name: string, path: string | null, at = this.version()) {
     this.name = name;
     this.path = path;
-    this.sourceEditsSaved = at.sourceEdits;
     this.savedAt = at.snapshot;
+    this.savedSources = at.sources;
+    this.unsaved = false;
     this.dispatchEvent(new CustomEvent('history'));
   }
 
@@ -1244,15 +1467,6 @@ function sameAnswers(a: Record<string, unknown>, b: Record<string, unknown>): bo
 }
 
 /** "D:20240131120000+05'30'" → milliseconds, or null. */
-export function parsePdfDate(text: string | null | undefined): number | null {
-  const m = text?.match(/^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?([Zz+-])?(\d{2})?'?(\d{2})?/);
-  if (!m) return null;
-  const [, y, mo = '01', d = '01', hh = '00', mi = '00', ss = '00', sign, oh = '00', om = '00'] = m;
-  let ms = Date.UTC(+y, +mo - 1, +d, +hh, +mi, +ss);
-  if (sign === '+' || sign === '-') ms -= (sign === '+' ? 1 : -1) * (+oh * 60 + +om) * 60000;
-  return Number.isFinite(ms) ? ms : null;
-}
-
 /** Two boxes in the same place, to a fraction of a point. */
 function sameBox(a: Box, b: Box): boolean {
   return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
@@ -1298,16 +1512,34 @@ async function attachmentsIn(pdf: PDFDocumentProxy): Promise<Attachment[]> {
   return list;
 }
 
-/** The language a file states in its catalog (ISO 639), or null. */
-async function languageOf(bytes: Uint8Array): Promise<string | null> {
+/** A property as the file should hold it: trimmed, and null when there is nothing there. */
+function clean(value: string | null | undefined): string | null {
+  const text = value?.trim();
+  return text ? text : null;
+}
+
+/**
+ * What a file says about itself: the language in its catalog, and the title,
+ * author, subject and keywords in its information dictionary. Read from the
+ * file's own bytes, once, when it is opened.
+ */
+async function propertiesOf(bytes: Uint8Array): Promise<{ lang: string | null; info: DocInfo }> {
   try {
     const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
-    const value = pdf.catalog.get(PDFName.of('Lang'));
-    return value instanceof PDFString ? value.decodeText().trim() || null : null;
+    const stated = pdf.catalog.get(PDFName.of('Lang'));
+    return {
+      lang: stated instanceof PDFString ? clean(stated.decodeText()) : null,
+      info: {
+        title: clean(pdf.getTitle()),
+        author: clean(pdf.getAuthor()),
+        subject: clean(pdf.getSubject()),
+        keywords: clean(pdf.getKeywords()),
+      },
+    };
   } catch (err) {
-    logCaught('document.ts languageOf', err);
-    return null;
+    logCaught('document.ts propertiesOf', err);
+    return { lang: null, info: NO_INFO };
   }
 }
 

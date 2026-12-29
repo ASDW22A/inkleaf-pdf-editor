@@ -10,6 +10,7 @@ keys/
 # the website's contributor pictures are downloaded when the site is published
 website/contributors/
 tests/bench/big.pdf
+tests/bench/nav.pdf
 build/installer-terms.txt
 build/license_en.txt
 # File Explorer thumbnails: PDFium is downloaded at build time (scripts/thumbnails.mjs)

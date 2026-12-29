@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { measureText } from './fonts';
-import type { Annot, Box, CalloutAnnot, ImageAnnot, InkAnnot, InkStroke, MarkupKind, ReplaceAnnot, TextAnnot } from './types';
+import { rotateVec } from './markup-path';
+import type { Point } from './markup-path';
+import type { Annot, Box, CalloutAnnot, ImageAnnot, InkAnnot, InkStroke, ReplaceAnnot, TextAnnot, TextStyle } from './types';
 
-export type Point = [number, number];
+export { newId } from './ids';
+export { markupPath, markupStroke, rotateVec } from './markup-path';
+export type { Point } from './markup-path';
 
 const RAD = Math.PI / 180;
 
@@ -23,11 +27,6 @@ export function unionBox(points: Point[], pad = 0): Box {
   return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 };
 }
 
-/** Rotates a vector counter-clockwise (y up) by `deg`. */
-export function rotateVec(x: number, y: number, deg: number): Point {
-  const c = Math.cos(deg * RAD), s = Math.sin(deg * RAD);
-  return [x * c - y * s, x * s + y * c];
-}
 
 /**
  * Maps a point given in "as displayed" page coordinates (points from the
@@ -60,12 +59,22 @@ export function userToFrame(f: Frame, ux: number, uy: number): Point {
   return [lx, -ly];
 }
 
+/**
+ * The air round a text block's words, in points: the room the box keeps above,
+ * below and at both ends. One number for the outline, the background, the
+ * border and the box the file gets, so the frame a handle sits on is the frame
+ * that is drawn and saved.
+ */
+export function textPad(a: TextStyle): number {
+  return (a.background ? a.size * 0.18 : 0) + (a.air ?? a.size * 0.18);
+}
+
 /** The text block in its own frame, including any background padding. */
 function textFrameBox(a: TextAnnot | ReplaceAnnot | CalloutAnnot) {
   const { width, height } = measureText(a);
   // the same air on every side, in points so it grows with the zoom: the
   // outline never sits on a letter, above, below or at either end
-  const pad = (a.background ? a.size * 0.18 : 0) + (a.air ?? a.size * 0.18);
+  const pad = textPad(a);
   return { x0: -pad, y0: -pad, x1: width + pad, y1: height + pad };
 }
 
@@ -222,56 +231,7 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
   }
 }
 
-/**
- * Where a text mark's line goes on one line of words, in user space: under
- * them for an underline, through their middle for a strike-out. "Down" is
- * down as the words read, which on a turned page isn't down the page.
- */
-export function markupStroke(line: Box, kind: 'underline' | 'strike', angle: number): { from: Point; to: Point; width: number } {
-  const sideways = angle % 180 !== 0;
-  const along = sideways ? line.h : line.w;
-  const across = sideways ? line.w : line.h;
-  const [rx, ry] = rotateVec(1, 0, angle);
-  const [dx, dy] = rotateVec(0, -1, angle);
-  const cx = line.x + line.w / 2, cy = line.y + line.h / 2;
-  // a line of words is boxed with room for descenders: the strike sits a
-  // little above the middle, the underline just above the bottom
-  const down = kind === 'underline' ? across * 0.4 : -across * 0.08;
-  const mx = cx + dx * down, my = cy + dy * down;
-  return {
-    from: [mx - (rx * along) / 2, my - (ry * along) / 2],
-    to: [mx + (rx * along) / 2, my + (ry * along) / 2],
-    width: Math.max(0.6, across * 0.07),
-  };
-}
 
-/**
- * The path a text mark is drawn along, in user space: two points for an
- * underline or a strike-out, a zigzag for a squiggly underline. Draw it as a
- * polyline so the screen and the saved PDF use the same points.
- */
-export function markupPath(line: Box, kind: MarkupKind, angle: number): { points: Point[]; width: number } {
-  // a highlight is a filled box, not a stroke, so it never reaches here: the
-  // two that do draw a line, and a squiggly draws a wavy one
-  const stroke = markupStroke(line, kind === 'strike' ? 'strike' : 'underline', angle);
-  if (kind !== 'squiggly') return { points: [stroke.from, stroke.to], width: stroke.width };
-  const [ax, ay] = stroke.from;
-  const [bx, by] = stroke.to;
-  const length = Math.hypot(bx - ax, by - ay);
-  if (length < 1) return { points: [stroke.from, stroke.to], width: stroke.width };
-  // the waves are as tall as the line is thick, and never finer than 2 points
-  const amplitude = Math.max(0.7, stroke.width * 1.4);
-  const steps = Math.max(4, Math.round(length / Math.max(2, amplitude * 1.6)));
-  const nx = -(by - ay) / length, ny = (bx - ax) / length;
-  const points: Point[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    // the two ends sit on the line, so the mark starts and stops where the words do
-    const off = i === 0 || i === steps ? 0 : (i % 2 ? amplitude : -amplitude);
-    points.push([ax + (bx - ax) * t + nx * off, ay + (by - ay) * t + ny * off]);
-  }
-  return { points, width: Math.max(0.5, stroke.width * 0.85) };
-}
 
 /**
  * The outline of a cloud mark around a box: scallops all the way round, in
@@ -469,8 +429,8 @@ export function handlesFor(a: Annot): Point[] {
       return [
         frameToUser(a, x0, y0), frameToUser(a, x1, y0),
         frameToUser(a, x0, y1), frameToUser(a, x1, y1),
-        frameToUser(a, mx, y1), frameToUser(a, x1, my),
-        frameToUser(a, mx, y0), frameToUser(a, x0, my),
+        frameToUser(a, mx, y0), frameToUser(a, x1, my),
+        frameToUser(a, mx, y1), frameToUser(a, x0, my),
       ];
     }
     default:
@@ -606,8 +566,13 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
       const air = (index === 4 ? -ly : ly - height) - (a.background ? a.size * 0.18 : 0);
       return { ...a, air: Math.max(0, Math.min(a.size * 3, air)) };
     }
-    if (index === 1 || index === 3 || index === 5) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };
-    const start = Math.min(lx, width - MIN_TEXT_WIDTH);
+    // the squares sit on the frame, which is the words plus the air round
+    // them, so the pointer's place has to lose that air again: the frame used
+    // to take the pointer's place for the words' width, which put the frame a
+    // whole pad past the pointer and grew it by that much on every grab
+    const pad = textPad(a);
+    if (index === 1 || index === 3 || index === 5) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx - pad) };
+    const start = Math.min(lx + pad, width - MIN_TEXT_WIDTH);
     const [nx, ny] = frameToUser(a, start, 0);
     return { ...a, x: nx, y: ny, wrap: width - start };
   }
@@ -692,6 +657,3 @@ export function spotOnPage(box: Box, rotation: number, down: number): { left: nu
   }
 }
 
-export function newId(prefix = 'a'): string {
-  return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
-}

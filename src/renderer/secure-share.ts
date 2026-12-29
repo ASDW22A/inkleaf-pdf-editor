@@ -19,13 +19,16 @@ import { baseName } from './page-tools';
 import { qrFromPicture, qrPicture, qrPng, scanQr } from './qr';
 import { choices, type ToolHost } from './tools';
 import { h, icon, modal, toast } from './ui';
+import { exportWithOverride } from './export-anyway';
 import { PDF_LIB_STEP } from './pdf';
 
 const api = () => window.inkleaf;
 
-async function exported(doc: EditorDoc): Promise<Uint8Array> {
-  const { exportPdf } = await import('./exporter');
-  return (await exportPdf(doc, undefined, { requireCleanUp: true })).bytes;
+async function exported(doc: EditorDoc): Promise<Uint8Array | null> {
+  // a shared copy is written the same way a saved one is: words that would
+  // land as shapes are asked about first, and waiting writes nothing
+  const made = await exportWithOverride(doc, undefined, { requireCleanUp: true });
+  return made ? made.bytes : null;
 }
 
 function copyButton(text: string, done: string) {
@@ -86,8 +89,13 @@ export async function secureShareDialog(doc: EditorDoc, host: ToolHost) {
   });
   if (go !== 'ok') return;
   if (who.value === 'code') {
-    if (how.value === 'pickup') await sendWithPickup(doc.name, await host.withBusy(t('Preparing…'), () => exported(doc)));
-    else await shareWithCode(doc, host);
+    if (how.value === 'pickup') {
+      const file = await host.withBusy(t('Preparing…'), () => exported(doc));
+      // the person chose to wait: nothing is sent
+      if (file) await sendWithPickup(doc.name, file);
+    } else {
+      await shareWithCode(doc, host);
+    }
   } else {
     await shareWithDevice(doc, host, how.value === 'pickup');
   }
@@ -106,9 +114,11 @@ async function shareWithCode(doc: EditorDoc, host: ToolHost) {
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Save locked PDF…'), value: 'ok', primary: true }],
   });
   if (go !== 'ok') return;
-  const bytes = await host.withBusy(t('Locking…'), async () => core.protect(await exported(doc), {
-    userPassword: code, ownerPassword: '', allowPrint: true, allowCopy: true, allowEdit: true,
-  }));
+  const bytes = await host.withBusy(t('Locking…'), async () => {
+    const file = await exported(doc);
+    return file ? core.protect(file, { userPassword: code, ownerPassword: '', allowPrint: true, allowCopy: true, allowEdit: true }) : null;
+  });
+  if (!bytes) return;
   const path = await api().saveCopy(bytes, `${baseName(doc.name)} (locked).pdf`, 'pdf');
   if (!path) return;
   await modal({
@@ -180,7 +190,11 @@ async function shareWithDevice(doc: EditorDoc, host: ToolHost, pickup: boolean) 
   });
   if (go !== 'ok' || !key) return;
   const recipient = key;
-  const bytes = await host.withBusy(t('Locking…'), async () => wrapLocked(await lockFor(recipient, doc.name, await exported(doc))));
+  const bytes = await host.withBusy(t('Locking…'), async () => {
+    const file = await exported(doc);
+    return file ? wrapLocked(await lockFor(recipient, doc.name, file)) : null;
+  });
+  if (!bytes) return;
   if (pickup) {
     await sendWithPickup(`${baseName(doc.name)} (locked).pdf`, bytes);
     return;

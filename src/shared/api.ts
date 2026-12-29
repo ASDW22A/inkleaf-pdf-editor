@@ -14,6 +14,12 @@ export interface PrinterInfo {
   isDefault: boolean;
 }
 
+/** The printers the system lists, or the reason it could not be asked. */
+export interface PrinterList {
+  printers: PrinterInfo[];
+  error?: string;
+}
+
 export interface AiStatus {
   ready: boolean;
   provider: AiProviderId;
@@ -129,7 +135,7 @@ export interface PickedFile {
 }
 
 export type MenuCommand =
-  | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
+  | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'document-properties' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
   | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all' | 'select-all-pages'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'rotate-pages' | 'delete-pages' | 'copy-pages' | 'paste-pages' | 'underline-text' | 'strike-text' | 'squiggly-text'
@@ -240,6 +246,11 @@ export interface InkleafApi {
   packBase?: string;
 
   info(): Promise<AppInfo>;
+  /**
+   * Asks the desktop to show a notification. Present on the desktop apps only:
+   * a phone has its own way of saying a background save failed.
+   */
+  notify?(title: string, body: string): Promise<boolean>;
   /** Records that the person agreed to the terms and privacy policy. */
   agreeToTerms(): Promise<void>;
 
@@ -349,23 +360,38 @@ export interface InkleafApi {
    * Shows the system print dialog for the current page contents. `paper` is
    * the sheet size the pages were laid out on, when not each page on its own.
    */
-  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string }>;
-  /** The printers this machine has, as the system reports them. */
-  printers?(): Promise<PrinterInfo[]>;
-  /** Opens the printer driver's own properties window, where the system has one. */
+  print(job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; collate?: boolean; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string }>;
+  /**
+   * The same job written to a PDF file instead of sent to a printer: the window
+   * asks where to save it, and the pages come back as the file's pages.
+   */
+  printToFile?(job?: { widthMm?: number; heightMm?: number; copies?: number; name?: string; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }): Promise<{ ok: boolean; reason?: string; path?: string }>;
+  /**
+   * The printers this machine has, as the system reports them, and why the list
+   * is empty when the question itself failed: a machine with no printer and a
+   * printer list that could not be read are not the same thing, and the window
+   * says which one it is looking at.
+   */
+  printers?(): Promise<PrinterList>;
   /** The settings last used with this printer, so the window opens on them. */
   printerSettings?(name: string): Promise<Record<string, unknown> | null>;
   /** Writes this printer's settings back, so they are there next time. */
   savePrinterSettings?(name: string, settings: Record<string, unknown>): Promise<{ ok: boolean }>;
+  /** Opens the printer driver's printing preferences: paper, both sides, quality. */
+  printerPreferences?(name: string): Promise<{ ok: boolean; reason?: string }>;
+  /** Opens the printer's own properties window: ports, sharing, the driver. */
   printerProperties?(name: string): Promise<{ ok: boolean; reason?: string }>;
   /** Puts a picture, as PNG bytes, on the system clipboard (Snapshot): the size it took, or null. */
   copyImage?(data: Uint8Array): Promise<{ width: number; height: number } | null>;
-  /** Puts pages, as a PDF, on the app's own page clipboard. */
-  copyPages?(data: Uint8Array, count: number): Promise<{ ok: boolean }>;
+  /**
+   * Puts pages, as a PDF, on the app's own page clipboard. `after` is the page
+   * index just past the last page copied: where a paste puts them back.
+   */
+  copyPages?(data: Uint8Array, count: number, after: number): Promise<{ ok: boolean }>;
   /** What the page clipboard holds, or null when it is empty. */
-  pageClipboard?(): Promise<{ count: number } | null>;
-  /** The pages on the page clipboard, ready to be inserted. */
-  pastePages?(): Promise<{ data: Uint8Array; name: string; count: number } | null>;
+  pageClipboard?(): Promise<{ count: number; after: number } | null>;
+  /** The pages on the page clipboard, ready to be inserted at `after`. */
+  pastePages?(): Promise<{ data: Uint8Array; name: string; count: number; after: number } | null>;
   /** One printer as the system lists it. */
   /** Phones: hands the finished PDF straight to the system's print service. */
   printPdf?(name: string, data: Uint8Array): Promise<void>;

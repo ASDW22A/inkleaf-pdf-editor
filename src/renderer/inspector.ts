@@ -9,6 +9,7 @@ import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
 import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAlign, TextAnnot, Tool } from './types';
 import { linkDialog, linkSummary } from './link-dialog';
+import { documentProperties } from './doc-properties';
 import { namedDestinationsIn } from './link-targets';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { movedPicture } from './placement';
@@ -1031,6 +1032,21 @@ export class Inspector {
       producer.replaceChildren(...(name ? machineValue(name) : [document.createTextNode(t('Not stated'))]));
     });
     facts.push(h('dt', {}, t('Producer')), producer);
+    // The file's own properties, read from it and written back on save. They
+    // are shown here because this is where the document describes itself; the
+    // window that changes them is the button under the list, since a box in a
+    // facts list would save on every keystroke.
+    const property = (label: string, value: string | null) => [
+      h('dt', {}, label),
+      // dir=auto so an Arabic title reads from the right and wraps there
+      h('dd', { class: 'facts-wrap', dir: 'auto', title: value ?? '' }, value ?? t('Not stated')),
+    ];
+    facts.push(
+      ...property(t('Title'), doc.documentInfo.title),
+      ...property(t('Author'), doc.documentInfo.author),
+      ...property(t('Subject'), doc.documentInfo.subject),
+      ...property(t('Keywords'), doc.documentInfo.keywords),
+    );
     // The document's language, set here because this is where the file's own
     // properties are shown. It goes into the file's catalog when it is saved,
     // and it is undone like any other change.
@@ -1043,10 +1059,14 @@ export class Inspector {
     facts.push(h('dt', {}, t('Encryption')), h('dd', {}, doc.wasProtected || doc.protection ? t('Protected') : t('Not protected')));
     if (doc.dirty) facts.push(...row(t('Changes'), t('Not saved')));
 
+    const edit = h('button', { class: 'btn small doc-props-open', type: 'button' }, icon('pencil'), t('Document properties…'));
+    edit.addEventListener('click', () => void documentProperties(doc));
+
     return [
       this.section(msg('Document'),
         h('p', { class: 'doc-name', title: doc.name }, doc.name),
         h('dl', { class: 'facts' }, ...facts),
+        edit,
       ),
     ];
   }

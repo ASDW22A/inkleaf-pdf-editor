@@ -13,6 +13,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-changed-'));
 const docPath = path.join(folder, 'report.pdf');
@@ -128,7 +132,7 @@ check('Save a Copy leaves the other program’s file alone', sha(docPath) === ot
 check('the document is now the copy', (await win.evaluate(() => document.querySelector('.tab')?.textContent ?? '')).includes('report (copy)'));
 console.log(`  over-write: ${overBytes.slice(0, 8)}  other program: ${otherAgain.slice(0, 8)}  copy: ${sha(copyPath).slice(0, 8)}`);
 
-await app.close();
+await closeApp(app);
 fs.rmSync(folder, { recursive: true, force: true });
 fs.rmSync(profile, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failed` : '\nAll good.');

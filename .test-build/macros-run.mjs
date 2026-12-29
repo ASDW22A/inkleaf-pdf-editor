@@ -72,6 +72,18 @@ function reportText(report, macroName) {
   return lines.join("\n") + "\n";
 }
 
+// src/renderer/debug-log.ts
+function logDebug(line) {
+  try {
+    window.inkleaf.gestureLog?.(`${line}
+`);
+  } catch {
+  }
+}
+function logCaught(where, err) {
+  logDebug(`${where}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
 // src/renderer/macros-run.ts
 function outputName(inputName, macro2) {
   const last = orderedSteps(macro2).at(-1);
@@ -148,7 +160,8 @@ async function runMacro(macro2, sourceFolder, files, deps2, hooks = {}) {
   let reportFile;
   try {
     reportFile = await deps2.write(folder, "report.txt", new TextEncoder().encode(text), inputs);
-  } catch {
+  } catch (err) {
+    logCaught("macros-run.ts runMacro", err);
   }
   return { report, reportText: text, folder, reportFile };
 }

@@ -118,6 +118,18 @@ async function withLayer(png, layer) {
 }
 
 const face = async (arabic) => fs.readFileSync(path.join(root, 'src', 'renderer', 'assets', 'fonts', arabic ? 'DejaVuSans.ttf' : 'DejaVuSans.ttf'));
+/**
+ * The faces the app itself writes a layer with (ocr.ts layerFaces): the symbol
+ * face, which gives one letter one glyph, and the Arabic face for a letter it
+ * has no glyph for. Which face is used matters twice over. Noto Sans Arabic
+ * builds a letter from a base glyph and its pieces, and two letters can share
+ * the base, so a layer written with it can say the wrong letter; and a piece
+ * with no Unicode of its own comes back to pdf.js as a control character.
+ */
+const appFaces = {
+  face: async () => fs.readFileSync(path.join(root, 'src', 'renderer', 'assets', 'fonts', 'DejaVuSans.ttf')),
+  spare: async () => fs.readFileSync(path.join(root, 'node_modules', '@expo-google-fonts', 'noto-sans-arabic', '400Regular', 'NotoSansArabic_400Regular.ttf')),
+};
 let seenFault = false;
 
 for (const page of PAGES) {
@@ -150,6 +162,16 @@ for (const page of PAGES) {
     check('the words of a right-to-left line come in reading order', falling, JSON.stringify(found.map((r) => [r.str, Math.round(r.x)])));
     check('the layer says what was recognised, line for line', JSON.stringify(read) === JSON.stringify(said), `layer ${JSON.stringify(read)} vs text ${JSON.stringify(said)}`);
     check('the layer says what the page says', JSON.stringify(read) === JSON.stringify(page.lines), `layer ${JSON.stringify(read)} vs page ${JSON.stringify(page.lines)}`);
+
+    // The app's own face, read the way the app reads a page: a glyph the
+    // layer's map cannot name comes back as a control character, and the word
+    // holding it can no longer be found, copied or replaced.
+    const withAppFace = await runs(await withLayer(page.png, await textLayerPdf({ width, height, lines: layerLines(now.data.blocks) }, appFaces)));
+    const junk = withAppFace.filter((r) => /[\u0000-\u001f\u007f]/.test(r.str));
+    check('no glyph the layer cannot name (the app\'s own faces)', junk.length === 0, JSON.stringify(junk.map((r) => r.str)));
+    const seen = withAppFace.map((r) => r.str).join(' ');
+    const missing = said.join(' ').split(/\s+/).filter((w) => w && !seen.includes(w));
+    check('every word it recognised can be found in the layer', missing.length === 0, JSON.stringify(missing));
   } finally {
     await worker.terminate();
   }

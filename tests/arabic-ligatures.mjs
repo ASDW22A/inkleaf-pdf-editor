@@ -18,6 +18,10 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'tests/fixtures/arabic-fold.pdf');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-arabic-lig-'));
@@ -126,7 +130,7 @@ for (const [i, row] of ROWS.entries()) {
 
 check('no page errors', errors.length === 0, errors.join(', '));
 
-await app.close();
+await closeApp(app);
 console.log(`\nsaved files: ${work}`);
 if (failures) {
   console.log(`${failures} failed`);

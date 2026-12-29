@@ -64,6 +64,8 @@ export interface ShapeAnnot extends Base, Box {
 export interface HighlightAnnot extends Base, Box {
   type: 'highlight';
   color: string;
+  /** How see-through the fill is, 0 to 1. A highlight over a picture or empty space is half strength unless it says otherwise. */
+  opacity?: number;
 }
 
 /** How a text mark shows: a highlight over the words, a line under them, a line through them, or a wavy line under them. */
@@ -175,6 +177,12 @@ export interface TextStyle {
    * reads, and how a text box made by the plain Text tool reads.
    */
   border?: { color: string; width: number } | null;
+  /**
+   * How far apart this block's baselines sit, as a multiple of its size. Unset
+   * means the usual 1.2, which is what text typed fresh gets; a paragraph
+   * lifted out of a file keeps the spacing the file had.
+   */
+  leading?: number;
   /** Room above and below the words, in points; a little air when unset. */
   air?: number;
   align?: TextAlign;
@@ -279,6 +287,14 @@ export interface NoteAnnot extends Base, Box {
   /** For a comment read from the file: its object there, and the comment it replies to. */
   fileRef?: string;
   replyTo?: string;
+  /**
+   * The review state the comment carries in the file, as it names it: Accepted,
+   * Rejected, Cancelled, Completed, None, or Marked / Unmarked. Kept as it was
+   * found, so a file that went through here comes back with the same review.
+   */
+  state?: string;
+  /** What that state belongs to, as the file names it: Review, or Marked. */
+  stateModel?: string;
 }
 
 /**
@@ -528,6 +544,19 @@ export interface Attachment {
   description?: string;
 }
 
+/**
+ * The document's own properties: the words a reader shows in its title bar and
+ * in its own properties window. They live in the file's information
+ * dictionary, and null means the file says nothing there: a field cleared in
+ * the app is taken out of the file, not written as an empty line.
+ */
+export interface DocInfo {
+  title: string | null;
+  author: string | null;
+  subject: string | null;
+  keywords: string | null;
+}
+
 /** The undoable part of a document. */
 export interface Snapshot {
   pages: PageRef[];
@@ -551,6 +580,12 @@ export interface Snapshot {
   lang: string | null;
   /** The files attached to the document, in the order a reader lists them. */
   attachments: Attachment[];
+  /**
+   * Title, author, subject and keywords, as the file states them or as they
+   * were typed in the properties window. Written into the file's information
+   * dictionary at save, in whatever script they are in.
+   */
+  info: DocInfo;
 }
 
 export type Tool =

@@ -1,3 +1,151 @@
+## An edited paragraph keeps its own leading - unversioned
+
+- **Behaviour:** editing a paragraph re-laid it at the default 1.2 line height,
+  so a paragraph set with wider leading came back with its lines pulled
+  together. The edited paragraph keeps the leading it had; fresh text is
+  untouched and still lays out at 1.2 x size.
+- **Adaptation:** the leading is measured when the paragraph is lifted and used
+  in the four draw and hit-test paths and in the caret box; a mark with no
+  measured leading behaves exactly as before. Fifth patch on `f31d04e`, after
+  the justified one (`fix-paragraph-leading-f31d04e.patch`).
+- **Tests prove:** `tests/text-edit-keeps-leading.mjs` - after the edit the
+  baselines are still 20.00, 20.00 and 20.00 apart with leading 1.667, and a
+  freshly typed box is still 14.40 at 12 pt.
+
+## Editing a line keeps the face of the words it did not touch - unversioned
+
+- **Behaviour:** editing one line of a text box no longer changes the face of
+  the words it did not touch. Before, the whole line was drawn in whatever face
+  the edit needed, so an edited line in a file whose own font lacks the typed
+  letters came back with every word in that line in a different face. Now the
+  untouched runs keep the file's own face and only the letters that need another
+  face are drawn in it.
+- **Adaptation:** in `exporter.ts`, `drawText` decides once per line whether one
+  face can draw all of it and draws that way exactly as before; a line whose
+  runs need more than one face goes to `drawMixedText`, run by run, through a new
+  private `runFont` above `standardFont`. `fonts.ts` changes `lineRuns` only: it
+  marks which runs need their own face. Cut on `f31d04e`
+  (`fix-subset-font-keeps-face-f31d04e.patch`) and applied on the text-box work
+  without a conflict - it does not touch the box's padding lines.
+- **Tests prove:** `tests/text-edit-keeps-face.mjs` - the untouched words are
+  drawn in the file's own face (DejaVu), the edited letters in a face that has
+  them, and after reopening both are still so, the whole line is still there,
+  and the save says nothing about a font switch it did not make.
+
+## Justified text saves justified - unversioned
+
+- **Behaviour:** a justified paragraph came out of the save ragged: the lines
+  were drawn at the width of their words instead of stretched to the block's
+  edge. In a 300-wide box the saved lines now measure 300.4, 300.0 and 300.6
+  where they used to measure 280.0 and 281.9, and the last line is still left
+  at its own width.
+- **Adaptation:** the hunk is in the line loop of `drawText`, the loop the face
+  patch above rewrote, so it stacks third:
+  `f31d04e` + face + Arabic Ctrl+Z + this one
+  (`fix-justified-text-saved-f31d04e.patch`).
+- **Tests prove:** `tests/text-justify-saves-justified.mjs` - the paragraph is
+  wrapped into several lines, each of the first three reaches the block's edge
+  in the file, and the last line keeps its own width.
+
+## Ctrl+Z and Ctrl+B/I/U work on an Arabic layout - unversioned
+
+- **Behaviour:** with an Arabic keyboard layout, Ctrl+Z and Ctrl+B/I/U did
+  nothing in a text box: the editor read `e.key`, which on that layout is the
+  Arabic letter. They work now.
+- **Adaptation:** `text-editor.ts` reads the shortcuts through `keyOf` from
+  `shortcuts.ts` instead of `e.key`. Stacked after the face patch above; both
+  write the same region of the text editor and were applied in this order
+  (`fix-ctrl-z-arabic-layout-f31d04e.patch`, also cut on `f31d04e`).
+- **Tests prove:** `tests/text-edit-undo-arabic.mjs` - the box is given the
+  Arabic letter for Z with the key code KeyZ, the letter is typed, the edit goes
+  in, Ctrl+Z takes it back out, and the box is still open and still editing.
+
+## A dragged picture moves whole, and a move that can't be made doesn't cost the save - unversioned
+
+- **Behaviour:** a picture dragged on a page is now moved whole, and a move the
+  file can't honour no longer costs the save. Before, the core matched a move to
+  a drawing by the editor's box within 1.5 pt and lifted only the one drawing it
+  matched: a picture the page draws twice in the same place kept one copy
+  behind ("a piece left behind"), a box a little off left the move unmatched,
+  and an unmatched move stopped the whole save with "1 picture it was asked to
+  move was not where it was said to be" - every other change in the file went
+  with it. Now a move is matched to the picture object the page draws there,
+  found by a survey of the page's own content and the forms it draws, nearest
+  box within a quarter of the picture's smaller side; every drawing of that
+  object at that place is lifted, so nothing of it stays behind; and a move that
+  finds no picture is left out with a line in the save's warnings while the rest
+  of the file is written.
+- **Adaptation:** `redact::StreamEdits` carries `image_objects` (resource name
+  to picture object) and `targets` (per move: the object and the place it was
+  found at), replacing `image_names`; a `moved` list records the (object, place)
+  pairs already lifted so a second drawing of the same picture at the same place
+  goes with the first. `redact_doc` gains `survey_pictures`, `survey_stream`,
+  `picture_targets` and `nearest_picture`, and `redact_page_edits` works the
+  targets out once per page before any stream is walked. `redact_form` now walks
+  a form whose BBox misses a picture a move means, since the picture is in that
+  form's own resources. In `lib.rs` an unplaced move becomes a warning instead of
+  a problem: only real problems (a font that can't be measured, content that
+  can't be read) still stop the save.
+- **Tests prove:** in `core/src/redact_doc.rs`,
+  `a_picture_drawn_twice_in_one_place_is_moved_whole` (one lift, no drawing left
+  at the old place),
+  `a_move_finds_its_picture_even_when_its_box_is_a_little_off` (6 pt out),
+  `moving_one_drawing_leaves_the_other_copy_of_the_picture_alone` (the same
+  picture drawn elsewhere is not lifted),
+  `a_picture_in_a_form_whose_bbox_misses_it_is_still_moved`, and
+  `a_move_that_finds_no_picture_is_left_out_without_stopping_the_page`. In
+  `core/src/lib.rs`, `a_move_that_finds_no_picture_is_left_out_and_the_save_goes_through`
+  (the save returns, the file it writes still opens, the warning is there) and
+  `a_move_that_finds_its_picture_is_drawn_where_it_was_put`. `cargo test`: 43 in
+  the library, 13 in `core/tests`. In the app, the picture suites still pass:
+  `tests/picture-move-layer.mjs` (plain, clipped, clipped-near, under-text,
+  in-form, rotated, covered, twice, form-twice, two, and the replace/move
+  mixes), `tests/picture-select-resize.mjs`,
+  `tests/picture-removal-shows-page.mjs`, `tests/picture-cover-keeps-content.mjs`
+  and `tests/drag-feel.mjs`.
+- **Not done:** an inline picture (BI ... EI) still can't be moved - it has no
+  object to draw again, so the move is left out with the warning rather than
+  made. And the match still starts from the box the editor sends: a box in the
+  wrong place (page rotation leaking into the mark's angle) finds no picture and
+  the move is left out. Both are the JS side's to decide.
+
+
+## Editing a line keeps what sits over it - unversioned
+
+- **Behaviour:** editing a line of the page's own text now leaves the comments,
+  links, form fields and other apps' stamps that sit over it exactly as they
+  were, on screen and in the saved file. Before, the box the save puts round the
+  old words went in as a redaction box, and a redaction box takes out every
+  annotation it touches: editing one line silently deleted the link on it, the
+  comment over it and the form field beside it, with no warning - gone from the
+  file while still on screen. They are kept where they are rather than
+  re-anchored: the edit changes the words, and moving somebody else's annotation
+  to follow text that reflowed is a guess about what they meant. A redaction box
+  still takes them with it, since what sits under one must not survive in the
+  file at all.
+- **Adaptation:** `RedactJob` grew `eraseAnnots` (`src/renderer/core.ts`), the
+  boxes that take annotations out with them; `redactionJobs` fills it with
+  redaction boxes only, while an edit's cover and the Edit object tool's delete
+  boxes go on in `rects`, which clear the page's own drawing. The core's
+  `redact_page_edits` takes them as its fourth list and hands that one to
+  `remove_annotations` instead of `rects`; `redact_page` passes its boxes to
+  both, so the plain redaction path is unchanged. `notesClearOfRedactions` now
+  drops comments only for a redaction box, not for an edit's cover or for a
+  replaced picture's.
+- **Tests prove:** `tests/text-edit-keeps-annotations.mjs` (21 checks in the
+  app: a fixture with a link, a comment and a form field over one line; the edit
+  really is a `replace` mark whose cover reaches all three; the saved file still
+  has the link with its URI, the comment with its text, and the field with its
+  name and value still listed in the form, while the old words are gone and the
+  new ones are there; and a redaction box over the same line still takes all
+  three with it). In the core,
+  `a_text_edit_takes_out_the_line_and_leaves_the_annotations_over_it` and
+  `a_redaction_box_still_takes_the_annotations_it_covers_with_it` in
+  `core/src/redact_doc.rs`. On the unfixed tree the app test fails its four
+  "still in the saved file" checks with `{"annots":[],"fields":[]}`.
+- **Not done:** a link whose anchor text is edited keeps its box where the text
+  was; it does not follow the new words. Nothing is re-anchored, and the edit is
+  never refused.
 
 ## The feel of selecting and dragging - unversioned
 

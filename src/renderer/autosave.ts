@@ -47,6 +47,13 @@ export interface AutosaveHost {
    * holds. Those are saved when the person saves them, not in the background.
    */
   keepForPerson?(doc: EditorDoc): boolean;
+  /**
+   * A write that failed. `fresh` is true the first time this document fails
+   * with this reason, so the person is told once rather than on every retry;
+   * the desktop notification is the host's to decide, since it is only needed
+   * when the window is not the one being looked at.
+   */
+  failed?(doc: EditorDoc, message: string, fresh: boolean): void;
   /** Called whenever any document's save state may have changed. */
   changed(): void;
 }
@@ -154,7 +161,12 @@ export class AutoSave {
       t.error = null;
       this.forget(doc);
     } catch (err) {
-      t.error = (err as Error)?.message ?? String(err);
+      const message = (err as Error)?.message ?? String(err);
+      // said once per reason: a write that fails every few seconds must not
+      // turn into a wall of the same sentence
+      const fresh = t.error !== message;
+      t.error = message;
+      this.host.failed?.(doc, message, fresh);
     } finally {
       this.saving.delete(doc);
       this.host.changed();

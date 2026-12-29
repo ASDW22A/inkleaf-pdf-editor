@@ -3,14 +3,9 @@ import { t } from '../shared/i18n';
 import { core } from './core';
 import { mightBeEncrypted } from './pdf';
 import type { EditorDoc, Protection } from './document';
-import type { ExportOptions, ExportResult } from './exporter';
-
-// The PDF writer is loaded the first time it's needed, not at start-up.
-async function exportPdf(doc: EditorDoc, pageIds?: string[], options?: ExportOptions): Promise<ExportResult> {
-  const { exportPdf } = await import('./exporter');
-  return exportPdf(doc, pageIds, options);
-}
+import type { PageRef } from './types';
 import { h, icon, modal, promptDialog, toast } from './ui';
+import { exportBatchWithOverride, exportWithOverride } from './export-anyway';
 import { asShareCode, isDeviceLocked, openDeviceLocked } from './secure-share';
 import { qrFromPicture, scanQr } from './qr';
 
@@ -218,6 +213,30 @@ export async function withUnlocked<T>(
   }
 }
 
+/**
+ * Puts the pages of a file this document already holds in at `at`, and picks up
+ * what they carry on the way: their comments as editable notes (insertPages),
+ * and their own marks, other apps' marks and their links (adoptPasted), so a
+ * page that comes in this way is as editable as the page it came from.
+ */
+export async function insertSourcePages(
+  doc: EditorDoc,
+  srcId: string,
+  at: number,
+  options: { links?: boolean; then?: (created: PageRef[]) => void } = {},
+): Promise<PageRef[]> {
+  const source = doc.sources.get(srcId);
+  if (!source) return [];
+  const notes = await doc.notesIn(srcId);
+  const created = doc.insertPages(at, source.pages.map((_, i) => ({ src: srcId, index: i, rotation: 0 })), notes, { commit: false });
+  await doc.adoptPasted(srcId, created, { links: options.links });
+  // whatever the caller still has to do with these pages, before the one step
+  // that undo takes them back with
+  options.then?.(created);
+  doc.commit();
+  return created;
+}
+
 export async function insertPdfFiles(doc: EditorDoc, files: { name: string; data: Uint8Array }[], at: number) {
   let index = at;
   let added = 0;
@@ -225,11 +244,9 @@ export async function insertPdfFiles(doc: EditorDoc, files: { name: string; data
     try {
       const source = await withUnlocked(file.data, file.name, (bytes) => doc.addSource(bytes, file.name));
       if (!source) continue;
-      // comments already in that file come along as editable notes
-      const notes = await doc.notesIn(source.id);
-      doc.insertPages(index, source.pages.map((_, i) => ({ src: source.id, index: i, rotation: 0 })), notes);
-      index += source.pages.length;
-      added += source.pages.length;
+      const created = await insertSourcePages(doc, source.id, index);
+      index += created.length;
+      added += created.length;
     } catch (err) {
       toast(t('Couldn’t insert “{name}”: {message}', { name: file.name, message: (err as Error).message }), 'error', 7000);
     }
@@ -270,7 +287,11 @@ export async function extractPages(doc: EditorDoc, chosen: string[]) {
   const groups = parseRanges(text, total) as number[][];
   const indices = [...new Set(groups.flat())].sort((a, b) => a - b);
   const ids = indices.map((i) => doc.pages[i].id);
-  const { bytes, warnings } = await exportPdf(doc, ids, { requireCleanUp: true });
+  // a page set with words no reader could find is asked about first, the same
+  // way a save asks
+  const made = await exportWithOverride(doc, ids, { requireCleanUp: true });
+  if (!made) return;
+  const { bytes, warnings } = made;
   const saved = await window.inkleaf.saveAs(bytes, `${baseName(doc.name)} (pages ${describePages(indices)}).pdf`);
   if (saved) {
     toast(t('{count, plural, one {Saved # page to a new file.} other {Saved # pages to a new file.}}', { count: indices.length }), 'success');
@@ -330,8 +351,9 @@ export async function splitDocument(doc: EditorDoc) {
   });
   if (result !== 'ok') return;
 
-  const { exportBatch } = await import('./exporter');
-  const outputs = await exportBatch(doc, groups.map((group) => group.map((i) => doc.pages[i].id)), { requireCleanUp: true });
+  const outputs = await exportBatchWithOverride(doc, groups.map((group) => group.map((i) => doc.pages[i].id)), { requireCleanUp: true });
+  // the person chose to wait: no file is written
+  if (!outputs) return;
   // Several files out of one document: the page numbers are written to the
   // width of the highest page in the split, so a file manager sorting by name
   // reads 001, 002, 003 … 010 … 240 instead of 1, 10, 100, 2. One file needs

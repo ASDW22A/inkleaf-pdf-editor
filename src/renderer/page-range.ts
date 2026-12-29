@@ -184,7 +184,13 @@ export function pageRange(options: PageRangeOptions = {}): PageRangeControl {
 
     for (const input of [currentRadio, rangeRadio, allRadio, selectedRadio]) input.disabled = empty;
     currentRadio.disabled = noCurrent;
-    field.disabled = empty || choice.mode !== 'range';
+    // The field is not taken out of reach while another choice is on: a person
+    // who puts the cursor in it and types is choosing the pages, and a disabled
+    // box cannot take that cursor. It is dimmed instead, and typing in it turns
+    // the choice over.
+    field.disabled = empty;
+    field.setAttribute('aria-disabled', String(empty || choice.mode !== 'range'));
+    field.classList.toggle('page-range-field-idle', !empty && choice.mode !== 'range');
     // the subset sorts a range of pages, so it means nothing for the page on screen
     subset.disabled = empty || choice.mode === 'current';
     reverse.disabled = empty;
@@ -211,12 +217,9 @@ export function pageRange(options: PageRangeOptions = {}): PageRangeControl {
     rangeRadio.checked = true;
     changed();
   });
-  field.addEventListener('focus', () => {
-    if (!rangeRadio.checked) {
-      rangeRadio.checked = true;
-      changed();
-    }
-  });
+  // Typing in the field is choosing the range (see the input handler above);
+  // merely arriving in it is not, so a window can put the cursor there without
+  // turning "All pages" into an empty range.
   // what he typed is kept while he is in the field; when he leaves it the
   // digits become the app's own, so the field and the count agree on sight
   field.addEventListener('blur', () => {

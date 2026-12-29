@@ -14,6 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -133,9 +137,9 @@ const read = (win) => win.evaluate(() => {
   s = await read(win);
   check('and leaving the field writes them in Latin digits', s.fieldValue === '2-4', s.fieldValue);
 
-  await win.click('.modal button:has-text("Cancel")');
+  await win.click('.modal-actions button:has-text("Cancel")');
   await win.waitForTimeout(300);
-  await app.close();
+  await closeApp(app);
 }
 
 // --- Arabic, in the same window ---------------------------------------------------
@@ -182,7 +186,7 @@ const read = (win) => win.evaluate(() => {
   const bad = await read(win);
   check('the Arabic error is a sentence, not a code', bad.error === 'يحتوي هذا المستند على 12 صفحة.', bad.error);
   await win.screenshot({ path: '/downloads/page-range-past-end-ar.png' });
-  await win.click('.modal button:has-text("إلغاء"), .modal button:has-text("Cancel")');
+  await win.click('.modal-actions button:has-text("إلغاء"), .modal-actions button:has-text("Cancel")');
   await win.waitForTimeout(300);
 
   // the state a window with no document open shows (header & footer, Bates)
@@ -210,7 +214,7 @@ const read = (win) => win.evaluate(() => {
   check('with nothing open every choice is disabled', none.radios.every(Boolean) && none.field && none.subset, JSON.stringify(none));
   check('and the control says why', none.error === 'افتح مستندًا لاختيار الصفحات.', none.error);
   await win.screenshot({ path: '/downloads/page-range-no-document-ar.png' });
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall page-range window checks passed');

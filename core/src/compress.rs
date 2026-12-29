@@ -21,8 +21,10 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
-    /// Flate on the streams, duplicate objects and metadata dropped, pictures
-    /// kept as they are: nothing is re-encoded, so nothing can look worse.
+    /// Flate on the streams, duplicate objects and metadata dropped, and no
+    /// photo re-encoded however it is stored: nothing the person was looking
+    /// at can look worse. A scanned page is the one picture taken: it is cut
+    /// back to 300 dpi, which is what the level's own line says it does.
     Light,
     /// About 200 dpi on an A4 page, JPEG at 80: the one most people want.
     Balanced,
@@ -44,6 +46,11 @@ struct Settings {
     requality_jpegs: bool,
     /// Turn big losslessly stored photos into JPEGs.
     flate_photos_to_jpeg: bool,
+    /// Leave every picture that is a photo exactly as it is, however it is
+    /// stored, and however many pixels it has. A scanned page is still cut
+    /// back: a scan stored at 600 dpi is most of the file and nobody reads it
+    /// at 600, while a photo is the thing the person was looking at.
+    leaves_photos_alone: bool,
 }
 
 impl Level {
@@ -51,9 +58,9 @@ impl Level {
         match self {
             // 300 dpi is where a scan stops getting better on a screen and on
             // most printers, 200 is the usual compromise, 150 is small and soft
-            Level::Light => Settings { target_dpi: 300.0, max_side: 3000, jpeg_quality: 85, requality_jpegs: false, flate_photos_to_jpeg: false },
-            Level::Balanced => Settings { target_dpi: 200.0, max_side: 2338, jpeg_quality: 80, requality_jpegs: true, flate_photos_to_jpeg: true },
-            Level::Strong => Settings { target_dpi: 150.0, max_side: 1754, jpeg_quality: 70, requality_jpegs: true, flate_photos_to_jpeg: true },
+            Level::Light => Settings { target_dpi: 300.0, max_side: 3000, jpeg_quality: 85, requality_jpegs: false, flate_photos_to_jpeg: false, leaves_photos_alone: true },
+            Level::Balanced => Settings { target_dpi: 200.0, max_side: 2338, jpeg_quality: 80, requality_jpegs: true, flate_photos_to_jpeg: true, leaves_photos_alone: false },
+            Level::Strong => Settings { target_dpi: 150.0, max_side: 1754, jpeg_quality: 70, requality_jpegs: true, flate_photos_to_jpeg: true, leaves_photos_alone: false },
         }
     }
 }
@@ -163,13 +170,22 @@ pub(crate) fn encode_jpeg(pixels: &[u8], w: usize, h: usize, ch: usize, quality:
 const SCAN_PIXELS: usize = 1240 * 1754;
 
 fn looks_like_photo(pixels: &[u8], ch: usize) -> bool {
+    // One channel can hold only 32 distinct values once the lowest three bits
+    // are dropped, so the count that tells a photo from flat artwork has to be
+    // scaled to what the channel can hold. With the colour count here no
+    // greyscale picture could ever be a photo: a greyscale photo was read as a
+    // scan and written out as a JPEG at the Light level's quality - the same
+    // damage 14a28e0 took out for colour, and against the line the window
+    // shows. A greyscale photo reaches nearly all 32; a two-tone scan, a line
+    // drawing or a screenshot a handful.
+    let enough: usize = if ch == 1 { 24 } else { 600 };
     let mut seen = std::collections::HashSet::new();
     let step = (pixels.len() / ch / 4000).max(1);
     for px in pixels.chunks_exact(ch).step_by(step) {
         // ignore the lowest bits so noise doesn't count as new colours
         let key: Vec<u8> = px.iter().map(|v| v >> 3).collect();
         seen.insert(key);
-        if seen.len() > 600 {
+        if seen.len() > enough {
             return true;
         }
     }
@@ -299,6 +315,17 @@ fn shrink_image(doc: &Document, stream: &Stream, s: &Settings, max_side: u32) ->
         _ => return None,
     };
 
+    let photo = looks_like_photo(&pixels, ch);
+    // Light re-encodes no photo, whichever way it is stored. Re-encoding one
+    // as JPEG q85 is damage nobody asked for: the level's line in the window
+    // says photos keep their pixels, and a picture that was stored losslessly
+    // (a PNG in a Word or PowerPoint export, a screenshot, a camera's own
+    // file) came out of it with JPEG artefacts all over it. A scanned page is
+    // still taken, above.
+    if s.leaves_photos_alone && photo {
+        return None;
+    }
+
     let longest = w.max(h) as u32;
     let too_big = longest > max_side;
     if was_jpeg && !too_big && !s.requality_jpegs {
@@ -314,7 +341,7 @@ fn shrink_image(doc: &Document, stream: &Stream, s: &Settings, max_side: u32) ->
     };
 
     // text keeps its edges better a little above the photo quality
-    let quality = if !was_jpeg && !looks_like_photo(&pixels, ch) { s.jpeg_quality.max(80) } else { s.jpeg_quality };
+    let quality = if !was_jpeg && !photo { s.jpeg_quality.max(80) } else { s.jpeg_quality };
     let jpeg = encode_jpeg(&pixels, nw, nh, ch, quality)?;
     // A picture that really was made smaller in pixels has earned its
     // re-encode on any gain at all. One that only changed quality has to be
@@ -557,6 +584,20 @@ mod tests {
             })
             .collect();
         assert!(looks_like_photo(&noisy, 3));
+        // a greyscale photo: a smooth ramp with a little noise, so nearly every
+        // one of the 32 levels it can hold is there
+        let grey: Vec<u8> = (0..300 * 300)
+            .map(|i| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (((i / 300) * 255 / 300) as u8).wrapping_add((x >> 29) as u8)
+            })
+            .collect();
+        assert!(looks_like_photo(&grey, 1), "a greyscale photo has to count as one");
+        // a two-tone scan of text: paper and ink, and nothing in between
+        let scan: Vec<u8> = (0..300 * 300).map(|i| if ((i / 3600) & 1) == 0 { 255 } else { 0 }).collect();
+        assert!(!looks_like_photo(&scan, 1), "a two-tone scan is not a photo");
     }
 
     /// A scanned page of text, stored losslessly at 300 dpi: white paper, grey lines of "ink".
@@ -606,6 +647,72 @@ mod tests {
             assert!(name_is(&smaller.dict, b"Filter", b"DCTDecode"));
             assert!(smaller.content.len() * 2 < scan.content.len(), "{level:?}: {} vs {}", smaller.content.len(), scan.content.len());
         }
+    }
+
+    /// A photo stored losslessly, the way a PNG in a Word or PowerPoint export
+    /// is: noise, which is what makes a picture a photo to looks_like_photo.
+    fn lossless_photo(w: usize, h: usize) -> Stream {
+        let mut x: u32 = 123456789;
+        let pixels: Vec<u8> = (0..w * h * 3)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (x >> 24) as u8
+            })
+            .collect();
+        let mut dict = Dictionary::new();
+        dict.set("Type", Object::Name(b"XObject".to_vec()));
+        dict.set("Subtype", Object::Name(b"Image".to_vec()));
+        dict.set("Width", Object::Integer(w as i64));
+        dict.set("Height", Object::Integer(h as i64));
+        dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+        dict.set("BitsPerComponent", Object::Integer(8));
+        let mut stream = Stream::new(dict, pixels);
+        stream.compress().unwrap();
+        stream
+    }
+
+    /// The same photo as a JPEG, the way a camera or a scan stores one.
+    fn jpeg_photo(w: usize, h: usize) -> Stream {
+        let pixels = lossless_photo(w, h).decompressed_content().unwrap();
+        let jpeg = encode_jpeg(&pixels, w, h, 3, 95).unwrap();
+        let mut dict = Dictionary::new();
+        dict.set("Type", Object::Name(b"XObject".to_vec()));
+        dict.set("Subtype", Object::Name(b"Image".to_vec()));
+        dict.set("Width", Object::Integer(w as i64));
+        dict.set("Height", Object::Integer(h as i64));
+        dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+        dict.set("BitsPerComponent", Object::Integer(8));
+        dict.set("Filter", Object::Name(b"DCTDecode".to_vec()));
+        Stream::new(dict, jpeg)
+    }
+
+    #[test]
+    fn light_leaves_a_lossless_photo_as_it_is() {
+        let doc = Document::with_version("1.7");
+        // 2.24 megapixels: past the size where a lossless picture used to be
+        // read as a scan and turned into a JPEG whatever it was
+        let photo = lossless_photo(1600, 1400);
+        let light = Level::Light.settings();
+        assert!(shrink_image(&doc, &photo, &light, light.max_side).is_none(), "Light re-encoded a photo");
+        // the levels that say they re-encode pictures still take it
+        for level in [Level::Balanced, Level::Strong] {
+            let settings = level.settings();
+            let smaller = shrink_image(&doc, &photo, &settings, settings.max_side).expect("a level that re-encodes pictures leaves this one");
+            assert!(name_is(&smaller.dict, b"Filter", b"DCTDecode"), "{level:?}");
+        }
+    }
+
+    #[test]
+    fn light_leaves_a_jpeg_photo_as_it_is() {
+        let doc = Document::with_version("1.7");
+        let photo = jpeg_photo(1600, 1400);
+        let light = Level::Light.settings();
+        // over the 300 dpi cap as well: a photo is not cut back at this level
+        assert!(shrink_image(&doc, &photo, &light, 1000).is_none(), "Light re-encoded a JPEG photo");
+        let balanced = Level::Balanced.settings();
+        assert!(shrink_image(&doc, &photo, &balanced, 1000).is_some(), "a level that re-encodes pictures leaves this one");
     }
 
     #[test]

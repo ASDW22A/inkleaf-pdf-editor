@@ -19,6 +19,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'tests', 'fixtures');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-protected-'));
@@ -110,7 +114,7 @@ const quit = async (app, win) => {
     for (const open of window.__inkleaf.allDocs()) open.markSaved(open.name, open.path);
   });
   await win.waitForTimeout(300);
-  await app.close();
+  await closeApp(app);
 };
 const tabTitle = (win) => win.evaluate(() => document.querySelector('.tab')?.textContent?.trim() ?? '');
 

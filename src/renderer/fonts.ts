@@ -33,6 +33,15 @@ export const LINE_HEIGHT = 1.2;
 /** Distance from the top of a line box to its baseline, as a fraction of size. */
 export const BASELINE = 0.94;
 
+/**
+ * How far apart a block's baselines sit, as a multiple of its size: the spacing
+ * the mark was given when it was lifted out of a file, or the usual one. Text
+ * typed fresh has none and gets exactly what it always got.
+ */
+export function leadingOf(style: { leading?: number }): number {
+  return style.leading && style.leading > 0 ? style.leading : LINE_HEIGHT;
+}
+
 const STANDARD = {
   // regular, bold, italic, bold italic (the names pdf-lib's StandardFonts uses)
   sans: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'],
@@ -172,8 +181,21 @@ const runCache = new Map<string, TextRun[]>();
 /** Splits a line into runs in visual (left to right) order. */
 export function lineRuns(style: StyleLike, line: string): TextRun[] {
   if (!needsShaping(line)) {
-    const custom = activeFace({ ...style, text: line });
-    return [{ text: line, face: custom?.face ?? null, rtl: false }];
+    const face = chosenFace(style);
+    if (!face || covers(face, line)) return [{ text: line, face, rtl: false }];
+    // The face is missing some of the line's letters - a subset the file was
+    // saved with, usually. The letters it has stay in it and the rest go to
+    // the standard font, which is what the screen already shows: a stack that
+    // falls back letter by letter. A line is not thrown into one face or the
+    // other as a whole, so editing one word cannot change the face of the rest.
+    const runs: TextRun[] = [];
+    for (const ch of line) {
+      const want = face.coverage?.has(ch.codePointAt(0)!) ? face : null;
+      const last = runs[runs.length - 1];
+      if (last && last.face === want) last.text += ch;
+      else runs.push({ text: ch, face: want, rtl: false });
+    }
+    return runs;
   }
   const chosen = chosenFace(style);
   const key = `${chosen?.key ?? ''}|${style.bold ? 1 : 0}${style.italic ? 1 : 0}|${hanScript()}|${line}`;
@@ -425,5 +447,5 @@ export function measureText(style: TextStyle): { width: number; height: number }
   let width = 0;
   for (const line of lines) width = Math.max(width, lineWidth(style, line, style.size));
   if (style.wrap && style.wrap > 0) width = style.wrap;
-  return { width: Math.max(width, style.size * 0.3), height: lines.length * style.size * LINE_HEIGHT };
+  return { width: Math.max(width, style.size * 0.3), height: lines.length * style.size * leadingOf(style) };
 }

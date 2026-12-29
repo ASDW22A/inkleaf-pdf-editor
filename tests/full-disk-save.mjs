@@ -18,6 +18,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ram = process.env.INKLEAF_RAM_DIR || '/tmp/inkleaf-ram';
 const docPath = path.join(ram, 'audit.pdf');
@@ -218,7 +222,7 @@ check('the document that could not be saved is still as it was', sha(docPath) ==
 check('saving elsewhere left nothing behind on the full disk', leftBehind().length === 0, leftBehind().join(','));
 empty();
 
-await app.close();
+await closeApp(app);
 fs.rmSync(profile, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failed` : '\nAll good.');
 process.exit(failures ? 1 : 0);

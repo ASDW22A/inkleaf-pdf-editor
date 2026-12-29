@@ -17,6 +17,10 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-replace-'));
 const shots = process.env.INKLEAF_SHOTS ? path.resolve(process.env.INKLEAF_SHOTS) : '';
@@ -285,7 +289,7 @@ console.log('\nEdit object tool: Actions > Replace image');
   await savedBy(win);
   checkSaved('Edit object', before, readBack(file), screen);
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
-  await app.close();
+  await closeApp(app);
 }
 
 // --- the image inspector ---------------------------------------------------
@@ -318,7 +322,7 @@ console.log('\nSelect tool: one click on the picture, then the inspector\'s Repl
   await savedBy(win);
   checkSaved('Inspector', before, readBack(file), screen);
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
-  await app.close();
+  await closeApp(app);
 }
 
 
@@ -356,7 +360,7 @@ console.log('\nEdit object: the picture dragged first, then Replace picture…')
   const left = readBack(file, box);
   check('the part of the old place the new picture does not cover is page again', pale(left.render.near_tl), JSON.stringify(left.render));
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
-  await app.close();
+  await closeApp(app);
 }
 
 // --- a click that picks a picture up is not an undo step of its own --------
@@ -397,7 +401,7 @@ console.log('\nA Select click on a picture, then one Ctrl+Z');
   check('one Ctrl+Z takes the stroke back', !left.includes('ink'), JSON.stringify(left));
   check('and the click left nothing behind to undo', !left.includes('image'), JSON.stringify(left));
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll good.');

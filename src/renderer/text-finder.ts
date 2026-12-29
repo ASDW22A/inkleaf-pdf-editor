@@ -3,7 +3,7 @@ import { core } from './core';
 import { foldWithMap } from './text-search';
 import { documentFont, type DocumentFont } from './custom-fonts';
 import type { EditorDoc } from './document';
-import { BASELINE, measureText } from './fonts';
+import { BASELINE, LINE_HEIGHT, measureText } from './fonts';
 import { newId, rotateVec, unionBox } from './geometry';
 import { pageFontFacts } from './pdf-fonts';
 import type { Box, FontFamily, ReplaceAnnot, TextAlign, TextStyle } from './types';
@@ -140,12 +140,61 @@ export type RGB = [number, number, number];
 const hex = ([r, g, b]: RGB) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const distance = (p: RGB, q: RGB) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
+// A letter's colour can only be read where its ink covers a whole pixel. At a
+// small zoom one pixel of the page is a blend of the letter and the paper
+// around it, and the "ink" sampled from it came out a washed-out grey: editing
+// a red heading at 30% zoom saved it a pale pink. Below this many device
+// pixels to a point the page is drawn again, off screen and larger, and the
+// colours are read from that picture instead of the one on screen.
+const MIN_INK_PIXELS = 4;
+const SAMPLE_SCALE = 4;
+const MAX_SAMPLE_PIXELS = 20_000_000;
+
+/** Device pixels the page's current picture puts on one point of the page. */
+function pixelsPerPoint(view: PageView): number {
+  const source = view.base.width ? view.base : view.preview;
+  const css = view.viewport?.width || source.width || 1;
+  return (source.width / css) * (view.viewport?.scale ?? 1);
+}
+
+/** The page drawn off screen at `scale`, and the two readers colorsAround wants. */
+async function offscreenPicture(view: PageView, scale: number) {
+  const page = view.pdfPage;
+  if (!page) return null;
+  const viewport = page.getViewport({ scale, rotation: view.viewport?.rotation ?? 0 });
+  if (!viewport.width || !viewport.height || viewport.width * viewport.height > MAX_SAMPLE_PIXELS) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, canvasContext: ctx, viewport } as never).promise;
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
+  const sample = (x: number, y: number): RGB => {
+    const px = Math.max(0, Math.min(width - 1, Math.round(x)));
+    const py = Math.max(0, Math.min(height - 1, Math.round(y)));
+    const i = (py * width + px) * 4;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+  const toPixels = (x: number, y: number) => viewport.convertToViewportPoint(x, y) as [number, number];
+  return { sample, toPixels };
+}
+
 /**
  * Works out the background and ink colours of a run by looking at the
  * rendered page: the background is the most common colour just outside the
- * run's box, the ink is whatever inside differs from it the most.
+ * run's box, the ink is whatever inside differs from it the most. The page on
+ * screen is used when it is sharp enough for the ink to cover its pixels;
+ * below that the page is drawn again, off screen, at SAMPLE_SCALE.
  */
-function sampleColors(viewer: Viewer, view: PageView, box: Box): { background: string; ink: string } {
+async function sampleColors(viewer: Viewer, view: PageView, box: Box): Promise<{ background: string; ink: string }> {
+  if (pixelsPerPoint(view) < MIN_INK_PIXELS) {
+    const sharp = await offscreenPicture(view, SAMPLE_SCALE).catch(() => null);
+    if (sharp) return colorsAround(sharp.sample, sharp.toPixels, box);
+  }
   return colorsAround((x, y) => view.sample(x, y), (x, y) => viewer.toLocal(view, x, y), box);
 }
 
@@ -202,9 +251,9 @@ export function colorsAround(
   return { background: hex(background), ink: hex(ink) };
 }
 
-export function replacementFor(viewer: Viewer, view: PageView, run: TextRun): ReplaceAnnot {
+export async function replacementFor(viewer: Viewer, view: PageView, run: TextRun): Promise<ReplaceAnnot> {
   const cover = runBox(run);
-  const { background, ink } = sampleColors(viewer, view, cover);
+  const { background, ink } = await sampleColors(viewer, view, cover);
   const size = Math.round(run.size * 10) / 10;
   // our text frame starts at the top of the line box, a little above the baseline
   const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
@@ -324,7 +373,7 @@ export function paragraphAlign(lines: readonly TextRun[][]): TextAlign {
   return centred ? 'center' : 'left';
 }
 
-export function paragraphReplacement(viewer: Viewer, view: PageView, lines: TextRun[][], run: TextRun): ReplaceAnnot {
+export async function paragraphReplacement(viewer: Viewer, view: PageView, lines: TextRun[][], run: TextRun): Promise<ReplaceAnnot> {
   const boxes = lines.map((line) => {
     const b = line.map((r) => runBox(r));
     return {
@@ -339,7 +388,7 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
   const bottom = Math.min(...boxes.map((b) => b.bottom));
   const top = Math.max(...boxes.map((b) => b.top));
   const cover = { x: left, y: bottom, w: right - left, h: top - bottom };
-  const { background, ink } = sampleColors(viewer, view, cover);
+  const { background, ink } = await sampleColors(viewer, view, cover);
   const size = Math.round(run.size * 10) / 10;
   const [dx, dy] = rotateVec(0, size * BASELINE, run.angle);
   // the paragraph's words as one flowing string: its old line breaks are not
@@ -350,6 +399,12 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
   // the frame starts at the top of the first line's box, a little above its baseline
   const firstLine = lines[0];
   const firstBaseline = Math.max(...firstLine.map((r) => r.y));
+  // How far apart the file set this paragraph's own baselines, in sizes: kept on
+  // the mark so one edited word does not close the paragraph up to the usual
+  // 1.2. A paragraph of one line has no spacing to measure and says nothing.
+  const baselineOf = (line: TextRun[]) => Math.max(...line.map((r) => r.y));
+  const step = lines.length > 1 ? (baselineOf(lines[0]) - baselineOf(lines[lines.length - 1])) / (lines.length - 1) : 0;
+  const measuredLeading = step > 0 ? Math.round((step / size) * 1000) / 1000 : 0;
   return {
     id: newId('r'),
     type: 'replace',
@@ -367,6 +422,61 @@ export function paragraphReplacement(viewer: Viewer, view: PageView, lines: Text
     // paragraph that re-wraps left-aligned is not the same paragraph
     align: paragraphAlign(lines),
     wrap: right - left,
+    ...(measuredLeading > 0 && Math.abs(measuredLeading - LINE_HEIGHT) > 0.01 ? { leading: measuredLeading } : {}),
+    cover: { ...cover, color: background },
+  };
+}
+
+/**
+ * Whether a line is set one way throughout: one size, one face, one slant. A
+ * mark carries one style, so a line drawn in pieces of different styles cannot
+ * be retyped as one without restyling the words that differ.
+ */
+export function lineHasOneStyle(line: TextLine): boolean {
+  const first = line.runs[0];
+  if (!first) return false;
+  return line.runs.every((r) => Math.abs(r.size - first.size) < 0.6 && r.bold === first.bold
+    && r.italic === first.italic && r.font === first.font && Math.abs(r.angle - first.angle) < 0.5);
+}
+
+/**
+ * One line retyped as a single mark over the space its runs take.
+ *
+ * A word the file drew as several runs - every Arabic word in a page printed
+ * by Chrome, and every word on a page OCR has read - is one word on the page,
+ * and the only way to write it back is the whole line at once: a mark covers a
+ * box and carries a string, so half a word cannot be put back into the run
+ * that held half of it.
+ */
+export async function lineReplacement(viewer: Viewer, view: PageView, line: TextLine): Promise<ReplaceAnnot> {
+  const runs = line.runs;
+  const boxes = runs.map((r) => runBox(r));
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.w));
+  const bottom = Math.min(...boxes.map((b) => b.y));
+  const top = Math.max(...boxes.map((b) => b.y + b.h));
+  const cover = { x: left, y: bottom, w: right - left, h: top - bottom };
+  const { background, ink } = await sampleColors(viewer, view, cover);
+  const first = runs[0];
+  const size = Math.round(first.size * 10) / 10;
+  const [dx, dy] = rotateVec(0, size * BASELINE, first.angle);
+  const baseline = Math.max(...runs.map((r) => r.y));
+  return {
+    id: newId('r'),
+    type: 'replace',
+    x: left + dx,
+    y: baseline + dy,
+    angle: first.angle,
+    text: line.text,
+    original: line.text,
+    size,
+    font: first.font,
+    bold: first.bold,
+    italic: first.italic,
+    color: ink,
+    // a line that reads right to left keeps its right edge, the way an Arabic
+    // line does: shorter words leave the gap at the left, not at the start
+    align: readsRtl({ y: baseline, size: first.size, runs }) ? 'right' : 'left',
     cover: { ...cover, color: background },
   };
 }
@@ -523,10 +633,25 @@ export function spanQuad(run: TextRun, x0: number, x1: number): Quad {
 }
 
 /**
+ * One line of a page's text as pageText joined it: the line's own words, and
+ * where it and each of its runs start in the page's `text`.
+ */
+export interface TextLine {
+  /** Where the line's first character sits in PageText.text. */
+  start: number;
+  text: string;
+  runs: TextRun[];
+  /** Where each run starts inside `text`. */
+  starts: number[];
+}
+
+/**
  * A page's text as one string, plus where each run starts in it, so a match
  * can be traced back to the runs it covers. `norm` is the same text folded to
  * the form a search compares (text-search.ts), and `normMap` says where each
- * folded character came from in `text`.
+ * folded character came from in `text`. `lines` is the same text line by line,
+ * so a match can be traced to the line it sits in even when that line was drawn
+ * as several runs.
  */
 export interface PageText {
   text: string;
@@ -534,6 +659,7 @@ export interface PageText {
   starts: number[];
   norm: string;
   normMap: number[];
+  lines: TextLine[];
 }
 
 /**
@@ -654,16 +780,19 @@ export async function pageText(page: PDFPageProxy): Promise<PageText> {
   let text = '';
   const starts: number[] = [];
   const ordered: TextRun[] = [];
+  const perLine: TextLine[] = [];
   for (const line of lines) {
     const read = readLine(line);
+    const at = text.length;
     read.runs.forEach((run, i) => {
-      starts.push(text.length + read.starts[i]);
+      starts.push(at + read.starts[i]);
       ordered.push(run);
     });
+    perLine.push({ start: at, text: read.text, runs: read.runs, starts: read.starts });
     text += read.text + ' ';
   }
   const folded = foldWithMap(text);
-  return { text, runs: ordered, starts, norm: folded.text, normMap: folded.map };
+  return { text, runs: ordered, starts, norm: folded.text, normMap: folded.map, lines: perLine };
 }
 
 /** Shapes covering characters [from, to) of a page's (or a line's) joined text, turned with it. */

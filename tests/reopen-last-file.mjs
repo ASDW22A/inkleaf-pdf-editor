@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The file that was open comes back when the app starts. A file that has been
-// moved away since is not opened, and nothing is opened in its place: the
-// window comes up on the home page, says once and quietly where the file was
-// looked for, and forgets it - so the next start has nothing to repeat.
+// The app starts on the home page. Opening last time's files is a switch in
+// Settings, off until someone turns it on: with it on, the file that was open
+// comes back on the page it was on. A file moved away since is not opened, and
+// nothing is opened in its place: the window comes up on the home page, says
+// once and quietly where the file was looked for, and forgets it - so the next
+// start has nothing to repeat.
 //
 //   node scripts/build.mjs && xvfb-run -a node tests/reopen-last-file.mjs
 //
@@ -13,6 +15,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.env.INKLEAF_SHOTS_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-reopen-shots-'));
@@ -83,6 +89,17 @@ const closeTab = async (win) => {
 };
 /** The session on disk is what the next start reads: wait for the app to have written this one. */
 const settle = (win) => win.waitForTimeout(3500);
+const settingsFile = path.join(profile, 'settings.json');
+/** Turns the reopen switch on the way the Settings dialog does, for the starts that test it. */
+const reopenOn = () => {
+  let saved = {};
+  try {
+    saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+  } catch {
+    saved = {};
+  }
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...saved, reopenSession: true }, null, 2));
+};
 
 // 1. a file is opened, and the app is quit -------------------------------------------------
 {
@@ -91,22 +108,42 @@ const settle = (win) => win.waitForTimeout(3500);
   await settle(win);
   check('the session on disk remembers it', remembered().includes(lease), JSON.stringify(session()));
   await shot(win, '0-open-before-quit.png');
-  await app.close();
+  await closeApp(app);
 }
 
-// 2. started again from the shortcut: the file comes back -------------------------------------
+// 2. started again from the shortcut, as it comes: the home page, with the file
+//    it remembers offered there rather than opened ----------------------------------------------------
 {
   const { app, win } = await start();
   const open = await tabs(win);
-  check('the file that was open comes back on its own', open.length === 1 && open[0] === lease, JSON.stringify(open));
+  check('with the switch off, starting without a file opens the home page', open.length === 0 && (await homePage(win)), JSON.stringify(open));
+  const offered = await win.evaluate(() => [...document.querySelectorAll('#welcome .recent-card')].map((b) => b.getAttribute('title')));
+  check('last time’s file is offered there instead', offered.includes(lease), JSON.stringify(offered));
+  await shot(win, '1-home-page.png');
+  // and pressing it is the choice: the file opens
+  await win.click(`#welcome .recent-card[title="${lease}"]`);
+  check('pressing it opens the file', await win.waitForFunction((p) => window.__inkleaf.allDocs().some((d) => d.path === p), lease, { timeout: 20000 }).then(() => true, () => false),
+    JSON.stringify(await tabs(win)));
+  await settle(win);
+  await closeApp(app);
+}
+
+// from here on the switch is on, which is what the rest of this file is about
+reopenOn();
+
+// 3. started again from the shortcut, with the switch on: the file comes back -------------------------------------
+{
+  const { app, win } = await start();
+  const open = await tabs(win);
+  check('with it on, the file that was open comes back on its own', open.length === 1 && open[0] === lease, JSON.stringify(open));
   check('and it is the document in the window, not the home page', !(await homePage(win)));
   check('nothing is said about it', (await missingLines(win)).length === 0);
   check('no dialog is in the way', !(await modal(win)));
-  await shot(win, '1-reopened.png');
-  await app.close();
+  await shot(win, '2-reopened.png');
+  await closeApp(app);
 }
 
-// 3. the file is moved away, then the app is started ------------------------------------------
+// 4. the file is moved away, then the app is started ------------------------------------------
 fs.renameSync(lease, `${lease}.moved`);
 {
   const { app, win } = await start();
@@ -127,19 +164,19 @@ fs.renameSync(lease, `${lease}.moved`);
   await shot(win, '2-missing.png');
   await settle(win);
   check('the gone file is dropped from the session', !remembered().includes(lease), JSON.stringify(session()));
-  await app.close();
+  await closeApp(app);
 }
 
-// 4. started once more: nothing is repeated ----------------------------------------------------
+// 5. started once more: nothing is repeated ----------------------------------------------------
 {
   const { app, win } = await start();
   check('nothing reopens', (await tabs(win)).length === 0 && (await homePage(win)));
   check('and nothing is said again', (await missingLines(win)).length === 0, JSON.stringify(await toasts(win)));
   await shot(win, '3-quiet-next-start.png');
-  await app.close();
+  await closeApp(app);
 }
 
-// 5. a file that was only looked at is not remembered --------------------------------------------
+// 6. a file that was only looked at is not remembered --------------------------------------------
 {
   fs.renameSync(`${lease}.moved`, lease);
   const { app, win } = await start([lease, other]);
@@ -148,7 +185,7 @@ fs.renameSync(lease, `${lease}.moved`);
   await closeTab(win);
   check('it is closed again', (await tabs(win)).length === 1, JSON.stringify(await tabs(win)));
   await settle(win);
-  await app.close();
+  await closeApp(app);
 
   const again = await start();
   const open = await tabs(again.win);
@@ -158,7 +195,7 @@ fs.renameSync(lease, `${lease}.moved`);
   await again.app.close();
 }
 
-// 6. a session file cut in half by a crash loses nothing else -------------------------------------
+// 7. a session file cut in half by a crash loses nothing else -------------------------------------
 {
   // a crash in the middle of a write is what the one-step write avoids; a file
   // already broken by something else must not take the app down with it
@@ -166,7 +203,7 @@ fs.renameSync(lease, `${lease}.moved`);
   const { app, win } = await start();
   check('a broken session file opens on the home page', (await tabs(win)).length === 0 && (await homePage(win)));
   check('with nothing said about it', (await missingLines(win)).length === 0);
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(`\nscreenshots in ${shots}`);

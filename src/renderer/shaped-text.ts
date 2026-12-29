@@ -164,9 +164,15 @@ export function readableItems<T>(items: readonly T[]): T[] {
     // stays as it is and travels as one piece.
     const atoms: { ltr: boolean; items: (typeof text) }[] = [];
     for (const item of line) {
-      const ltr = directionOf(firstLetter(item.str)) === 'ltr';
+      const letter = firstLetter(item.str);
+      const ltr = letter !== '' && directionOf(letter) === 'ltr';
       const last = atoms[atoms.length - 1];
-      if (ltr && last?.ltr) last.items.push(item);
+      // A space or a dash carries no direction of its own. Inside a Latin run
+      // it belongs to the run, or "Rent for the flat 2026" is turned round a
+      // word at a time and comes out "flat 2026 Rent for the". Beside a
+      // right-to-left word it stays a piece of its own, which is what keeps
+      // the spaces between Arabic words in place when the line turns round.
+      if (last && last.ltr && (ltr || letter === '')) last.items.push(item);
       else atoms.push({ ltr, items: [item] });
     }
     const turned = [...atoms].reverse();

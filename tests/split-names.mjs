@@ -12,6 +12,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const file = process.argv[2] ?? process.env.INKLEAF_LONG_PDF;
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-split-'));
@@ -137,5 +141,5 @@ check('no errors in the console', errors.length === 0, errors.join(' | '));
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll good.');
 await win.evaluate(() => { for (const d of window.__inkleaf.allDocs()) d.markSaved(d.name, d.path); });
 await win.waitForTimeout(300);
-await app.close();
+await closeApp(app);
 process.exit(failures ? 1 : 0);

@@ -12,6 +12,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -82,7 +86,7 @@ check('the run ends with a report rather than running on', /done|اكتمل|تم
 check('fewer files came out than went in', outputs.length > 0 && outputs.length < FILES, `${outputs.length} of ${FILES} (stopped after ${rowsWhenStopped} rows)`);
 check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 300));
 
-await app.close().catch(() => {});
+await closeApp(app);
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);

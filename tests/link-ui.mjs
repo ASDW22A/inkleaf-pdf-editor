@@ -13,6 +13,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'tests', 'fixtures');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'inkleaf-link-ui-'));
@@ -184,7 +188,7 @@ print(json.dumps({'pages': len(r.pages), 'links': out}))
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 // --- 2. a link that came with the file ---------------------------------------
@@ -218,7 +222,7 @@ print(json.dumps({'pages': len(r.pages), 'links': out}))
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 // --- 3. a link that came with the file: change it, then delete it ------------
@@ -272,7 +276,7 @@ print(json.dumps({'pages': len(r.pages), 'links': out}))
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 // --- 4. deleting the page a link points at -----------------------------------
@@ -313,7 +317,7 @@ print(len(pages) - len(d['pages']))
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 // --- 5. following a link ------------------------------------------------------
@@ -379,7 +383,7 @@ print(len(pages) - len(d['pages']))
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 // --- 6. in Arabic ------------------------------------------------------------
@@ -503,7 +507,7 @@ print(len(pages) - len(d['pages']))
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 // --- 7. cancelling leaves nothing behind -------------------------------------
@@ -523,7 +527,7 @@ print(len(pages) - len(d['pages']))
   check('and the box outline is gone', (await win.evaluate(() => document.querySelectorAll('.link-rect').length)) === 0);
   check('no page errors', errors.length === 0, errors.join(' | '));
   await win.evaluate(() => { for (const doc of window.__inkleaf.allDocs()) doc.markSaved(doc.name, doc.path); });
-  await app.close();
+  await closeApp(app);
 }
 
 console.log(`saved files: ${out}`);

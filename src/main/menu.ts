@@ -2,6 +2,7 @@
 import { t } from '../shared/i18n';
 import { app, BrowserWindow, Menu, MenuItemConstructorOptions } from 'electron';
 import { MENU, MenuItemSpec, shortcutFor, WindowCommand } from '../shared/commands';
+import { DESKTOP_UNSUPPORTED } from '../shared/platform';
 
 /**
  * macOS gets a native menu bar built from the shared menu table. Windows and
@@ -30,6 +31,8 @@ export function buildMenu(runWindowCommand: (command: WindowCommand, win: Browse
     const submenu: MenuItemConstructorOptions[] = section.items
       .filter((entry) => entry === 'separator' || !(entry.devOnly && app.isPackaged))
       .filter((entry) => entry === 'separator' || !['about', 'quit'].includes(entry.command))
+      // what this computer cannot do is not offered (see DESKTOP_UNSUPPORTED)
+      .filter((entry) => entry === 'separator' || !DESKTOP_UNSUPPORTED.includes(entry.command))
       .map((entry) => (entry === 'separator' ? { type: 'separator' as const } : item(entry)));
     return { label: t(section.label), role: section.label === 'Help' ? 'help' : undefined, submenu };
   });

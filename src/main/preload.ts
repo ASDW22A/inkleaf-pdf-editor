@@ -2,9 +2,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { InkleafApi, MenuCommand, OpenedFile, PickupEvent } from '../shared/api';
 import type { LocalAiEvent } from '../shared/local-models';
+import { DESKTOP_UNSUPPORTED } from '../shared/platform';
 
 const api: InkleafApi = {
   info: () => ipcRenderer.invoke('app:info'),
+  // a desktop notification, for a background save that could not write
+  notify: (title: string, body: string) => ipcRenderer.invoke('app:notify', title, body),
   gestureLogFile: () => ipcRenderer.invoke('gesture:file'),
   agreeToTerms: () => ipcRenderer.invoke('app:agree-terms'),
   packStatus: () => ipcRenderer.invoke('packs:status'),
@@ -84,14 +87,16 @@ const api: InkleafApi = {
     ipcRenderer.on('local-ai:event', listener);
     return () => ipcRenderer.removeListener('local-ai:event', listener);
   },
-  print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('window:print', job),
+  print: (job?: { widthMm?: number; heightMm?: number; deviceName?: string; copies?: number; collate?: boolean; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('window:print', job),
+  printToFile: (job?: { widthMm?: number; heightMm?: number; copies?: number; name?: string; marginType?: 'default' | 'fit' | 'none'; duplexMode?: 'simplex' | 'long' | 'short' }) => ipcRenderer.invoke('print:to-file', job),
   printers: () => ipcRenderer.invoke('print:printers'),
-  copyPages: (data: Uint8Array, count: number) => ipcRenderer.invoke('pages:copy', data, count),
+  copyPages: (data: Uint8Array, count: number, after: number) => ipcRenderer.invoke('pages:copy', data, count, after),
   pageClipboard: () => ipcRenderer.invoke('pages:clipboard'),
   pastePages: () => ipcRenderer.invoke('pages:paste'),
   printerSettings: (name: string) => ipcRenderer.invoke('print:settings', name),
   savePrinterSettings: (name: string, settings: unknown) => ipcRenderer.invoke('print:settings:save', name, settings),
   printerProperties: (name: string) => ipcRenderer.invoke('print:properties', name),
+  printerPreferences: (name: string) => ipcRenderer.invoke('print:preferences', name),
   backupOriginal: (path) => ipcRenderer.invoke('backup:original', path),
   openBackups: () => ipcRenderer.send('backup:open'),
   writeRecovery: (id, name, path, data) => ipcRenderer.invoke('recovery:write', id, name, path, data),
@@ -152,8 +157,8 @@ const api: InkleafApi = {
   onMenu: (handler) => {
     ipcRenderer.on('menu', (_event, command: MenuCommand) => handler(command));
   },
-  // the system share sheet is a phone thing
-  unsupported: ['share'],
+  // the system share sheet is a phone thing (shared/platform.ts)
+  unsupported: [...DESKTOP_UNSUPPORTED],
   linkStatus: () => ipcRenderer.invoke('link:status'),
   linkPair: () => ipcRenderer.invoke('link:pair'),
   linkJoin: async () => {

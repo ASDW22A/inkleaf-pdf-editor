@@ -11,6 +11,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+// Playwright waits on a window that can still be holding a dialog: bound it, so a
+// run that has already passed its checks ends with a verdict and not a timeout.
+const closeApp = (app) => Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 const check = (label, ok, extra = '') => {
@@ -53,7 +57,7 @@ check('and says nothing is written yet', /nothing is written until you press Com
 const methods = await win.evaluate(() => [...document.querySelectorAll('.modal .choice')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
 console.log('  methods:', JSON.stringify(methods));
 check('three methods are offered', methods.length === 3, JSON.stringify(methods));
-check('the first keeps the photos and says so', /Photos keep their pixels/.test(methods[0] ?? ''), methods[0] ?? '');
+check('the first leaves the photos alone and says so', /Photos are left exactly as they are/.test(methods[0] ?? ''), methods[0] ?? '');
 // the numbers are the ones the core uses (Level::settings in
 // core/src/compress.rs): 200 dpi at quality 80, then 150 at 70. They were
 // asserted as 150 and 96, which is what the rows used to claim and what the
@@ -81,7 +85,7 @@ await win.waitForTimeout(800);
 check('cancelling writes nothing and leaves the file alone', sha() === before);
 check('no page errors', errors.length === 0, errors.join(', '));
 
-await app.close().catch(() => {});
+await closeApp(app);
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);

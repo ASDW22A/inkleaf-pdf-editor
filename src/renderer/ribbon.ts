@@ -521,6 +521,13 @@ export interface Ribbon {
   collapsed(): boolean;
   /** Rebuilds the labels in the current language. */
   relabel(): void;
+  /**
+   * Says what is on - the reading mode, the theme, a panel that is open - by
+   * marking the buttons that are in that state. The page owns the meaning of a
+   * mark; the ribbon calls this after every draw, because the buttons are new
+   * each time and a mark painted on the old ones is gone with them.
+   */
+  setPainter(paint: () => void): void;
 }
 
 /**
@@ -620,11 +627,16 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
     tabRow.replaceChildren(...tabs, h('span', { class: 'rb-spacer' }), tabEnd, fold);
   };
 
+  let painter: (() => void) | null = null;
+
   const draw = () => {
     el.classList.toggle('collapsed', isCollapsed);
     el.classList.toggle('peek', isCollapsed && peeking);
     drawTabs();
     drawPanel();
+    // the buttons were just made again: the marks they carried went with the
+    // old ones, so they are put back from the state the app is really in
+    painter?.();
     requestAnimationFrame(scrollHints);
   };
 
@@ -779,5 +791,10 @@ export function createRibbon(supported: (command: string) => boolean, onChange: 
     setCollapsed,
     collapsed: () => isCollapsed,
     relabel: draw,
+    setPainter(paint) {
+      painter = paint;
+      // the ribbon is already drawn by now, so the first painting is now too
+      paint();
+    },
   };
 }
