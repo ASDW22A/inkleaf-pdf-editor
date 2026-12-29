@@ -436,19 +436,29 @@ impl<'a> Redactor<'a> {
             self.report.removed_paths += 1;
             return Some(b"n".to_vec());
         }
-        let cut = self.rects.iter().find(|r| r.covers(area))?;
-        // The shape is drawn again with everything inside the box clipped away.
-        // A single rectangle would keep exactly what has to go, so the clip is
-        // the page less the box: two subpaths and the even-odd rule. It goes in
-        // the path's own space, in front of the op that began the path.
+        // Every box that crosses the shape has to be cut out, not just the
+        // first one: a delete that overlaps a picture is cut into pieces around
+        // it, and taking only the first piece out left the rest of the shape
+        // painted (the band on page 110 kept its right-hand end and the strip
+        // above the photo).
+        let cuts: Vec<Rect> = self.rects.iter().filter(|r| r.covers(area)).copied().collect();
+        if cuts.is_empty() {
+            return None;
+        }
+        // The shape is drawn again with everything inside the boxes clipped
+        // away. A single rectangle would keep exactly what has to go, so the
+        // clip is the page less each box: one subpath for the page and one per
+        // box, under the even-odd rule. It goes in the path's own space, in
+        // front of the op that began the path.
         let inv = invert(&self.path_ctm)?;
         let page = space_rect(&inv, -1.0e5, -1.0e5, 1.0e5, 1.0e5);
-        let hole = space_rect(&inv, cut.x0.min(cut.x1), cut.y0.min(cut.y1), cut.x0.max(cut.x1), cut.y0.max(cut.y1));
         let (index, first) = start?;
-        let clip = format!(
-            "q\n{} {} {} {} re\n{} {} {} {} re W* n\n",
-            page.0, page.1, page.2, page.3, hole.0, hole.1, hole.2, hole.3
-        );
+        let mut clip = format!("q\n{} {} {} {} re\n", page.0, page.1, page.2, page.3);
+        for cut in &cuts {
+            let hole = space_rect(&inv, cut.x0.min(cut.x1), cut.y0.min(cut.y1), cut.x0.max(cut.x1), cut.y0.max(cut.y1));
+            clip.push_str(&format!("{} {} {} {} re\n", hole.0, hole.1, hole.2, hole.3));
+        }
+        clip.push_str("W* n\n");
         self.rewrite_marks.push((index, [clip.as_bytes(), first.as_slice()].concat()));
         self.report.clipped_paths += 1;
         let mut out = data[op.start..op.end].to_vec();
@@ -872,9 +882,26 @@ mod tests {
         let (out, report) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
         assert_eq!(report.clipped_paths, 1, "the paint is clipped");
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains(" re W* n"), "{text}");
+        assert!(text.contains("W* n"), "{text}");
         // the clip is the page less the box, so what is drawn is the outside
-        assert!(text.contains("0 0 200 100 re W* n"), "{text}");
+        assert!(text.contains("0 0 200 100 re\nW* n"), "{text}");
+        assert!(text.contains(" re f"), "{text}");
+    }
+
+    #[test]
+    fn cuts_a_path_at_every_box_that_crosses_it() {
+        // the band on page 110 is deleted by three boxes cut around the photo.
+        // Only the first one used to be applied, so the rest of the band stayed
+        // painted in the file: the right-hand end and the strip above the photo.
+        let content = b"0 0 1 rg 10 10 400 50 re f";
+        let left = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+        let right = Rect { x0: 350.0, y0: 0.0, x1: 500.0, y1: 100.0 };
+        let (out, report) = redact_stream(content, &HashMap::new(), &[left, right], IDENTITY);
+        assert_eq!(report.clipped_paths, 1, "the paint is clipped once");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("0 0 200 100 re"), "the left box is cut out: {text}");
+        assert!(text.contains("350 0 150 100 re"), "the right box is cut out too: {text}");
+        assert!(text.contains("W* n"), "{text}");
         assert!(text.contains(" re f"), "{text}");
     }
 
