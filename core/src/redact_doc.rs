@@ -858,6 +858,10 @@ fn picture_targets(doc: &Document, page: ObjectId, placements: &[Placement]) -> 
     placements.iter().map(|p| nearest_picture(&drawn, p.box4)).collect()
 }
 
+// The box lists stay separate arguments: each one means something different to
+// the walk (what to take out, what to leave, what to move), and a struct would
+// only rename the same nine.
+#[allow(clippy::too_many_arguments)]
 pub fn redact_page_edits(
     doc: &mut Document,
     page: ObjectId,
