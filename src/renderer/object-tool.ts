@@ -45,12 +45,23 @@ export function matching(objects: readonly PageObject[], filter: ObjectFilter): 
  * the reader can see.
  */
 export function objectAt(objects: readonly PageObject[], x: number, y: number, filter: ObjectFilter, tolerance = 2): PageObject | null {
-  const inside = matching(objects, filter).filter((o) => {
+  let inside = matching(objects, filter).filter((o) => {
     const b = o.box;
     return x >= b.x - tolerance && x <= b.x + b.w + tolerance
       && y >= b.y - tolerance && y <= b.y + b.h + tolerance;
   });
   if (!inside.length) return null;
+  // An object that a later object covers completely is not what he clicked:
+  // the band above "Reconnect" is two paths, and the small one drawn first is
+  // not the one on screen. What is drawn last and holds the point wins.
+  const covers = (a: PageObject, b: PageObject): boolean =>
+    a.box.x <= b.box.x + 0.01 && a.box.y <= b.box.y + 0.01
+    && a.box.x + a.box.w >= b.box.x + b.box.w - 0.01 && a.box.y + a.box.h >= b.box.y + b.box.h - 0.01;
+  // only a covering object of a similar size hides it: a page-sized backdrop
+  // drawn later covers everything and is not what a click on a band means
+  const hides = (p: PageObject, o: PageObject): boolean => p !== o && p.opIndex > o.opIndex && covers(p, o) && area(p) <= area(o) * 2 + 1;
+  const visible = inside.filter((o) => !inside.some((p) => hides(p, o)));
+  if (visible.length) inside = visible;
   const words = inside.filter((o) => o.kind === 'text');
   if (words.length) return tightest(words);
   const byArea = [...inside].sort((a, b) => area(a) - area(b));
