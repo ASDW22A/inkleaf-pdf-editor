@@ -10,10 +10,11 @@
 // itself. The full list stays in a folded block at the end, so nothing is
 // hidden from someone who wants to see it.
 //
-// The Arabic lists are not generated: the workflow writes the heading with a
-// placeholder, and the person cutting the release writes them before
-// announcing it. A generated Arabic list would be a translation of English
-// commit subjects, which is worse than none.
+// The Arabic lists are not generated: this writes the body without one, and
+// the person cutting the release adds it by hand before announcing. A
+// generated Arabic list would be a translation of English commit subjects,
+// which is worse than none. Nothing is left behind as a placeholder either:
+// a TODO line is not a note to self on a page everyone can read.
 
 import fs from 'node:fs';
 
@@ -52,10 +53,6 @@ This fork ships for Windows only, so no Linux, Android or Flatpak builds are par
 ## What changed
 
 ${bullets}
-
-## بالعربي
-
-TODO: اكتب قائمة اللي اتصلح وقائمة اللي لسه موجودة هنا قبل ما تعلن الريبليز ده.
 
 <details><summary>Every commit (${range})</summary>
 
