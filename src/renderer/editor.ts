@@ -1314,7 +1314,14 @@ export class Editor extends EventTarget {
         veil.className = 'mark-move-veil';
         this.moveVeils[i] = veil;
       }
-      this.placeFrame(veil, view, originals[i]);
+      // A picture the page drew, or a shape carried out of the page, is the
+      // only copy on screen while it is dragged: the page has stopped drawing
+      // its own. Dimming the place it left with a white veil would put a tint
+      // over the very thing he is moving, and a pale patch where it came from.
+      const carried = originals[i].type === 'image'
+        && !!((originals[i] as ImageAnnot).native || (originals[i] as ImageAnnot).shapeCover);
+      if (carried) veil.remove();
+      else this.placeFrame(veil, view, originals[i]);
       this.placeFrame(ghost, view, targets[i]);
     }
     // a smaller drag after a larger one leaves nothing behind
