@@ -62,6 +62,15 @@ export function objectAt(objects: readonly PageObject[], x: number, y: number, f
   const hides = (p: PageObject, o: PageObject): boolean => p !== o && p.opIndex > o.opIndex && covers(p, o) && area(p) <= area(o) * 2 + 1;
   const visible = inside.filter((o) => !inside.some((p) => hides(p, o)));
   if (visible.length) inside = visible;
+  // A page-sized backdrop - the white rectangle a page is often painted on -
+  // is under everything and is never what a click means. Picking it made
+  // Delete wipe the whole page, so on a page with anything else on it a
+  // page-sized object is not a candidate at all.
+  const biggest = Math.max(...objects.map(area));
+  if (biggest >= 250000 && objects.length > 1) {
+    inside = inside.filter((o) => area(o) < biggest * 0.85);
+    if (!inside.length) return null;
+  }
   const words = inside.filter((o) => o.kind === 'text');
   if (words.length) return tightest(words);
   const byArea = [...inside].sort((a, b) => area(a) - area(b));

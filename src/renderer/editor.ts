@@ -1367,8 +1367,15 @@ export class Editor extends EventTarget {
     // The pictures' own boxes are cut out of it first, and what is left is
     // taken out in pieces (one mark each, one undo step).
     let pieces = [box];
+    const same = (a: { x: number; y: number; w: number; h: number }): boolean =>
+      Math.abs(a.x - sel.box.x) < 0.01 && Math.abs(a.y - sel.box.y) < 0.01
+      && Math.abs(a.w - sel.box.w) < 0.01 && Math.abs(a.h - sel.box.h) < 0.01;
     for (const o of this.objectCache.get(sel.pageId) ?? []) {
       if (o.kind !== 'image' || o.unavailable) continue;
+      // the picture being deleted is not a picture to keep out of the box:
+      // cutting it out of its own box left no box at all, so a deleted
+      // picture was never marked and stayed on the page and in the file
+      if (same(o.box)) continue;
       pieces = pieces.flatMap((p) => subtractBox(p, o.box));
       if (!pieces.length) break;
     }
