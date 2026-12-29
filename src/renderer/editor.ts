@@ -792,12 +792,47 @@ export class Editor extends EventTarget {
   private scanObjects(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
     const cached = this.objectCache.get(pageId);
-    if (cached) return Promise.resolve(cached);
+    if (cached) return Promise.resolve(this.withoutDeleted(pageId, cached));
     if (!view.pdfPage) return Promise.resolve([]);
     return scanPageObjects(view.pdfPage).then((objects) => {
       this.objectCache.set(pageId, objects);
-      return objects;
+      return this.withoutDeleted(pageId, objects);
     });
+  }
+
+  /**
+   * The objects a click can still pick: what a delete has already taken out of
+   * the page is not there to pick any more. Without this, pressing the place a
+   * deleted object came from drew its selection box again, round a patch of
+   * empty page - a box round nothing, which looks like the delete failed.
+   * A delete can be in pieces (it is cut around the pictures it overlaps), so
+   * an object counts as gone when every part of it is under some piece.
+   */
+  private withoutDeleted(pageId: string, objects: PageObject[]): PageObject[] {
+    const doc = this.doc;
+    if (!doc) return objects;
+    const boxes = doc.annots(pageId).filter((a) => a.type === 'redact' && a.objectDelete);
+    if (!boxes.length) return objects;
+    // the part of an object another picture covers is not on screen at all, so
+    // it does not have to be under a delete box: the band runs behind the photo
+    const pictures = objects.filter((o) => o.kind === 'image');
+    const gone = (o: PageObject): boolean => {
+      const b = o.box;
+      const steps = 8;
+      for (let i = 0; i <= steps; i++) {
+        for (let j = 0; j <= steps; j++) {
+          const x = b.x + (b.w * i) / steps;
+          const y = b.y + (b.h * j) / steps;
+          const hidden = pictures.some((p) => p !== o && p.opIndex > o.opIndex
+            && x >= p.box.x && x <= p.box.x + p.box.w && y >= p.box.y && y <= p.box.y + p.box.h);
+          if (hidden) continue;
+          const inside = boxes.some((a) => x >= a.x - 0.01 && x <= a.x + a.w + 0.01 && y >= a.y - 0.01 && y <= a.y + a.h + 0.01);
+          if (!inside) return false;
+        }
+      }
+      return true;
+    };
+    return objects.filter((o) => !gone(o));
   }
 
   /** Picks the smallest object under the pointer, of the kinds the filter shows. */
