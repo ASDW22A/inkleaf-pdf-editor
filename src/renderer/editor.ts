@@ -918,10 +918,15 @@ export class Editor extends EventTarget {
       return;
     }
     const at = hit.box;
+    // Not a native mark: the page has no picture here to move in the file. The
+    // shape leaves as its own path, and what the mark carries is a picture of
+    // it, cut from the page, drawn where he drops it.
     const annot: ImageAnnot = {
       id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
-      asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
+      asset: newId('img'),
     };
+    const cut = this.cutOut(view, at);
+    if (cut) doc.images.set(annot.asset, cut);
     doc.addAnnot(view.ref.id, annot);
     // the shape leaves the page and the file as its own path, and only that
     // one: the words and pictures printed on it stay
