@@ -905,6 +905,47 @@ export class Editor extends EventTarget {
   }
 
   /**
+   * A shape carried under the pointer is drawn from a cut-out of the page. Cut
+   * from the screen it is only as sharp as the screen, and stretched back to the
+   * shape's own size it looks like a wash of itself. This draws the page again
+   * at 150 dpi and cuts the shape out of that instead, so what he drags looks
+   * like the shape he picked.
+   */
+  private sharpenCarry(view: PageView, annot: ImageAnnot) {
+    const doc = this.doc;
+    const page = view.pdfPage;
+    const vp0 = view.viewport;
+    if (!doc || !page || !vp0 || annot.type !== 'image') return;
+    const asset = annot.asset;
+    const at = { x: annot.x, y: annot.y, w: annot.w, h: annot.h };
+    const sharp = 150 / 72;
+    const k = sharp / vp0.scale;
+    const vp = page.getViewport({ scale: sharp });
+    const full = document.createElement('canvas');
+    full.width = Math.max(1, Math.round(vp.width));
+    full.height = Math.max(1, Math.round(vp.height));
+    const ctx = full.getContext('2d');
+    if (!ctx) return;
+    void page.render({ canvas: full, canvasContext: ctx, viewport: vp }).promise.then(() => {
+      if (this.doc !== doc) return;
+      const [x0, y0] = vp0.convertToViewportPoint(at.x, at.y + at.h);
+      const [x1, y1] = vp0.convertToViewportPoint(at.x + at.w, at.y);
+      const sx = Math.min(x0, x1) * k, sy = Math.min(y0, y1) * k;
+      const sw = Math.abs(x1 - x0) * k, sh = Math.abs(y1 - y0) * k;
+      if (sw < 1 || sh < 1) return;
+      const out = document.createElement('canvas');
+      out.width = Math.round(sw);
+      out.height = Math.round(sh);
+      const octx = out.getContext('2d');
+      if (!octx) return;
+      octx.drawImage(full, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      if (!doc.images.has(asset)) return;
+      doc.images.set(asset, out);
+      this.viewer.redraw([view.ref.id]);
+    }).catch(() => { /* the screen cut stays */ });
+  }
+
+  /**
    * Lifts the shape under the point into a mark that can be moved, the way a
    * line of words is lifted: the shape's own pixels are cut out of the page and
    * carried by the mark, and a box that takes the shape's own path out keeps
@@ -927,6 +968,7 @@ export class Editor extends EventTarget {
     };
     const cut = this.cutOut(view, at);
     if (cut) doc.images.set(annot.asset, cut);
+    this.sharpenCarry(view, annot);
     const cover = newId('obj');
     annot.shapeCover = cover;
     doc.addAnnot(view.ref.id, annot);
@@ -2972,7 +3014,17 @@ export class Editor extends EventTarget {
             if (cover && cover.type === 'redact') {
               doc.updateAnnot(pageId, { ...cover, objectMove: { dx: landed.x - drag.original.x, dy: landed.y - drag.original.y } });
             }
-            this.settleShapeMark(pageId, drag.original.id);
+            // The picture carried the shape only while the drag lasted. It goes
+            // before the move is recorded, so the undo step holds the move and
+            // nothing else: no picture of the band is left in the file, and one
+            // Ctrl+Z puts the shape back where it was.
+            doc.removeAnnot(pageId, drag.original.id);
+            this.forgetPictures(pageId);
+            doc.commit();
+            this.viewer.redraw([pageId]);
+            this.setObjectSelection(null);
+            this.clearMoveGhost();
+            break;
           }
           doc.updateAnnot(pageId, landed);
           doc.commit();
