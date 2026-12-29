@@ -1423,6 +1423,34 @@ export class Editor extends EventTarget {
     this.forgetPictures(pageId);
   }
 
+  /**
+   * The picture that carried a shape is only there while the drag lasts: once
+   * the page draws the shape in its new place itself (projections.ts, from the
+   * move this mark recorded), the picture goes, so the file keeps the path and
+   * nothing else. Not an edit of its own: the mark was never committed, and
+   * taking it away leaves the document exactly as the move made it.
+   */
+  private settleShapeMark(pageId: string, markId: string) {
+    const doc = this.doc;
+    const page = doc?.pages.find((p) => p.id === pageId);
+    if (!doc || !page) return;
+    const until = performance.now() + 4000;
+    const step = () => {
+      if (this.doc !== doc) return;
+      if (doc.projectionKey(page.src)) {
+        if (doc.annots(pageId).some((a) => a.id === markId)) {
+          doc.removeAnnot(pageId, markId);
+          this.forgetPictures(pageId);
+          this.viewer.redraw([pageId]);
+        }
+        return;
+      }
+      if (performance.now() > until) return;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   private markWithAsset(assetId: string): { pageId: string; annot: Annot } | null {
     const doc = this.doc;
     if (!doc) return null;
@@ -2944,6 +2972,7 @@ export class Editor extends EventTarget {
             if (cover && cover.type === 'redact') {
               doc.updateAnnot(pageId, { ...cover, objectMove: { dx: landed.x - drag.original.x, dy: landed.y - drag.original.y } });
             }
+            this.settleShapeMark(pageId, drag.original.id);
           }
           doc.updateAnnot(pageId, landed);
           doc.commit();
