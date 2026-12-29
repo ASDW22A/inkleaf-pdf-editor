@@ -153,6 +153,16 @@ pub fn invert(m: &Matrix) -> Option<Matrix> {
     Some([a, b, c, d, -(m[4] * a + m[5] * c), -(m[4] * b + m[5] * d)])
 }
 
+/// A device-space rectangle, expressed in the space the path's points are given
+/// in: (x, y, width, height) for a `re`.
+fn space_rect(inv: &Matrix, x0: f64, y0: f64, x1: f64, y1: f64) -> (f64, f64, f64, f64) {
+    let (ax, ay) = apply(inv, x0, y0);
+    let (bx, by) = apply(inv, x1, y1);
+    let (lx, hx) = (ax.min(bx), ax.max(bx));
+    let (ly, hy) = (ay.min(by), ay.max(by));
+    (lx, ly, hx - lx, hy - ly)
+}
+
 /// `[left, bottom, right, top]`, however the corners were given.
 pub fn normalised(b: [f64; 4]) -> [f64; 4] {
     [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]
@@ -427,15 +437,18 @@ impl<'a> Redactor<'a> {
             return Some(b"n".to_vec());
         }
         let cut = self.rects.iter().find(|r| r.covers(area))?;
-        // the clip goes in the path's own space, in front of the op that began
-        // the path, and the paint keeps its own bytes
+        // The shape is drawn again with everything inside the box clipped away.
+        // A single rectangle would keep exactly what has to go, so the clip is
+        // the page less the box: two subpaths and the even-odd rule. It goes in
+        // the path's own space, in front of the op that began the path.
         let inv = invert(&self.path_ctm)?;
-        let (x0, y0) = apply(&inv, cut.x0.min(cut.x1), cut.y0.min(cut.y1));
-        let (x1, y1) = apply(&inv, cut.x0.max(cut.x1), cut.y0.max(cut.y1));
-        let (lx, hx) = (x0.min(x1), x0.max(x1));
-        let (ly, hy) = (y0.min(y1), y0.max(y1));
+        let page = space_rect(&inv, -1.0e5, -1.0e5, 1.0e5, 1.0e5);
+        let hole = space_rect(&inv, cut.x0.min(cut.x1), cut.y0.min(cut.y1), cut.x0.max(cut.x1), cut.y0.max(cut.y1));
         let (index, first) = start?;
-        let clip = format!("q\n{lx:.4} {ly:.4} {:.4} {:.4} re W n\n", hx - lx, hy - ly);
+        let clip = format!(
+            "q\n{} {} {} {} re\n{} {} {} {} re W* n\n",
+            page.0, page.1, page.2, page.3, hole.0, hole.1, hole.2, hole.3
+        );
         self.rewrite_marks.push((index, [clip.as_bytes(), first.as_slice()].concat()));
         self.report.clipped_paths += 1;
         let mut out = data[op.start..op.end].to_vec();
@@ -859,7 +872,9 @@ mod tests {
         let (out, report) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
         assert_eq!(report.clipped_paths, 1, "the paint is clipped");
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains(" re W n"), "{text}");
+        assert!(text.contains(" re W* n"), "{text}");
+        // the clip is the page less the box, so what is drawn is the outside
+        assert!(text.contains("0 0 200 100 re W* n"), "{text}");
         assert!(text.contains(" re f"), "{text}");
     }
 
