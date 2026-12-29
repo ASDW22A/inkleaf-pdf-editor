@@ -2523,7 +2523,12 @@ export class Editor extends EventTarget {
   /** The same movement, with the object landing on whole pixels. */
   private snapMove(view: PageView, original: Annot, dx: number, dy: number): Annot {
     const [sx, sy] = this.snapShift(view, original, dx, dy);
-    return sx === 0 && sy === 0 ? moveAnnot(original, dx, dy) : moveAnnot(original, dx + sx, dy + sy);
+    const moved = sx === 0 && sy === 0 ? moveAnnot(original, dx, dy) : moveAnnot(original, dx + sx, dy + sy);
+    // A picture the page drew stays on the page. Let go above its top edge and
+    // it used to end up outside the page: the file drew it where nothing shows,
+    // the page kept a hole where it was, and the strip it hung over read as a
+    // white band across the top.
+    return original.type === 'image' && original.native ? keepOnPage(view, moved) : moved;
   }
 
   private onPointerMove(e: PointerEvent) {
@@ -2870,6 +2875,19 @@ export class Editor extends EventTarget {
           doc.updateAnnot(pageId, landed);
           doc.commit();
           if (drag.hidden) this.settleHidden(drag);
+        } else if (drag.hidden) {
+          // the picture was taken out of the page for the drag and the drop
+          // left it where it was (dropped outside the page, or pressed and let
+          // go without moving). The page must draw it again and the mark that
+          // never moved must go, or what is left on screen is the mark's own
+          // cut-out of the page: a soft copy of the picture over a page that no
+          // longer has it, with the page's margin hanging over its edge.
+          const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
+          if (a) doc.removeAnnot(pageId, a.id);
+          this.viewer.setHidden(pageId, null);
+          this.forgetPictures(pageId);
+          this.viewer.redraw([pageId]);
+          this.setObjectSelection(null);
         } else if (drag.editOnClick) {
           const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
           if (a && (a.type === 'text' || a.type === 'replace')) {
@@ -3309,4 +3327,15 @@ export function subtractBox(box: Box, cut: Box): Box[] {
   if (iy0 > box.y) out.push({ x: ix0, y: box.y, w: ix1 - ix0, h: iy0 - box.y });
   if (iy1 < box.y + box.h) out.push({ x: ix0, y: iy1, w: ix1 - ix0, h: box.y + box.h - iy1 });
   return out.filter((b) => b.w > 0.01 && b.h > 0.01);
+}
+
+/** A box moved so that all of it is still on the page, however far it was dragged. */
+function keepOnPage<T extends { x: number; y: number; w: number; h: number }>(view: PageView, a: T): T {
+  const box = view.pdfPage?.view;
+  if (!box || box.length < 4) return a;
+  const x0 = Math.min(box[0], box[2]), y0 = Math.min(box[1], box[3]);
+  const x1 = Math.max(box[0], box[2]), y1 = Math.max(box[1], box[3]);
+  const x = Math.min(Math.max(a.x, x0), Math.max(x0, x1 - a.w));
+  const y = Math.min(Math.max(a.y, y0), Math.max(y0, y1 - a.h));
+  return x === a.x && y === a.y ? a : { ...a, x, y };
 }
