@@ -891,13 +891,52 @@ export class Editor extends EventTarget {
       this.liftTextObject(view, ux, uy, pointerId);
       return;
     }
+    if (hit && hit.kind === 'shape') {
+      this.liftShapeObject(view, hit, ux, uy, pointerId);
+      return;
+    }
     if (hit && hit.kind !== 'image') {
-      // a shape or a shading: picked, not moved, and nothing is lifted from the
-      // page under it either
+      // a shading: picked, not moved, and nothing is lifted from the page
+      // under it either
       this.pick = null;
       return;
     }
     this.pickPageImage(view, ux, uy, pointerId);
+  }
+
+  /**
+   * Lifts the shape under the point into a mark that can be moved, the way a
+   * line of words is lifted: the shape's own pixels are cut out of the page and
+   * carried by the mark, and a box that takes the shape's own path out keeps
+   * the original off the page and out of the file. Nothing else on the page is
+   * touched, however much of it lies inside the shape's box.
+   */
+  private liftShapeObject(view: PageView, hit: PageObject, ux: number, uy: number, pointerId: number) {
+    const doc = this.doc;
+    if (!doc || hit.unavailable) {
+      this.pick = null;
+      return;
+    }
+    const at = hit.box;
+    const annot: ImageAnnot = {
+      id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
+      asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
+    };
+    doc.addAnnot(view.ref.id, annot);
+    // the shape leaves the page and the file as its own path, and only that
+    // one: the words and pictures printed on it stay
+    const pad = 0.25;
+    doc.addAnnot(view.ref.id, {
+      id: newId('obj'), type: 'redact', x: at.x - pad, y: at.y - pad, w: at.w + pad * 2, h: at.h + pad * 2,
+      color: '#ffffff', objectDelete: true, objectKind: 'shape',
+    });
+    this.select({ pageId: view.ref.id, id: annot.id });
+    this.drag = { kind: 'move', view, original: annot, start: [ux, uy], moved: false };
+    try {
+      this.viewer.container.setPointerCapture(pointerId);
+    } catch {
+      // the pointer has gone already
+    }
   }
 
   /**
@@ -1365,7 +1404,14 @@ export class Editor extends EventTarget {
     const back = !img || (!!native &&
       Math.abs(img.x - native.x) < 0.5 && Math.abs(img.y - native.y) < 0.5 &&
       Math.abs(img.w - native.w) < 0.5 && Math.abs(img.h - native.h) < 0.5);
-    if (!back) return;
+    if (!back) {
+      // The mark keeps the picture now, so the page stops drawing its own copy
+      // at once: until it does, the picture is on screen twice, once where it
+      // came from and once where it was dropped, and that half second is what
+      // the drag feels like a copy rather than a move.
+      this.viewer.setHidden(pageId, drag.hidden);
+      return;
+    }
     this.viewer.setHidden(pageId, null);
     this.forgetPictures(pageId);
   }
