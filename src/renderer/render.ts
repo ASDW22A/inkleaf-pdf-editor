@@ -350,6 +350,18 @@ function pictureReady(img: CanvasImageSource | undefined): img is CanvasImageSou
   return true;
 }
 
+/** True when a mark of the page's own picture has left the place the page has it. */
+function movedFromNative(a: ImageAnnot): boolean {
+  const n = a.native;
+  if (!n) return true;
+  // a lift rounds the box to whole points, so a mark that never moved can be
+  // a fraction of a point from the page's own place: a point of slack covers
+  // that and nothing a drag could mean
+  const slack = 1;
+  return Math.abs(a.x - n.x) > slack || Math.abs(a.y - n.y) > slack
+    || Math.abs(a.w - n.w) > slack || Math.abs(a.h - n.h) > slack || (a.angle || 0) !== 0;
+}
+
 export type ImageMap = Map<string, CanvasImageSource>;
 
 /**
@@ -492,6 +504,12 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
         ctx.fillStyle = coverFill?.(a.cover) ?? a.cover.color;
         ctx.fillRect(a.cover.x, a.cover.y, a.cover.w, a.cover.h);
       }
+      // A picture the page itself drew, still where the page has it: the page
+      // is already drawing it, and this mark's own copy is a cut-out of that
+      // same page at screen resolution. Drawing the cut-out over it made the
+      // picture blurry the moment it was picked up, and it stayed blurry when
+      // the drag ended anywhere the mark had not actually moved to.
+      if (a.native && !movedFromNative(a)) break;
       drawImage(ctx, a, images.get(a.asset));
       break;
     case 'note':
