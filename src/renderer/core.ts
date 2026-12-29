@@ -28,6 +28,11 @@ export interface RedactJob {
    * pictures drawn inside that box stay (see redactionJobs in exporter.ts).
    */
   objects?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
+   * Boxes that take words out and leave every shape they cross whole: the
+   * object the Edit object tool picked, when it is text (see redactionJobs).
+   */
+  textObjects?: { x0: number; y0: number; x1: number; y1: number }[];
   /** The page's InkLeaf marks were read back in and will be drawn again (own-marks.ts). */
   dropOwnMarks?: boolean;
 }

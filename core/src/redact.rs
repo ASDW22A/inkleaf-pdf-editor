@@ -196,6 +196,10 @@ pub struct StreamEdits<'a> {
     /// Edit object tool picked, which may sit over words and other shapes that
     /// have to stay (exporter.ts, `objects`).
     pub objects: &'a [Rect],
+    /// Boxes that take words out and nothing else: a picked text object. The
+    /// shapes they cross stay whole, or a title taken off a band would leave a
+    /// hole cut out of the band (exporter.ts, `textObjects`).
+    pub text_objects: &'a [Rect],
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -274,12 +278,17 @@ struct Redactor<'a> {
     path_ctm: Matrix,
     /// Boxes that take one painted path out and nothing else.
     objects: &'a [Rect],
+    /// Every box a glyph is taken out by: the redaction boxes and the picked
+    /// text objects. Paths are only ever cut by the redaction boxes.
+    glyphs: Vec<Rect>,
 }
 
 impl<'a> Redactor<'a> {
     fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, edits: StreamEdits<'a>) -> Self {
         let gs = GraphicsState { ctm, ..Default::default() };
         let objects = edits.objects;
+        let mut glyphs: Vec<Rect> = rects.to_vec();
+        glyphs.extend_from_slice(edits.text_objects);
         Redactor {
             fonts,
             rects,
@@ -296,6 +305,7 @@ impl<'a> Redactor<'a> {
             path_start: None,
             path_ctm: IDENTITY,
             objects,
+            glyphs,
         }
     }
 
@@ -364,7 +374,7 @@ impl<'a> Redactor<'a> {
                         // the glyph's own box: its advance across, and the
                         // ink it can reach above and below the baseline
                         let area = bounds(&trm, 0.0, GLYPH_BOTTOM, w0, GLYPH_TOP);
-                        let hit = self.rects.iter().any(|r| r.covers(area));
+                        let hit = self.glyphs.iter().any(|r| r.covers(area));
 
                         if hit {
                             removed_any = true;
@@ -404,7 +414,7 @@ impl<'a> Redactor<'a> {
             &mul(&self.tm, &self.gs.ctm),
         );
         let area = bounds(&trm, -reach, -reach, reach, reach);
-        if self.rects.iter().any(|r| r.overlaps(area)) {
+        if self.glyphs.iter().any(|r| r.overlaps(area)) {
             let name = self.gs.font.clone().unwrap_or_default();
             let label = String::from_utf8_lossy(&name).into_owned();
             let reason = self.fonts.get(&name).and_then(|f| f.unsupported.clone()).unwrap_or_else(|| "not found".into());
@@ -788,7 +798,7 @@ pub fn redact_stream_with(
 ) -> (Vec<u8>, StreamReport) {
     let images = HashSet::new();
     let mut used = Vec::new();
-    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &[] };
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &[], text_objects: &[] };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
 
@@ -805,6 +815,7 @@ pub fn redact_stream_pictures(
     let mut used = Vec::new();
     let edits = StreamEdits {
         objects: &[],
+        text_objects: &[],
         renames: &HashMap::new(),
         image_names: &images,
         placements: &[],
@@ -1026,7 +1037,7 @@ mod tests {
         let renames = HashMap::new();
         let images: HashSet<Vec<u8>> = HashSet::new();
         let mut used: Vec<bool> = Vec::new();
-        let edits = StreamEdits { renames: &renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &objects };
+        let edits = StreamEdits { renames: &renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &objects, text_objects: &[] };
         let (out, report) = redact_stream_edits(content, &fonts, &rects, IDENTITY, edits);
         let text = String::from_utf8_lossy(&out);
         assert_eq!(report.removed_paths, 1, "the picked path is gone");

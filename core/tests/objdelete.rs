@@ -12,6 +12,7 @@ fn band_goes_and_title_stays_on_the_real_page() {
         rects: Vec::new(),
         picture_rects: Vec::new(),
         objects: vec![Rect { x0: 6.827, y0: 714.129, x1: 630.45, y1: 800.48 }],
+        text_objects: Vec::new(),
         placements: Vec::<Placement>::new(),
         drop_own_marks: false,
     };

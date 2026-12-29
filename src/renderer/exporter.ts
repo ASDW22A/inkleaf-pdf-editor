@@ -877,18 +877,21 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
     const picturesOnly = annots.flatMap((a) =>
       a.type === 'image' && a.cover ? [a.cover]
         : a.type === 'redact' && a.objectDelete && a.objectKind === 'image' ? [a] : []);
+    const objectText = (a: { objectDelete?: boolean; objectKind?: string }) =>
+      !!a.objectDelete && a.objectKind === 'text';
     const rects = annots
       .flatMap((a) => (a.type === 'replace' ? [a.cover]
-        : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a))) ? [a]
+        : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a) || objectText(a))) ? [a]
           : []))
       .map(box);
+    const textObjects = annots.filter((a) => a.type === 'redact' && objectText(a)).map(box);
     const pictureRects = picturesOnly.map(box);
     const objects = annots.filter((a) => a.type === 'redact' && objectShape(a)).map(box);
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !objects.length && !placements.length) continue;
+    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, pictureRects, objects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, pictureRects, objects, textObjects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
