@@ -239,7 +239,11 @@ fn redact_content(
         }
     }
     if renames.is_empty() && !dropped {
-        let changed = own_changed || report.placed > 0 || report.dropped_pictures > 0;
+        // A path taken out is a change to this stream even when no word moved:
+        // a picked shape going leaves the words alone, and its stream still has
+        // to be written or the shape stays painted.
+        let changed = own_changed || report.placed > 0 || report.dropped_pictures > 0
+            || report.removed_paths > 0 || report.clipped_paths > 0;
         return (changed.then_some(rewritten), None);
     }
     let mut new_resources = resources.clone();

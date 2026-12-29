@@ -683,3 +683,15 @@ pub unsafe extern "C" fn ik_signatures(pdf: *const u8, pdf_len: usize) -> i32 {
     let bytes = slice(pdf, pdf_len);
     finish(sign::signatures(bytes).map(|list| (Vec::new(), serde_json::to_string(&list).unwrap())))
 }
+
+#[cfg(test)]
+mod job_tests {
+    use super::*;
+    #[test]
+    fn a_job_carries_its_object_boxes() {
+        let json = r#"[{"page":109,"rects":[],"objects":[{"x0":6.827,"y0":714.129,"x1":630.45,"y1":800.48}]}]"#;
+        let jobs: Vec<RedactJob> = serde_json::from_str(json).unwrap();
+        assert_eq!(jobs[0].objects.len(), 1);
+        assert!((jobs[0].objects[0].x1 - 630.45).abs() < 1e-9);
+    }
+}
