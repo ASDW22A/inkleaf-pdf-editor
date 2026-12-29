@@ -33,6 +33,11 @@ export interface RedactJob {
    * object the Edit object tool picked, when it is text (see redactionJobs).
    */
   textObjects?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
+   * Painted paths to draw somewhere else: a shape he moved, written as the same
+   * path translated (see redactionJobs in exporter.ts).
+   */
+  shapeMoves?: { box: [number, number, number, number]; dx: number; dy: number }[];
   /** The page's InkLeaf marks were read back in and will be drawn again (own-marks.ts). */
   dropOwnMarks?: boolean;
 }

@@ -143,6 +143,17 @@ pub struct Placement {
     pub matrix: Matrix,
 }
 
+/// A painted path to draw somewhere else, with its own operators left exactly
+/// as they are: `box4` is where it is now (page space, `[left, bottom, right,
+/// top]`) and `dx`/`dy` how far it moves.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct ShapeMove {
+    #[serde(rename = "box")]
+    pub box4: [f64; 4],
+    pub dx: f64,
+    pub dy: f64,
+}
+
 /// `m` undone, so a matrix can be stated in the space it is drawn into.
 pub fn invert(m: &Matrix) -> Option<Matrix> {
     let det = m[0] * m[3] - m[1] * m[2];
@@ -196,6 +207,9 @@ pub struct StreamEdits<'a> {
     /// Edit object tool picked, which may sit over words and other shapes that
     /// have to stay (exporter.ts, `objects`).
     pub objects: &'a [Rect],
+    /// Painted paths to draw somewhere else: a picked shape he moved. The path
+    /// keeps its own operators and only gains a translation round it.
+    pub shape_moves: &'a [ShapeMove],
     /// Boxes that take words out and nothing else: a picked text object. The
     /// shapes they cross stay whole, or a title taken off a band would leave a
     /// hole cut out of the band (exporter.ts, `textObjects`).
@@ -210,6 +224,8 @@ pub struct StreamReport {
     pub removed_inline_images: usize,
     /// Painted paths a box took out, and paths a box cut down to its outside.
     pub removed_paths: usize,
+    /// Painted paths drawn somewhere else, the same path translated.
+    pub moved_paths: usize,
     pub clipped_paths: usize,
     /// Fonts we can't measure that have text which may sit under a box.
     /// That text can't be removed safely, so the caller has to stop.
@@ -281,12 +297,15 @@ struct Redactor<'a> {
     /// Every box a glyph is taken out by: the redaction boxes and the picked
     /// text objects. Paths are only ever cut by the redaction boxes.
     glyphs: Vec<Rect>,
+    /// Painted paths to draw somewhere else.
+    shape_moves: &'a [ShapeMove],
 }
 
 impl<'a> Redactor<'a> {
     fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, edits: StreamEdits<'a>) -> Self {
         let gs = GraphicsState { ctm, ..Default::default() };
         let objects = edits.objects;
+        let shape_moves = edits.shape_moves;
         let mut glyphs: Vec<Rect> = rects.to_vec();
         glyphs.extend_from_slice(edits.text_objects);
         Redactor {
@@ -306,6 +325,7 @@ impl<'a> Redactor<'a> {
             path_ctm: IDENTITY,
             objects,
             glyphs,
+            shape_moves,
         }
     }
 
@@ -454,6 +474,22 @@ impl<'a> Redactor<'a> {
         }
         if area[2] - area[0] <= 0.0 || area[3] - area[1] <= 0.0 {
             return None;
+        }
+        // A shape he moved is the same path, drawn somewhere else: its own
+        // operators stay exactly as they are, with a translation put round them,
+        // so the colour, the edges and the file keep what they had.
+        if let Some(mv) = self.shape_moves.iter().find(|m| same_area(area, m.box4, OBJECT_TOLERANCE)) {
+            let inv = invert(&self.path_ctm)?;
+            // the shift as the path's own points see it: a vector takes the
+            // linear part only, never the translation
+            let (px, py) = (inv[0] * mv.dx + inv[2] * mv.dy, inv[1] * mv.dx + inv[3] * mv.dy);
+            let (index, first) = start?;
+            let prefix = format!("q\n1 0 0 1 {px} {py} cm\n");
+            self.rewrite_marks.push((index, [prefix.as_bytes(), first.as_slice()].concat()));
+            self.report.moved_paths += 1;
+            let mut out = data[op.start..op.end].to_vec();
+            out.extend_from_slice(b"\nQ");
+            return Some(out);
         }
         // A picked object goes whole, and only that one: the path whose own
         // box is the one picked, however much else is drawn inside it. This is
@@ -798,7 +834,7 @@ pub fn redact_stream_with(
 ) -> (Vec<u8>, StreamReport) {
     let images = HashSet::new();
     let mut used = Vec::new();
-    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &[], text_objects: &[] };
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &[], text_objects: &[], shape_moves: &[] };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
 
@@ -816,6 +852,7 @@ pub fn redact_stream_pictures(
     let edits = StreamEdits {
         objects: &[],
         text_objects: &[],
+        shape_moves: &[],
         renames: &HashMap::new(),
         image_names: &images,
         placements: &[],
@@ -1037,11 +1074,33 @@ mod tests {
         let renames = HashMap::new();
         let images: HashSet<Vec<u8>> = HashSet::new();
         let mut used: Vec<bool> = Vec::new();
-        let edits = StreamEdits { renames: &renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &objects, text_objects: &[] };
+        let edits = StreamEdits { renames: &renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &objects, text_objects: &[], shape_moves: &[] };
         let (out, report) = redact_stream_edits(content, &fonts, &rects, IDENTITY, edits);
         let text = String::from_utf8_lossy(&out);
         assert_eq!(report.removed_paths, 1, "the picked path is gone");
         assert!(text.contains("Reconnect"), "the words on it stay: {text}");
+    }
+
+    #[test]
+    fn a_moved_shape_is_the_same_path_translated() {
+        let fonts = monospace("F1");
+        let content = b"0.3 0.7 0 0 k\n6.827 714.129 623.623 86.351 re\nf";
+        let rects: Vec<Rect> = Vec::new();
+        let objects: Vec<Rect> = Vec::new();
+        let moves = vec![ShapeMove { box4: [6.827, 714.129, 630.45, 800.48], dx: -30.0, dy: -120.0 }];
+        let renames = HashMap::new();
+        let images: HashSet<Vec<u8>> = HashSet::new();
+        let mut used: Vec<bool> = Vec::new();
+        let edits = StreamEdits {
+            renames: &renames, image_names: &images, placements: &[], used: &mut used,
+            drop_pictures: &[], objects: &objects, text_objects: &[], shape_moves: &moves,
+        };
+        let (out, report) = redact_stream_edits(content, &fonts, &rects, IDENTITY, edits);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(report.moved_paths, 1, "one path moved");
+        assert!(text.contains("6.827 714.129 623.623 86.351 re"), "the path's own points are untouched: {text}");
+        assert!(text.contains("1 0 0 1 -30 -120 cm"), "a translation round it: {text}");
+        assert!(text.trim_end().ends_with('Q'), "and the state put back: {text}");
     }
 
 }

@@ -927,12 +927,14 @@ export class Editor extends EventTarget {
     };
     const cut = this.cutOut(view, at);
     if (cut) doc.images.set(annot.asset, cut);
+    const cover = newId('obj');
+    annot.shapeCover = cover;
     doc.addAnnot(view.ref.id, annot);
     // the shape leaves the page and the file as its own path, and only that
     // one: the words and pictures printed on it stay
     const pad = 0.25;
     doc.addAnnot(view.ref.id, {
-      id: newId('obj'), type: 'redact', x: at.x - pad, y: at.y - pad, w: at.w + pad * 2, h: at.h + pad * 2,
+      id: cover, type: 'redact', x: at.x - pad, y: at.y - pad, w: at.w + pad * 2, h: at.h + pad * 2,
       color: '#ffffff', objectDelete: true, objectKind: 'shape',
     });
     this.select({ pageId: view.ref.id, id: annot.id });
@@ -2934,6 +2936,15 @@ export class Editor extends EventTarget {
           // mark needs them; they are cut from the page once, here, instead of
           // once a frame while it was dragged
           if (drag.hidden) this.holdPicture(drag.view, drag.original);
+          // A carried shape is not taken out and drawn again: the file keeps
+          // its own path and the save translates it, so what he gets is the
+          // same rectangle, not a picture of one.
+          if (drag.original.type === 'image' && drag.original.shapeCover) {
+            const cover = doc.annots(pageId).find((x) => x.id === (drag.original as ImageAnnot).shapeCover);
+            if (cover && cover.type === 'redact') {
+              doc.updateAnnot(pageId, { ...cover, objectMove: { dx: landed.x - drag.original.x, dy: landed.y - drag.original.y } });
+            }
+          }
           doc.updateAnnot(pageId, landed);
           doc.commit();
           if (drag.hidden) this.settleHidden(drag);

@@ -68,6 +68,8 @@ export interface SourceJob {
   objects: Rect[];
   /** Boxes that take words out and nothing else. */
   textObjects: Rect[];
+  /** Painted paths drawn somewhere else: a shape he moved. */
+  shapeMoves: { box: [number, number, number, number]; dx: number; dy: number }[];
   placements: Placement[];
 }
 
@@ -97,10 +99,12 @@ export function sourceJobs(doc: { pages: readonly PageRef[]; annots(pageId: stri
       : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a) || objectText(a))) ? [a]
         : [])).map(box);
     const textObjects = annots.flatMap((a) => (a.type === 'redact' && objectText(a) ? [a] : [])).map(box);
-    const objects = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) ? [a] : [])).map(box);
+    const shapeMoves = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && a.objectMove
+      ? [{ box: [a.x, a.y, a.x + a.w, a.y + a.h] as [number, number, number, number], dx: a.objectMove.dx, dy: a.objectMove.dy }] : []));
+    const objects = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && !a.objectMove ? [a] : [])).map(box);
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !placements.length) continue;
-    jobs.push({ page: page.index, rects, pictureRects, objects, textObjects, placements });
+    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !shapeMoves.length && !placements.length) continue;
+    jobs.push({ page: page.index, rects, pictureRects, objects, textObjects, shapeMoves, placements });
   }
   return jobs;
 }

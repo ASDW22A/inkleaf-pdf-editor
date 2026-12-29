@@ -106,6 +106,10 @@ pub struct RedactJob {
     /// object the Edit object tool picked, when it is text.
     #[serde(default, rename = "textObjects")]
     pub text_objects: Vec<Rect>,
+    /// Painted paths to draw somewhere else on this page: a picked shape he
+    /// moved, written as the same path translated.
+    #[serde(default, rename = "shapeMoves")]
+    pub shape_moves: Vec<crate::redact::ShapeMove>,
     /// Pictures to draw somewhere else on this page, with their own bytes
     /// left alone: the content stream's placement matrix is what changes.
     #[serde(default)]
@@ -136,6 +140,7 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
     let mut picture_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut object_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut text_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut shape_moves: BTreeMap<usize, Vec<crate::redact::ShapeMove>> = BTreeMap::new();
     let mut moves: BTreeMap<usize, Vec<crate::redact::Placement>> = BTreeMap::new();
     let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
@@ -143,6 +148,7 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
         picture_boxes.entry(job.page).or_default().extend(job.picture_rects.iter().copied());
         object_boxes.entry(job.page).or_default().extend(job.objects.iter().copied());
         text_boxes.entry(job.page).or_default().extend(job.text_objects.iter().copied());
+        shape_moves.entry(job.page).or_default().extend(job.shape_moves.iter().cloned());
         moves.entry(job.page).or_default().extend(job.placements.iter().cloned());
         *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
     }
@@ -160,7 +166,9 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
         let pictures = picture_boxes.get(&page_index).unwrap_or(&no_rects);
         let objects = object_boxes.get(&page_index).unwrap_or(&no_rects);
         let texts = text_boxes.get(&page_index).unwrap_or(&no_rects);
-        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, pictures, placements, objects, texts);
+        let no_shapes: Vec<crate::redact::ShapeMove> = Vec::new();
+        let moves2 = shape_moves.get(&page_index).unwrap_or(&no_shapes);
+        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, pictures, placements, objects, texts, moves2);
         if !outcome.unplaced.is_empty() {
             problems.push(format!(
                 "{} picture{} it was asked to move {} not where it was said to be",
