@@ -168,6 +168,11 @@ pub fn normalised(b: [f64; 4]) -> [f64; 4] {
     [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]
 }
 
+/// How far a picked object's box may differ from the box the stream's own
+/// points give it. The picker measures through the renderer, the stream through
+/// its own operators, so the two never agree to the last digit.
+const OBJECT_TOLERANCE: f64 = 2.0;
+
 /// Two areas describing the same place, give or take rounding.
 fn same_area(a: [f64; 4], b: [f64; 4], tolerance: f64) -> bool {
     let (a, b) = (normalised(a), normalised(b));
@@ -187,6 +192,10 @@ pub struct StreamEdits<'a> {
     /// not drawn at all, so the page beneath it shows through (the box a
     /// deleted or replaced picture carries, see exporter.ts).
     pub drop_pictures: &'a [Rect],
+    /// Boxes that take one painted path out and nothing else: the object the
+    /// Edit object tool picked, which may sit over words and other shapes that
+    /// have to stay (exporter.ts, `objects`).
+    pub objects: &'a [Rect],
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -263,11 +272,14 @@ struct Redactor<'a> {
     path_start: Option<(usize, Vec<u8>)>,
     /// The transform the path's points were given in.
     path_ctm: Matrix,
+    /// Boxes that take one painted path out and nothing else.
+    objects: &'a [Rect],
 }
 
 impl<'a> Redactor<'a> {
     fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, edits: StreamEdits<'a>) -> Self {
         let gs = GraphicsState { ctm, ..Default::default() };
+        let objects = edits.objects;
         Redactor {
             fonts,
             rects,
@@ -283,6 +295,7 @@ impl<'a> Redactor<'a> {
             path: None,
             path_start: None,
             path_ctm: IDENTITY,
+            objects,
         }
     }
 
@@ -431,6 +444,14 @@ impl<'a> Redactor<'a> {
         }
         if area[2] - area[0] <= 0.0 || area[3] - area[1] <= 0.0 {
             return None;
+        }
+        // A picked object goes whole, and only that one: the path whose own
+        // box is the one picked, however much else is drawn inside it. This is
+        // what lets the band above "Reconnect" go and leave the title, which is
+        // its own text object printed on top of it.
+        if self.objects.iter().any(|o| same_area(area, [o.x0, o.y0, o.x1, o.y1], OBJECT_TOLERANCE)) {
+            self.report.removed_paths += 1;
+            return Some(b"n".to_vec());
         }
         if self.rects.iter().any(|r| r.covers_all(area)) {
             self.report.removed_paths += 1;
@@ -767,7 +788,7 @@ pub fn redact_stream_with(
 ) -> (Vec<u8>, StreamReport) {
     let images = HashSet::new();
     let mut used = Vec::new();
-    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[] };
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &[] };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
 
@@ -783,6 +804,7 @@ pub fn redact_stream_pictures(
     let images = HashSet::new();
     let mut used = Vec::new();
     let edits = StreamEdits {
+        objects: &[],
         renames: &HashMap::new(),
         image_names: &images,
         placements: &[],
@@ -995,4 +1017,20 @@ mod tests {
         assert_eq!(report.removed_glyphs, 1);
         assert!(String::from_utf8(out).unwrap().contains("[ -600 <42>] TJ"));
     }
+    #[test]
+    fn a_picked_shape_goes_and_the_words_printed_on_it_stay() {
+        let fonts = monospace("F1");
+        let content = b"0.3 0.7 0 0 k\n6.827 714.129 623.623 86.351 re\nf\nBT /F1 10 Tf 100 750 Td (Reconnect) Tj ET";
+        let rects: Vec<Rect> = Vec::new();
+        let objects = vec![Rect { x0: 6.577, y0: 713.879, x1: 630.7, y1: 800.73 }];
+        let renames = HashMap::new();
+        let images: HashSet<Vec<u8>> = HashSet::new();
+        let mut used: Vec<bool> = Vec::new();
+        let edits = StreamEdits { renames: &renames, image_names: &images, placements: &[], used: &mut used, drop_pictures: &[], objects: &objects };
+        let (out, report) = redact_stream_edits(content, &fonts, &rects, IDENTITY, edits);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(report.removed_paths, 1, "the picked path is gone");
+        assert!(text.contains("Reconnect"), "the words on it stay: {text}");
+    }
+
 }

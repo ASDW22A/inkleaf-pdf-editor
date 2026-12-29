@@ -64,6 +64,8 @@ export interface SourceJob {
   page: number;
   rects: Rect[];
   pictureRects: Rect[];
+  /** Boxes that take one painted path out and nothing else. */
+  objects: Rect[];
   placements: Placement[];
 }
 
@@ -79,17 +81,21 @@ export function sourceJobs(doc: { pages: readonly PageRef[]; annots(pageId: stri
     if (page.src !== srcId) continue;
     const annots = doc.annots(page.id);
     const box = (b: { x: number; y: number; w: number; h: number }): Rect => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
-    // a box round a picture takes the picture out and leaves the words; a
-    // redaction, or a box that deletes words or a shape, takes everything
+    // a box round a picture takes the picture out and leaves the words; a box
+    // round a shape takes that shape's own path out and leaves the words
+    // printed on it; a redaction, or a box that deletes words, takes everything
+    const objectShape = (a: { objectDelete?: boolean; objectKind?: string }) =>
+      !!a.objectDelete && (a.objectKind === 'shape' || a.objectKind === 'shading');
     const pictureRects = annots.flatMap((a) =>
       a.type === 'image' && a.cover ? [a.cover]
         : a.type === 'redact' && a.objectDelete && a.objectKind === 'image' ? [a] : []).map(box);
     const rects = annots.flatMap((a) => (a.type === 'replace' ? [a.cover]
-      : a.type === 'redact' && !(a.objectDelete && a.objectKind === 'image') ? [a]
+      : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a))) ? [a]
         : [])).map(box);
+    const objects = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) ? [a] : [])).map(box);
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !placements.length) continue;
-    jobs.push({ page: page.index, rects, pictureRects, placements });
+    if (!rects.length && !pictureRects.length && !objects.length && !placements.length) continue;
+    jobs.push({ page: page.index, rects, pictureRects, objects, placements });
   }
   return jobs;
 }

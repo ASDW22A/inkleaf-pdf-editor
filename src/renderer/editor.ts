@@ -1405,7 +1405,12 @@ export class Editor extends EventTarget {
     const same = (a: { x: number; y: number; w: number; h: number }): boolean =>
       Math.abs(a.x - sel.box.x) < 0.01 && Math.abs(a.y - sel.box.y) < 0.01
       && Math.abs(a.w - sel.box.w) < 0.01 && Math.abs(a.h - sel.box.h) < 0.01;
-    for (const o of this.objectCache.get(sel.pageId) ?? []) {
+    // A shape goes as one box, its own: the save drops the path whose box this
+    // is and nothing else, so a picture drawn over part of it keeps its pixels
+    // without the box having to be cut around it. Cut into pieces, the box
+    // stopped being the shape's own and nothing matched it.
+    const whole = sel.kind === 'shape' || sel.kind === 'shading';
+    for (const o of whole ? [] : this.objectCache.get(sel.pageId) ?? []) {
       if (o.kind !== 'image' || o.unavailable) continue;
       // the picture being deleted is not a picture to keep out of the box:
       // cutting it out of its own box left no box at all, so a deleted
