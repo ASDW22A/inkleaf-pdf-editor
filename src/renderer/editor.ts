@@ -807,12 +807,48 @@ export class Editor extends EventTarget {
   private scanObjects(view: PageView): Promise<PageObject[]> {
     const pageId = view.ref.id;
     const cached = this.objectCache.get(pageId);
-    if (cached) return Promise.resolve(cached);
+    if (cached) return Promise.resolve(this.withoutDeleted(pageId, cached));
     if (!view.pdfPage) return Promise.resolve([]);
     return scanPageObjects(view.pdfPage).then((objects) => {
       this.objectCache.set(pageId, objects);
-      return objects;
+      return this.withoutDeleted(pageId, objects);
     });
+  }
+
+  /**
+   * The objects a click can still pick: what a delete has already taken out of
+   * the page is not there to pick any more. Without this, pressing the place a
+   * deleted object came from drew its selection box again, round a patch of
+   * empty page - a box round nothing, which looks like the delete failed.
+   * A delete can be in pieces (it is cut around the pictures it overlaps), so
+   * an object counts as gone when every part of it is under some piece.
+   */
+  private withoutDeleted(pageId: string, objects: PageObject[]): PageObject[] {
+    const doc = this.doc;
+    if (!doc) return objects;
+    const boxes = doc.annots(pageId).filter((a) => a.type === 'redact' && a.objectDelete) as unknown as
+      { x: number; y: number; w: number; h: number }[];
+    if (!boxes.length) return objects;
+    // the part of an object another picture covers is not on screen at all, so
+    // it does not have to be under a delete box: the band runs behind the photo
+    const pictures = objects.filter((o) => o.kind === 'image');
+    const gone = (o: PageObject): boolean => {
+      const b = o.box;
+      const steps = 8;
+      for (let i = 0; i <= steps; i++) {
+        for (let j = 0; j <= steps; j++) {
+          const x = b.x + (b.w * i) / steps;
+          const y = b.y + (b.h * j) / steps;
+          const hidden = pictures.some((p) => p !== o && p.opIndex > o.opIndex
+            && x >= p.box.x && x <= p.box.x + p.box.w && y >= p.box.y && y <= p.box.y + p.box.h);
+          if (hidden) continue;
+          const inside = boxes.some((a) => x >= a.x - 0.01 && x <= a.x + a.w + 0.01 && y >= a.y - 0.01 && y <= a.y + a.h + 0.01);
+          if (!inside) return false;
+        }
+      }
+      return true;
+    };
+    return objects.filter((o) => !gone(o));
   }
 
   /** Picks the smallest object under the pointer, of the kinds the filter shows. */
@@ -891,13 +927,101 @@ export class Editor extends EventTarget {
       this.liftTextObject(view, ux, uy, pointerId);
       return;
     }
+    if (hit && hit.kind === 'shape') {
+      this.liftShapeObject(view, hit, ux, uy, pointerId);
+      return;
+    }
     if (hit && hit.kind !== 'image') {
-      // a shape or a shading: picked, not moved, and nothing is lifted from the
-      // page under it either
+      // a shading: picked, not moved, and nothing is lifted from the page
+      // under it either
       this.pick = null;
       return;
     }
     this.pickPageImage(view, ux, uy, pointerId);
+  }
+
+  /**
+   * A shape carried under the pointer is drawn from a cut-out of the page. Cut
+   * from the screen it is only as sharp as the screen, and stretched back to the
+   * shape's own size it looks like a wash of itself. This draws the page again
+   * at 150 dpi and cuts the shape out of that instead, so what he drags looks
+   * like the shape he picked.
+   */
+  private sharpenCarry(view: PageView, annot: ImageAnnot) {
+    const doc = this.doc;
+    const page = view.pdfPage;
+    const vp0 = view.viewport;
+    if (!doc || !page || !vp0 || annot.type !== 'image') return;
+    const asset = annot.asset;
+    const at = { x: annot.x, y: annot.y, w: annot.w, h: annot.h };
+    const sharp = 150 / 72;
+    const k = sharp / vp0.scale;
+    const vp = page.getViewport({ scale: sharp });
+    const full = document.createElement('canvas');
+    full.width = Math.max(1, Math.round(vp.width));
+    full.height = Math.max(1, Math.round(vp.height));
+    const ctx = full.getContext('2d');
+    if (!ctx) return;
+    void page.render({ canvas: full, canvasContext: ctx, viewport: vp }).promise.then(() => {
+      if (this.doc !== doc) return;
+      const [x0, y0] = vp0.convertToViewportPoint(at.x, at.y + at.h);
+      const [x1, y1] = vp0.convertToViewportPoint(at.x + at.w, at.y);
+      const sx = Math.min(x0, x1) * k, sy = Math.min(y0, y1) * k;
+      const sw = Math.abs(x1 - x0) * k, sh = Math.abs(y1 - y0) * k;
+      if (sw < 1 || sh < 1) return;
+      const out = document.createElement('canvas');
+      out.width = Math.round(sw);
+      out.height = Math.round(sh);
+      const octx = out.getContext('2d');
+      if (!octx) return;
+      octx.drawImage(full, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      if (!doc.images.has(asset)) return;
+      doc.images.set(asset, out);
+      this.viewer.redraw([view.ref.id]);
+    }).catch(() => { /* the screen cut stays */ });
+  }
+
+  /**
+   * Lifts the shape under the point into a mark that can be moved, the way a
+   * line of words is lifted: the shape's own pixels are cut out of the page and
+   * carried by the mark, and a box that takes the shape's own path out keeps
+   * the original off the page and out of the file. Nothing else on the page is
+   * touched, however much of it lies inside the shape's box.
+   */
+  private liftShapeObject(view: PageView, hit: PageObject, ux: number, uy: number, pointerId: number) {
+    const doc = this.doc;
+    if (!doc || hit.unavailable) {
+      this.pick = null;
+      return;
+    }
+    const at = hit.box;
+    // Not a native mark: the page has no picture here to move in the file. The
+    // shape leaves as its own path, and what the mark carries is a picture of
+    // it, cut from the page, drawn where he drops it.
+    const annot: ImageAnnot = {
+      id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
+      asset: newId('img'),
+    };
+    const cut = this.cutOut(view, at);
+    if (cut) doc.images.set(annot.asset, cut);
+    this.sharpenCarry(view, annot);
+    const cover = newId('obj');
+    annot.shapeCover = cover;
+    doc.addAnnot(view.ref.id, annot);
+    // the shape leaves the page and the file as its own path, and only that
+    // one: the words and pictures printed on it stay
+    const pad = 0.25;
+    doc.addAnnot(view.ref.id, {
+      id: cover, type: 'redact', x: at.x - pad, y: at.y - pad, w: at.w + pad * 2, h: at.h + pad * 2,
+      color: '#ffffff', objectDelete: true, objectKind: 'shape',
+    });
+    this.select({ pageId: view.ref.id, id: annot.id });
+    this.drag = { kind: 'move', view, original: annot, start: [ux, uy], moved: false };
+    try {
+      this.viewer.container.setPointerCapture(pointerId);
+    } catch {
+      // the pointer has gone already
+    }
   }
 
   /**
@@ -1235,7 +1359,14 @@ export class Editor extends EventTarget {
         veil.className = 'mark-move-veil';
         this.moveVeils[i] = veil;
       }
-      this.placeFrame(veil, view, originals[i]);
+      // A picture the page drew, or a shape carried out of the page, is the
+      // only copy on screen while it is dragged: the page has stopped drawing
+      // its own. Dimming the place it left with a white veil would put a tint
+      // over the very thing he is moving, and a pale patch where it came from.
+      const carried = originals[i].type === 'image'
+        && !!((originals[i] as ImageAnnot).native || (originals[i] as ImageAnnot).shapeCover);
+      if (carried) veil.remove();
+      else this.placeFrame(veil, view, originals[i]);
       this.placeFrame(ghost, view, targets[i]);
     }
     // a smaller drag after a larger one leaves nothing behind
@@ -1387,7 +1518,14 @@ export class Editor extends EventTarget {
     const back = !img || (!!native &&
       Math.abs(img.x - native.x) < 0.5 && Math.abs(img.y - native.y) < 0.5 &&
       Math.abs(img.w - native.w) < 0.5 && Math.abs(img.h - native.h) < 0.5);
-    if (!back) return;
+    if (!back) {
+      // The mark keeps the picture now, so the page stops drawing its own copy
+      // at once: until it does, the picture is on screen twice, once where it
+      // came from and once where it was dropped, and that half second is what
+      // the drag feels like a copy rather than a move.
+      this.viewer.setHidden(pageId, drag.hidden);
+      return;
+    }
     this.viewer.setHidden(pageId, null);
     this.forgetPictures(pageId);
   }
@@ -1440,12 +1578,38 @@ export class Editor extends EventTarget {
     // of single-spaced text reaches the line above it
     const pad = 0.25;
     const box = { x: sel.box.x - pad, y: sel.box.y - pad, w: sel.box.w + pad * 2, h: sel.box.h + pad * 2 };
-    doc.addAnnot(sel.pageId, {
-      // white: the save strips what is under the box, so the page is left as
-      // it was around it, and the screen shows the object gone at once
-      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#ffffff', objectDelete: true,
-      objectKind: sel.kind,
-    });
+    // A picture drawn over the object is not the object: the box takes out
+    // everything inside it, so a picture that overlaps it would lose the part
+    // inside - deleting a band would eat the top of the photo on top of it.
+    // The pictures' own boxes are cut out of it first, and what is left is
+    // taken out in pieces (one mark each, one undo step).
+    let pieces = [box];
+    const same = (a: { x: number; y: number; w: number; h: number }): boolean =>
+      Math.abs(a.x - sel.box.x) < 0.01 && Math.abs(a.y - sel.box.y) < 0.01
+      && Math.abs(a.w - sel.box.w) < 0.01 && Math.abs(a.h - sel.box.h) < 0.01;
+    // A shape goes as one box, its own: the save drops the path whose box this
+    // is and nothing else, so a picture drawn over part of it keeps its pixels
+    // without the box having to be cut around it. Cut into pieces, the box
+    // stopped being the shape's own and nothing matched it.
+    const whole = sel.kind === 'shape' || sel.kind === 'shading';
+    for (const o of whole ? [] : this.objectCache.get(sel.pageId) ?? []) {
+      if (o.kind !== 'image' || o.unavailable) continue;
+      // the picture being deleted is not a picture to keep out of the box:
+      // cutting it out of its own box left no box at all, so a deleted
+      // picture was never marked and stayed on the page and in the file
+      if (same(o.box)) continue;
+      pieces = pieces.flatMap((p) => subtractBox(p, o.box));
+      if (!pieces.length) break;
+    }
+    for (const p of pieces) {
+      doc.addAnnot(sel.pageId, {
+        // the fill is never seen: a cover that removes an object is not drawn
+        // (render.ts), the page is redrawn from the redaction instead
+        id: newId('obj'), type: 'redact', x: p.x, y: p.y, w: p.w, h: p.h, color: '#ffffff', objectDelete: true,
+        objectKind: sel.kind,
+      });
+    }
+    // a picture move on this object goes too: the object is gone from the file
     this.dropMovesFor(sel.pageId, sel.box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
@@ -1852,6 +2016,11 @@ export class Editor extends EventTarget {
     const annots = this.doc!.annots(view.ref.id);
     for (let i = annots.length - 1; i >= 0; i--) {
       const a = annots[i];
+      // a mark that takes an object out is scaffolding for the save, not
+      // something he put on the page: pressing the place a deleted object came
+      // from with Edit object drew a dashed box round empty page, which reads
+      // as the delete having failed
+      if (this.tool === 'object' && a.type === 'redact' && a.objectDelete) continue;
       if (filter && !filter(a)) continue;
       if (hitTest(a, ux, uy, this.tolerance())) return a;
     }
@@ -1969,11 +2138,15 @@ export class Editor extends EventTarget {
           // picture the PDF itself drew is still the Edit object tool's to move,
           // so a group holding one moves the marks around it and leaves it be.
           const original = doc.annots(pageId).find((a) => a.id === hit.id);
-          const draggable = !!original && original.type !== 'other' && !(original.type === 'image' && original.native);
+          // a redaction cannot be dragged off what it removes (see the 'object'
+          // case): the content under it is still there until the save takes it out
+          const draggable = !!original && original.type !== 'other' && original.type !== 'redact'
+            && !(original.type === 'image' && original.native);
           if (this.selected.length > 1) {
             this.drag = {
               kind: 'move-many', view, start: [ux, uy], moved: false, pressed: picked,
-              originals: draggable ? this.selectedAnnots() : [],
+              // a redaction in the group stays put: see the 'object' case
+              originals: draggable ? this.selectedAnnots().filter((a) => a.type !== 'redact') : [],
             };
             capture();
           } else if (draggable) {
@@ -2176,8 +2349,17 @@ export class Editor extends EventTarget {
         // any other mark; the page's own pictures are only reached when there
         // is no mark over the point at all
         const hit = this.coveringMark(view, ux, uy);
-        if (hit && hit.type !== 'other') {
+        // a mark that takes an object out is scaffolding for the save, not a
+        // mark he made: pressing where a deleted object was selected it and
+        // drew a dashed box round empty page, which reads as the delete having
+        // failed
+        const scaffolding = !!hit && hit.type === 'redact' && 'objectDelete' in hit && !!(hit as { objectDelete?: true }).objectDelete;
+        if (hit && hit.type !== 'other' && !scaffolding) {
           this.select({ pageId, id: hit.id });
+          // a redaction is a box that says what is under it is gone: the save
+          // takes the content out, so dragging the box off it would show the
+          // content again and make the delete a lie. It stays where it was put.
+          if (hit.type === 'redact') return;
           this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
           capture();
           return;
@@ -2533,7 +2715,14 @@ export class Editor extends EventTarget {
   /** The same movement, with the object landing on whole pixels. */
   private snapMove(view: PageView, original: Annot, dx: number, dy: number): Annot {
     const [sx, sy] = this.snapShift(view, original, dx, dy);
-    return sx === 0 && sy === 0 ? moveAnnot(original, dx, dy) : moveAnnot(original, dx + sx, dy + sy);
+    const moved = sx === 0 && sy === 0 ? moveAnnot(original, dx, dy) : moveAnnot(original, dx + sx, dy + sy);
+    // A picture the page drew stays on the page. Let go above its top edge and
+    // it used to end up outside the page: the file drew it where nothing shows,
+    // the page kept a hole where it was, and the strip it hung over read as a
+    // white band across the top.
+    return original.type === 'image' && original.native
+      ? (keepOnPage(view, moved as unknown as { x: number; y: number; w: number; h: number }) as unknown as Annot)
+      : moved;
   }
 
   private onPointerMove(e: PointerEvent) {
@@ -2868,18 +3057,58 @@ export class Editor extends EventTarget {
         this.selectMany(touched);
         break;
       }
-      case 'move':
-        if (drag.moved) {
+      case 'move': {
+        // The outline's last place. A press that comes back to within the
+        // distance that starts a move is a click that picks something, however
+        // far it wandered on the way: the file keeps what it had and no undo
+        // step is made, or a stray point of drift would sit in his undo list.
+        const landed = drag.target ?? drag.original;
+        const at = landed as unknown as { x: number; y: number };
+        const from = drag.original as unknown as { x: number; y: number };
+        const jiggled = drag.moved && Math.hypot(at.x - from.x, at.y - from.y) * this.viewer.scale < 3;
+        if (drag.moved && !jiggled) {
           // the one place the mark moves: the outline's last place, in a single
           // step, so one undo puts it back where it was
-          const landed = drag.target ?? drag.original;
           // a picture the page itself drew has no pixels of its own until the
           // mark needs them; they are cut from the page once, here, instead of
           // once a frame while it was dragged
           if (drag.hidden) this.holdPicture(drag.view, drag.original);
+          // A carried shape is not taken out and drawn again: the file keeps
+          // its own path and the save translates it, so what he gets is the
+          // same rectangle, not a picture of one.
+          if (drag.original.type === 'image' && drag.original.shapeCover) {
+            const cover = doc.annots(pageId).find((x) => x.id === (drag.original as ImageAnnot).shapeCover);
+            if (cover && cover.type === 'redact') {
+              doc.updateAnnot(pageId, { ...cover, objectMove: { dx: at.x - from.x, dy: at.y - from.y } });
+            }
+            // The picture carried the shape only while the drag lasted. It goes
+            // before the move is recorded, so the undo step holds the move and
+            // nothing else: no picture of the band is left in the file, and one
+            // Ctrl+Z puts the shape back where it was.
+            doc.removeAnnot(pageId, drag.original.id);
+            this.forgetPictures(pageId);
+            doc.commit();
+            this.viewer.redraw([pageId]);
+            this.setObjectSelection(null);
+            this.clearMoveGhost();
+            break;
+          }
           doc.updateAnnot(pageId, landed);
           doc.commit();
           if (drag.hidden) this.settleHidden(drag);
+        } else if (drag.hidden) {
+          // the picture was taken out of the page for the drag and the drop
+          // left it where it was (dropped outside the page, or pressed and let
+          // go without moving). The page must draw it again and the mark that
+          // never moved must go, or what is left on screen is the mark's own
+          // cut-out of the page: a soft copy of the picture over a page that no
+          // longer has it, with the page's margin hanging over its edge.
+          const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
+          if (a) doc.removeAnnot(pageId, a.id);
+          this.viewer.setHidden(pageId, null);
+          this.forgetPictures(pageId);
+          this.viewer.redraw([pageId]);
+          this.setObjectSelection(null);
         } else if (drag.editOnClick) {
           const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
           if (a && (a.type === 'text' || a.type === 'replace')) {
@@ -2889,6 +3118,7 @@ export class Editor extends EventTarget {
         }
         this.clearMoveGhost();
         break;
+      }
       case 'turn':
         turnGuide.active = false;
         doc.commit();
@@ -3304,4 +3534,30 @@ function coverBox(doc: EditorDoc, pageId: string, box: Box): Box & { color: stri
   const x1 = area ? Math.min(area.x + area.w, box.x + box.w + pad) : box.x + box.w + pad;
   const y1 = area ? Math.min(area.y + area.h, box.y + box.h + pad) : box.y + box.h + pad;
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, color: '#ffffff' };
+}
+
+/** `box` without the part `cut` covers: the pieces that are left, up to four. */
+export function subtractBox(box: Box, cut: Box): Box[] {
+  const ix0 = Math.max(box.x, cut.x);
+  const iy0 = Math.max(box.y, cut.y);
+  const ix1 = Math.min(box.x + box.w, cut.x + cut.w);
+  const iy1 = Math.min(box.y + box.h, cut.y + cut.h);
+  if (ix1 <= ix0 || iy1 <= iy0) return [box];
+  const out: Box[] = [];
+  if (ix0 > box.x) out.push({ x: box.x, y: box.y, w: ix0 - box.x, h: box.h });
+  if (ix1 < box.x + box.w) out.push({ x: ix1, y: box.y, w: box.x + box.w - ix1, h: box.h });
+  if (iy0 > box.y) out.push({ x: ix0, y: box.y, w: ix1 - ix0, h: iy0 - box.y });
+  if (iy1 < box.y + box.h) out.push({ x: ix0, y: iy1, w: ix1 - ix0, h: box.y + box.h - iy1 });
+  return out.filter((b) => b.w > 0.01 && b.h > 0.01);
+}
+
+/** A box moved so that all of it is still on the page, however far it was dragged. */
+function keepOnPage<T extends { x: number; y: number; w: number; h: number }>(view: PageView, a: T): T {
+  const box = view.pdfPage?.view;
+  if (!box || box.length < 4) return a;
+  const x0 = Math.min(box[0], box[2]), y0 = Math.min(box[1], box[3]);
+  const x1 = Math.max(box[0], box[2]), y1 = Math.max(box[1], box[3]);
+  const x = Math.min(Math.max(a.x, x0), Math.max(x0, x1 - a.w));
+  const y = Math.min(Math.max(a.y, y0), Math.max(y0, y1 - a.h));
+  return x === a.x && y === a.y ? a : { ...a, x, y };
 }

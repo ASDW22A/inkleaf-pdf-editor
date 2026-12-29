@@ -144,6 +144,17 @@ pub struct Placement {
     pub matrix: Matrix,
 }
 
+/// A painted path to draw somewhere else, with its own operators left exactly
+/// as they are: `box4` is where it is now (page space, `[left, bottom, right,
+/// top]`) and `dx`/`dy` how far it moves.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct ShapeMove {
+    #[serde(rename = "box")]
+    pub box4: [f64; 4],
+    pub dx: f64,
+    pub dy: f64,
+}
+
 /// `m` undone, so a matrix can be stated in the space it is drawn into.
 pub fn invert(m: &Matrix) -> Option<Matrix> {
     let det = m[0] * m[3] - m[1] * m[2];
@@ -154,10 +165,25 @@ pub fn invert(m: &Matrix) -> Option<Matrix> {
     Some([a, b, c, d, -(m[4] * a + m[5] * c), -(m[4] * b + m[5] * d)])
 }
 
+/// A device-space rectangle, expressed in the space the path's points are given
+/// in: (x, y, width, height) for a `re`.
+fn space_rect(inv: &Matrix, x0: f64, y0: f64, x1: f64, y1: f64) -> (f64, f64, f64, f64) {
+    let (ax, ay) = apply(inv, x0, y0);
+    let (bx, by) = apply(inv, x1, y1);
+    let (lx, hx) = (ax.min(bx), ax.max(bx));
+    let (ly, hy) = (ay.min(by), ay.max(by));
+    (lx, ly, hx - lx, hy - ly)
+}
+
 /// `[left, bottom, right, top]`, however the corners were given.
 pub fn normalised(b: [f64; 4]) -> [f64; 4] {
     [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]
 }
+
+/// How far a picked object's box may differ from the box the stream's own
+/// points give it. The picker measures through the renderer, the stream through
+/// its own operators, so the two never agree to the last digit.
+const OBJECT_TOLERANCE: f64 = 2.0;
 
 /// Two areas describing the same place, give or take rounding.
 fn same_area(a: [f64; 4], b: [f64; 4], tolerance: f64) -> bool {
@@ -201,6 +227,17 @@ pub struct StreamEdits<'a> {
     /// not drawn at all, so the page beneath it shows through (the box a
     /// deleted or replaced picture carries, see exporter.ts).
     pub drop_pictures: &'a [Rect],
+    /// Boxes that take one painted path out and nothing else: the object the
+    /// Edit object tool picked, which may sit over words and other shapes that
+    /// have to stay (exporter.ts, `objects`).
+    pub objects: &'a [Rect],
+    /// Painted paths to draw somewhere else: a picked shape he moved. The path
+    /// keeps its own operators and only gains a translation round it.
+    pub shape_moves: &'a [ShapeMove],
+    /// Boxes that take words out and nothing else: a picked text object. The
+    /// shapes they cross stay whole, or a title taken off a band would leave a
+    /// hole cut out of the band (exporter.ts, `textObjects`).
+    pub text_objects: &'a [Rect],
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -209,6 +246,11 @@ pub struct StreamReport {
     pub skipped_fonts: Vec<String>,
     /// Inline pictures (BI ... EI) that sat under a box and were taken out.
     pub removed_inline_images: usize,
+    /// Painted paths a box took out, and paths a box cut down to its outside.
+    pub removed_paths: usize,
+    /// Painted paths drawn somewhere else, the same path translated.
+    pub moved_paths: usize,
+    pub clipped_paths: usize,
     /// Fonts we can't measure that have text which may sit under a box.
     /// That text can't be removed safely, so the caller has to stop.
     pub unsure_fonts: Vec<String>,
@@ -268,11 +310,28 @@ struct Redactor<'a> {
     edits: StreamEdits<'a>,
     /// BDC ops whose copy of the text has to be dropped, with what to write instead.
     rewrite_marks: Vec<(usize, Vec<u8>)>,
+    /// The box of the path being built, in device space, and the op it began at
+    /// with its own bytes, so a clip can be put in front of it.
+    path: Option<[f64; 4]>,
+    path_start: Option<(usize, Vec<u8>)>,
+    /// The transform the path's points were given in.
+    path_ctm: Matrix,
+    /// Boxes that take one painted path out and nothing else.
+    objects: &'a [Rect],
+    /// Every box a glyph is taken out by: the redaction boxes and the picked
+    /// text objects. Paths are only ever cut by the redaction boxes.
+    glyphs: Vec<Rect>,
+    /// Painted paths to draw somewhere else.
+    shape_moves: &'a [ShapeMove],
 }
 
 impl<'a> Redactor<'a> {
     fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, edits: StreamEdits<'a>) -> Self {
         let gs = GraphicsState { ctm, ..Default::default() };
+        let objects = edits.objects;
+        let shape_moves = edits.shape_moves;
+        let mut glyphs: Vec<Rect> = rects.to_vec();
+        glyphs.extend_from_slice(edits.text_objects);
         Redactor {
             fonts,
             rects,
@@ -285,6 +344,12 @@ impl<'a> Redactor<'a> {
             marked: Vec::new(),
             edits,
             rewrite_marks: Vec::new(),
+            path: None,
+            path_start: None,
+            path_ctm: IDENTITY,
+            objects,
+            glyphs,
+            shape_moves,
         }
     }
 
@@ -353,7 +418,7 @@ impl<'a> Redactor<'a> {
                         // the glyph's own box: its advance across, and the
                         // ink it can reach above and below the baseline
                         let area = bounds(&trm, 0.0, GLYPH_BOTTOM, w0, GLYPH_TOP);
-                        let hit = self.rects.iter().any(|r| r.covers(area));
+                        let hit = self.glyphs.iter().any(|r| r.covers(area));
 
                         if hit {
                             removed_any = true;
@@ -393,7 +458,7 @@ impl<'a> Redactor<'a> {
             &mul(&self.tm, &self.gs.ctm),
         );
         let area = bounds(&trm, -reach, -reach, reach, reach);
-        if self.rects.iter().any(|r| r.overlaps(area)) {
+        if self.glyphs.iter().any(|r| r.overlaps(area)) {
             let name = self.gs.font.clone().unwrap_or_default();
             let label = String::from_utf8_lossy(&name).into_owned();
             let reason = self.fonts.get(&name).and_then(|f| f.unsupported.clone()).unwrap_or_else(|| "not found".into());
@@ -402,6 +467,94 @@ impl<'a> Redactor<'a> {
                 self.report.unsure_fonts.push(entry);
             }
         }
+    }
+
+    /// Records one point of the path being built, in device space.
+    fn path_point(&mut self, x: f64, y: f64, index: usize, data: &[u8], op: &Op) {
+        let (dx, dy) = apply(&self.gs.ctm, x, y);
+        match &mut self.path {
+            Some(b) => {
+                b[0] = b[0].min(dx);
+                b[1] = b[1].min(dy);
+                b[2] = b[2].max(dx);
+                b[3] = b[3].max(dy);
+            }
+            None => {
+                self.path = Some([dx, dy, dx, dy]);
+                self.path_ctm = self.gs.ctm;
+                self.path_start = Some((index, data[op.start..op.end].to_vec()));
+            }
+        }
+    }
+
+    /// A painted path: dropped when a box covers it, and cut down to the
+    /// outside of the box when a box crosses it. Words and pictures keep their
+    /// own rules; this is the third kind of thing a page is made of.
+    fn paint_path(&mut self, op: &Op, data: &[u8]) -> Option<Vec<u8>> {
+        let area = self.path.take()?;
+        let start = self.path_start.take();
+        if matches!(op.operator.as_str(), "n") {
+            return None;
+        }
+        if area[2] - area[0] <= 0.0 || area[3] - area[1] <= 0.0 {
+            return None;
+        }
+        // A shape he moved is the same path, drawn somewhere else: its own
+        // operators stay exactly as they are, with a translation put round them,
+        // so the colour, the edges and the file keep what they had.
+        if let Some(mv) = self.shape_moves.iter().find(|m| same_area(area, m.box4, OBJECT_TOLERANCE)) {
+            let inv = invert(&self.path_ctm)?;
+            // the shift as the path's own points see it: a vector takes the
+            // linear part only, never the translation
+            let (px, py) = (inv[0] * mv.dx + inv[2] * mv.dy, inv[1] * mv.dx + inv[3] * mv.dy);
+            let (index, first) = start?;
+            let prefix = format!("q\n1 0 0 1 {px} {py} cm\n");
+            self.rewrite_marks.push((index, [prefix.as_bytes(), first.as_slice()].concat()));
+            self.report.moved_paths += 1;
+            let mut out = data[op.start..op.end].to_vec();
+            out.extend_from_slice(b"\nQ");
+            return Some(out);
+        }
+        // A picked object goes whole, and only that one: the path whose own
+        // box is the one picked, however much else is drawn inside it. This is
+        // what lets the band above "Reconnect" go and leave the title, which is
+        // its own text object printed on top of it.
+        if self.objects.iter().any(|o| same_area(area, [o.x0, o.y0, o.x1, o.y1], OBJECT_TOLERANCE)) {
+            self.report.removed_paths += 1;
+            return Some(b"n".to_vec());
+        }
+        if self.rects.iter().any(|r| r.covers_all(area)) {
+            self.report.removed_paths += 1;
+            return Some(b"n".to_vec());
+        }
+        // Every box that crosses the shape has to be cut out, not just the
+        // first one: a delete that overlaps a picture is cut into pieces around
+        // it, and taking only the first piece out left the rest of the shape
+        // painted (the band on page 110 kept its right-hand end and the strip
+        // above the photo).
+        let cuts: Vec<Rect> = self.rects.iter().filter(|r| r.covers(area)).copied().collect();
+        if cuts.is_empty() {
+            return None;
+        }
+        // The shape is drawn again with everything inside the boxes clipped
+        // away. A single rectangle would keep exactly what has to go, so the
+        // clip is the page less each box: one subpath for the page and one per
+        // box, under the even-odd rule. It goes in the path's own space, in
+        // front of the op that began the path.
+        let inv = invert(&self.path_ctm)?;
+        let page = space_rect(&inv, -1.0e5, -1.0e5, 1.0e5, 1.0e5);
+        let (index, first) = start?;
+        let mut clip = format!("q\n{} {} {} {} re\n", page.0, page.1, page.2, page.3);
+        for cut in &cuts {
+            let hole = space_rect(&inv, cut.x0.min(cut.x1), cut.y0.min(cut.y1), cut.x0.max(cut.x1), cut.y0.max(cut.y1));
+            clip.push_str(&format!("{} {} {} {} re\n", hole.0, hole.1, hole.2, hole.3));
+        }
+        clip.push_str("W* n\n");
+        self.rewrite_marks.push((index, [clip.as_bytes(), first.as_slice()].concat()));
+        self.report.clipped_paths += 1;
+        let mut out = data[op.start..op.end].to_vec();
+        out.extend_from_slice(b"\nQ");
+        Some(out)
     }
 
     /// Returns replacement bytes for `op`, or None to keep it as-is.
@@ -445,6 +598,28 @@ impl<'a> Redactor<'a> {
                 self.tm = self.tlm;
             }
             "T*" => self.move_line(0.0, -self.gs.leading),
+            // A path being built: its points, through the transform they are
+            // given in. A painted shape has to be removable like any other
+            // object, and the words and pictures rules below never see it.
+            "m" | "l" if nums.len() >= 2 => self.path_point(n(nums.len() - 2), n(nums.len() - 1), index, data, op),
+            "c" if nums.len() >= 6 => {
+                self.path_point(n(0), n(1), index, data, op);
+                self.path_point(n(2), n(3), index, data, op);
+                self.path_point(n(4), n(5), index, data, op);
+            }
+            "v" | "y" if nums.len() >= 4 => {
+                self.path_point(n(0), n(1), index, data, op);
+                self.path_point(n(2), n(3), index, data, op);
+            }
+            "re" if nums.len() >= 4 => {
+                let (x, y, w, h) = (n(0), n(1), n(2), n(3));
+                self.path_point(x, y, index, data, op);
+                self.path_point(x + w, y, index, data, op);
+                self.path_point(x, y + h, index, data, op);
+                self.path_point(x + w, y + h, index, data, op);
+            }
+            // the path is painted (or ended): what a box does to it happens here
+            "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => return self.paint_path(op, data),
             "Do" => {
                 let Operand::Name(name) = op.operands.first()?.clone() else { return None };
                 // A box that takes a picture out whole drops the drawing: what
@@ -714,6 +889,9 @@ pub fn redact_stream_with(
         used: &mut used,
         moved: &mut moved,
         drop_pictures: &[],
+        objects: &[],
+        text_objects: &[],
+        shape_moves: &[],
     };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
@@ -731,6 +909,9 @@ pub fn redact_stream_pictures(
     let mut used = Vec::new();
     let mut moved = Vec::new();
     let edits = StreamEdits {
+        objects: &[],
+        text_objects: &[],
+        shape_moves: &[],
         renames: &HashMap::new(),
         image_objects: &images,
         placements: &[],
@@ -811,6 +992,56 @@ mod tests {
         assert_eq!(report.removed_glyphs, 2);
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("[<4142> -1200 <4546>] TJ"), "{text}");
+    }
+
+    #[test]
+    fn removes_a_filled_path_a_box_covers() {
+        // a filled rectangle wholly inside the box: the shape is gone
+        let content = b"0 0 1 rg 10 10 100 50 re f";
+        let rect = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+        let (out, report) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
+        assert_eq!(report.removed_paths, 1, "the paint is dropped");
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains(" re f"), "{text}");
+    }
+
+    #[test]
+    fn cuts_a_path_down_to_the_outside_of_the_box() {
+        // a filled rectangle a box crosses: drawn again, clipped to its outside
+        let content = b"0 0 1 rg 10 10 400 50 re f";
+        let rect = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+        let (out, report) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
+        assert_eq!(report.clipped_paths, 1, "the paint is clipped");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("W* n"), "{text}");
+        // the clip is the page less the box, so what is drawn is the outside
+        assert!(text.contains("0 0 200 100 re\nW* n"), "{text}");
+        assert!(text.contains(" re f"), "{text}");
+    }
+
+    #[test]
+    fn cuts_a_path_at_every_box_that_crosses_it() {
+        // the band on page 110 is deleted by three boxes cut around the photo.
+        // Only the first one used to be applied, so the rest of the band stayed
+        // painted in the file: the right-hand end and the strip above the photo.
+        let content = b"0 0 1 rg 10 10 400 50 re f";
+        let left = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+        let right = Rect { x0: 350.0, y0: 0.0, x1: 500.0, y1: 100.0 };
+        let (out, report) = redact_stream(content, &HashMap::new(), &[left, right], IDENTITY);
+        assert_eq!(report.clipped_paths, 1, "the paint is clipped once");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("0 0 200 100 re"), "the left box is cut out: {text}");
+        assert!(text.contains("350 0 150 100 re"), "the right box is cut out too: {text}");
+        assert!(text.contains("W* n"), "{text}");
+        assert!(text.contains(" re f"), "{text}");
+    }
+
+    #[test]
+    fn leaves_a_path_a_box_misses_alone() {
+        let content = b"0 0 1 rg 10 10 100 50 re f";
+        let rect = Rect { x0: 300.0, y0: 300.0, x1: 400.0, y1: 400.0 };
+        let (out, _) = redact_stream(content, &HashMap::new(), &[rect], IDENTITY);
+        assert_eq!(String::from_utf8(out).unwrap(), "0 0 1 rg 10 10 100 50 re f");
     }
 
     #[test]
@@ -895,4 +1126,44 @@ mod tests {
         assert_eq!(report.removed_glyphs, 1);
         assert!(String::from_utf8(out).unwrap().contains("[ -600 <42>] TJ"));
     }
+    #[test]
+    fn a_picked_shape_goes_and_the_words_printed_on_it_stay() {
+        let fonts = monospace("F1");
+        let content = b"0.3 0.7 0 0 k\n6.827 714.129 623.623 86.351 re\nf\nBT /F1 10 Tf 100 750 Td (Reconnect) Tj ET";
+        let rects: Vec<Rect> = Vec::new();
+        let objects = vec![Rect { x0: 6.577, y0: 713.879, x1: 630.7, y1: 800.73 }];
+        let renames = HashMap::new();
+        let images: HashMap<Vec<u8>, ObjectId> = HashMap::new();
+        let mut used: Vec<bool> = Vec::new();
+        let mut moved = Vec::new();
+        let edits = StreamEdits { renames: &renames, image_objects: &images, placements: &[], targets: &[], used: &mut used, moved: &mut moved, drop_pictures: &[], objects: &objects, text_objects: &[], shape_moves: &[] };
+        let (out, report) = redact_stream_edits(content, &fonts, &rects, IDENTITY, edits);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(report.removed_paths, 1, "the picked path is gone");
+        assert!(text.contains("Reconnect"), "the words on it stay: {text}");
+    }
+
+    #[test]
+    fn a_moved_shape_is_the_same_path_translated() {
+        let fonts = monospace("F1");
+        let content = b"0.3 0.7 0 0 k\n6.827 714.129 623.623 86.351 re\nf";
+        let rects: Vec<Rect> = Vec::new();
+        let objects: Vec<Rect> = Vec::new();
+        let moves = vec![ShapeMove { box4: [6.827, 714.129, 630.45, 800.48], dx: -30.0, dy: -120.0 }];
+        let renames = HashMap::new();
+        let images: HashMap<Vec<u8>, ObjectId> = HashMap::new();
+        let mut used: Vec<bool> = Vec::new();
+        let mut moved = Vec::new();
+        let edits = StreamEdits {
+            renames: &renames, image_objects: &images, placements: &[], targets: &[], used: &mut used,
+            moved: &mut moved, drop_pictures: &[], objects: &objects, text_objects: &[], shape_moves: &moves,
+        };
+        let (out, report) = redact_stream_edits(content, &fonts, &rects, IDENTITY, edits);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(report.moved_paths, 1, "one path moved");
+        assert!(text.contains("6.827 714.129 623.623 86.351 re"), "the path's own points are untouched: {text}");
+        assert!(text.contains("1 0 0 1 -30 -120 cm"), "a translation round it: {text}");
+        assert!(text.trim_end().ends_with('Q'), "and the state put back: {text}");
+    }
+
 }

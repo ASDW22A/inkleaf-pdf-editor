@@ -30,6 +30,22 @@ export interface RedactJob {
    * in the page's own space (see exporter.ts imagePlacement).
    */
   placements?: { box: [number, number, number, number]; matrix: number[] }[];
+  /**
+   * Boxes that take one painted path out and leave everything else: the object
+   * the Edit object tool picked, whose own box is exactly this one. Words and
+   * pictures drawn inside that box stay (see redactionJobs in exporter.ts).
+   */
+  objects?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
+   * Boxes that take words out and leave every shape they cross whole: the
+   * object the Edit object tool picked, when it is text (see redactionJobs).
+   */
+  textObjects?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
+   * Painted paths to draw somewhere else: a shape he moved, written as the same
+   * path translated (see redactionJobs in exporter.ts).
+   */
+  shapeMoves?: { box: [number, number, number, number]; dx: number; dy: number }[];
   /** The page's InkLeaf marks were read back in and will be drawn again (own-marks.ts). */
   dropOwnMarks?: boolean;
 }

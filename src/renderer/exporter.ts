@@ -1028,16 +1028,24 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
     const annots = doc.annots(page.id);
     const box = (b: { x: number; y: number; w: number; h: number }) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
     // A box round a picture takes the picture out and nothing else: the words
-    // the picture was drawn over stay in the file. A redaction box, and a box
-    // that deletes words or a shape, take out everything inside them.
+    // the picture was drawn over stay in the file. A box round a shape takes
+    // that shape's own path out and nothing else, so the title printed on a
+    // band survives the band. A redaction box, and a box that deletes words,
+    // take out everything inside them.
+    const objectShape = (a: { objectDelete?: boolean; objectKind?: string }) =>
+      !!a.objectDelete && (a.objectKind === 'shape' || a.objectKind === 'shading');
     const picturesOnly = annots.flatMap((a) =>
       a.type === 'image' && a.cover ? [a.cover]
         : a.type === 'redact' && a.objectDelete && a.objectKind === 'image' ? [a] : []);
+    const objectText = (a: { objectDelete?: boolean; objectKind?: string }) =>
+      !!a.objectDelete && a.objectKind === 'text';
     const rects = annots
       .flatMap((a) => (a.type === 'replace' ? [a.cover]
-        : a.type === 'redact' && !(a.objectDelete && a.objectKind === 'image') ? [a]
+        : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a) || objectText(a))) ? [a]
           : []))
       .map(box);
+    const textObjects = annots.filter((a) => a.type === 'redact' && objectText(a))
+      .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
     // The boxes that take the file's own comments, links and form fields with
     // them: a redaction box and nothing else. What sits under one must not be
     // left anywhere in the file, so everything touching it goes. A text edit's
@@ -1049,11 +1057,19 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
       .flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : []))
       .map(box);
     const pictureRects = picturesOnly.map(box);
+    // a shape he moved is written as the same path translated; a shape he
+    // deleted goes out of the file altogether
+    const shapeMoves = annots.flatMap((a) =>
+      a.type === 'redact' && objectShape(a) && a.objectMove
+        ? [{ box: [a.x, a.y, a.x + a.w, a.y + a.h] as [number, number, number, number], dx: a.objectMove.dx, dy: a.objectMove.dy }]
+        : []);
+    const objects = annots.filter((a) => a.type === 'redact' && objectShape(a) && !a.objectMove)
+      .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !placements.length) continue;
+    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !shapeMoves.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, objects, textObjects, shapeMoves, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;

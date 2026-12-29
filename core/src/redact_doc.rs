@@ -133,6 +133,12 @@ struct Walk<'a> {
     /// The (picture, place) pairs already taken out of the streams walked, so a
     /// second drawing of the same picture at the same place goes too.
     moved: &'a mut Vec<(ObjectId, [f64; 4])>,
+    /// Boxes that take one painted path out and nothing else.
+    objects: &'a [Rect],
+    /// Boxes that take words out and nothing else.
+    text_objects: &'a [Rect],
+    /// Painted paths to draw somewhere else.
+    shape_moves: &'a [crate::redact::ShapeMove],
 }
 
 impl Walk<'_> {
@@ -159,7 +165,8 @@ fn redact_content(
     let image_objects = image_objects(doc, resources);
     // pictures are cleaned for both kinds of box; words only for redaction
     let picture_boxes = walk.picture_boxes();
-    let (_, report) = redact::redact_stream_pictures(data, &fonts, walk.rects, ctm, walk.pictures);
+    let glyph_boxes: Vec<Rect> = walk.rects.iter().chain(walk.text_objects.iter()).copied().collect();
+    let (_, report) = redact::redact_stream_pictures(data, &fonts, &glyph_boxes, ctm, walk.pictures);
     out.removed_glyphs += report.removed_glyphs;
     out.cleaned_images += report.removed_inline_images;
     for f in report.skipped_fonts {
@@ -215,6 +222,9 @@ fn redact_content(
         used: &mut *walk.used,
         moved: &mut *walk.moved,
         drop_pictures: walk.pictures,
+        objects: walk.objects,
+        text_objects: walk.text_objects,
+        shape_moves: walk.shape_moves,
     };
     let (rewritten, report) = redact::redact_stream_edits(data, &fonts, walk.rects, ctm, edits);
     out.placed += report.placed;
@@ -248,7 +258,11 @@ fn redact_content(
         }
     }
     if renames.is_empty() && !dropped {
-        let changed = own_changed || report.placed > 0 || report.dropped_pictures > 0;
+        // A path taken out is a change to this stream even when no word moved:
+        // a picked shape going leaves the words alone, and its stream still has
+        // to be written or the shape stays painted.
+        let changed = own_changed || report.placed > 0 || report.dropped_pictures > 0
+            || report.removed_paths > 0 || report.clipped_paths > 0 || report.moved_paths > 0;
         return (changed.then_some(rewritten), None);
     }
     let mut new_resources = resources.clone();
@@ -663,7 +677,7 @@ pub fn settle_own_marks(doc: &mut Document, page: ObjectId, drop: bool) {
 
 /// Redacts everything on one page under `rects`, annotations included.
 pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOutcome {
-    redact_page_edits(doc, page, rects, rects, &[], &[])
+    redact_page_edits(doc, page, rects, rects, &[], &[], &[], &[], &[])
 }
 
 /// Redacts under `rects` and draws the placed pictures somewhere else.
@@ -844,6 +858,10 @@ fn picture_targets(doc: &Document, page: ObjectId, placements: &[Placement]) -> 
     placements.iter().map(|p| nearest_picture(&drawn, p.box4)).collect()
 }
 
+// The box lists stay separate arguments: each one means something different to
+// the walk (what to take out, what to leave, what to move), and a struct would
+// only rename the same nine.
+#[allow(clippy::too_many_arguments)]
 pub fn redact_page_edits(
     doc: &mut Document,
     page: ObjectId,
@@ -851,6 +869,9 @@ pub fn redact_page_edits(
     erase_annots: &[Rect],
     pictures: &[Rect],
     placements: &[Placement],
+    objects: &[Rect],
+    text_objects: &[Rect],
+    shape_moves: &[crate::redact::ShapeMove],
 ) -> PageOutcome {
     let mut out = PageOutcome::default();
     let mut used = vec![false; placements.len()];
@@ -859,7 +880,7 @@ pub fn redact_page_edits(
     let resources = page_resources(doc, page);
     let content = doc.get_page_content(page);
     let (new_content, new_resources) = {
-        let mut walk = Walk { rects, pictures, placements, targets: &targets, used: &mut used, moved: &mut moved };
+        let mut walk = Walk { rects, pictures, placements, targets: &targets, used: &mut used, moved: &mut moved, objects, text_objects, shape_moves };
         redact_content(doc, &content, &resources, &mut walk, IDENTITY, 0, &mut out)
     };
 
@@ -1003,7 +1024,7 @@ mod tests {
         // a text edit's cover (exporter.ts, a `replace`): the words under it go,
         // the file's own link, comment and form field stay where they are
         let cover = [Rect { x0: 0.0, y0: 690.0, x1: 400.0, y1: 760.0 }];
-        let out = redact_page_edits(&mut doc, page, &cover, &[], &[], &[]);
+        let out = redact_page_edits(&mut doc, page, &cover, &[], &[], &[], &[], &[], &[]);
         assert_eq!(out.removed_glyphs, 6, "the line itself is taken out");
         assert_eq!(out.removed_annots, 0);
         assert_eq!(annots_on(&doc, page), "Link,Text,Widget");
@@ -1013,7 +1034,7 @@ mod tests {
     fn a_redaction_box_still_takes_the_annotations_it_covers_with_it() {
         let (mut doc, page) = sample_with_annots();
         let box_ = [Rect { x0: 0.0, y0: 690.0, x1: 400.0, y1: 760.0 }];
-        let out = redact_page_edits(&mut doc, page, &box_, &box_, &[], &[]);
+        let out = redact_page_edits(&mut doc, page, &box_, &box_, &[], &[], &[], &[], &[]);
         assert_eq!(out.removed_annots, 3);
         assert_eq!(annots_on(&doc, page), "");
     }
@@ -1036,7 +1057,7 @@ mod tests {
     fn a_picture_drawn_twice_in_one_place_is_moved_whole() {
         let (mut doc, page) = sample_with_picture_twice();
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1);
         assert!(out.unplaced.is_empty());
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -1052,7 +1073,7 @@ mod tests {
         let (mut doc, page) = sample();
         // the picture sits at 250 400 100x100; the editor's box is 6pt out
         let moves = [placement([256.0, 406.0, 356.0, 506.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1);
         assert!(out.unplaced.is_empty());
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -1070,7 +1091,7 @@ mod tests {
         ));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
         // the copy the user did not touch is still drawn, at its own place
@@ -1100,7 +1121,7 @@ mod tests {
         }
         // drawn at 0 300, the picture covers 0 300 100 400; the BBox reaches 50
         let moves = [placement([0.0, 300.0, 100.0, 400.0], [100.0, 0.0, 0.0, 100.0, 200.0, 500.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1, "the form is walked even though its BBox misses the picture");
         assert!(out.unplaced.is_empty());
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -1113,7 +1134,7 @@ mod tests {
         let before = doc.get_page_content(page);
         // a box over nothing: an inline picture, a stale box, another file's page
         let moves = [placement([10.0, 10.0, 60.0, 60.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 0);
         assert_eq!(out.unplaced.len(), 1);
         assert!(out.problems.is_empty(), "{:?}", out.problems);
@@ -1189,7 +1210,7 @@ mod tests {
         };
         // it sits at 250 400 100x100 and should move to 0 600 100x100
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1);
         assert!(out.unplaced.is_empty());
         assert_eq!(out.removed_glyphs, 0);
@@ -1215,7 +1236,7 @@ mod tests {
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 50 20 cm q 100 0 0 100 250 400 cm /Im Do Q Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([300.0, 420.0, 400.0, 520.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
         assert!(!content.contains("/Im Do"), "{content}");
@@ -1230,7 +1251,7 @@ mod tests {
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 250 400 20 20 re W n q 100 0 0 100 250 400 cm /Im Do Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1);
         assert_eq!(out.unclosed_saves, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -1245,7 +1266,7 @@ mod tests {
         let (mut doc, page) = sample();
         let before = doc.get_page_content(page);
         let moves = [placement([0.0, 0.0, 10.0, 10.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 0);
         assert_eq!(out.unplaced.len(), 1);
         assert_eq!(before, doc.get_page_content(page), "nothing is written when nothing moved");
@@ -1272,7 +1293,7 @@ mod tests {
         }
         // inside the form it sits at 0,0 100x100; drawn at 0,300 that is 0 300 100 400
         let moves = [placement([0.0, 300.0, 100.0, 400.0], [100.0, 0.0, 0.0, 100.0, 200.0, 500.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves, &[], &[], &[]);
         assert_eq!(out.placed, 1, "the form is opened for a picture that has to move");
         // the page draws the picture itself now, above its own content
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();

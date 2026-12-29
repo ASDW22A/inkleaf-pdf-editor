@@ -143,6 +143,12 @@ export interface RedactAnnot extends Base, Box {
    * touching what it was drawn over; words, shapes and shadings go with the box.
    */
   objectKind?: 'text' | 'image' | 'shape' | 'shading';
+  /**
+   * Set when the picked shape was moved rather than deleted: the same path is
+   * written again, translated by this much, so the file keeps the shape itself
+   * instead of a picture of it (see exporter.ts shapeMoves).
+   */
+  objectMove?: { dx: number; dy: number };
 }
 
 /**
@@ -253,6 +259,12 @@ export interface ImageAnnot extends Base, Box {
    * file keeps the original bytes (see exporter.ts).
    */
   native?: { x: number; y: number; w: number; h: number };
+  /**
+   * Set on a picture carried out of a shape the page drew: the mark that keeps
+   * that shape's own path in the file, moved with this one (see editor.ts
+   * liftShapeObject).
+   */
+  shapeCover?: string;
   /**
    * Set when this picture stands in for one the page itself drew: the box the
    * file has that picture in, which the save takes it out of (a redaction box,

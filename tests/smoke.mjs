@@ -6467,7 +6467,11 @@ async function imageMoveTest() {
     };
   });
   check('the picture has not moved while the pointer is down', Math.abs(during.x - box.x) < 0.5 && Math.abs(during.y - box.y) < 0.5, JSON.stringify(during));
-  check('an outline shows where it will land', during.ghost && during.veil, JSON.stringify(during));
+  // the outline is the landing cue and stays; the veil does not, because it
+  // dimmed the only copy of a carried object on screen (he reported exactly
+  // that as a pale band while he held it)
+  check('an outline shows where it will land, and the carried picture is not dimmed',
+    during.ghost && !during.veil, JSON.stringify(during));
   check('and no copy of the page is drawn under the pointer', !during.composite, JSON.stringify(during));
 
   await win.mouse.up();
@@ -6729,6 +6733,12 @@ async function objectToolTest() {
   await save(win, savedFile);
   check('the saved file keeps its page and its words',
     pageCount(savedFile) === 1 && text(savedFile).includes('Native objects to pick'), text(savedFile).slice(0, 200));
+
+  // the delete above is still in the document, and a deleted object is not
+  // pickable any more (editor.withoutDeleted: it would draw a box round
+  // nothing), so it is undone before the Replace step below
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(300);
 
   // Replace keeps the scanned box: the picture lands where the old one was
   await chips.nth(2).click();

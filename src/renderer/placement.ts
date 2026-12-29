@@ -56,12 +56,67 @@ export function sourcePlacements(doc: { pages: readonly PageRef[]; annots(pageId
   return jobs;
 }
 
+/** A box in the shape the core takes. */
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+/** Everything a source's display copy has to show, per page. */
+export interface SourceJob {
+  page: number;
+  rects: Rect[];
+  pictureRects: Rect[];
+  /** Boxes that take one painted path out and nothing else. */
+  objects: Rect[];
+  /** Boxes that take words out and nothing else. */
+  textObjects: Rect[];
+  /** Painted paths drawn somewhere else: a shape he moved. */
+  shapeMoves: { box: [number, number, number, number]; dx: number; dy: number }[];
+  placements: Placement[];
+}
+
+/**
+ * What one source needs taken out or moved, in the shape the core takes: the
+ * same job the save runs (exporter.ts redactionJobs), so the page on screen
+ * shows what the file will hold once it is saved. A delete is therefore really
+ * gone from the view the moment it is made, without writing anything.
+ */
+export function sourceJobs(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): SourceJob[] {
+  const jobs: SourceJob[] = [];
+  for (const page of doc.pages) {
+    if (page.src !== srcId) continue;
+    const annots = doc.annots(page.id);
+    const box = (b: { x: number; y: number; w: number; h: number }): Rect => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
+    // a box round a picture takes the picture out and leaves the words; a box
+    // round a shape takes that shape's own path out and leaves the words
+    // printed on it; a redaction, or a box that deletes words, takes everything
+    const objectShape = (a: { objectDelete?: boolean; objectKind?: string }) =>
+      !!a.objectDelete && (a.objectKind === 'shape' || a.objectKind === 'shading');
+    const pictureRects = annots.flatMap((a) =>
+      a.type === 'image' && a.cover ? [a.cover]
+        : a.type === 'redact' && a.objectDelete && a.objectKind === 'image' ? [a] : []).map(box);
+    const objectText = (a: { objectDelete?: boolean; objectKind?: string }) =>
+      !!a.objectDelete && a.objectKind === 'text';
+    const rects = annots.flatMap((a) => (a.type === 'replace' ? [a.cover]
+      : a.type === 'redact' && !(a.objectDelete && (a.objectKind === 'image' || objectShape(a) || objectText(a))) ? [a]
+        : [])).map(box);
+    const textObjects = annots.flatMap((a) => (a.type === 'redact' && objectText(a) ? [a] : []))
+      .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
+    const shapeMoves = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && a.objectMove
+      ? [{ box: [a.x, a.y, a.x + a.w, a.y + a.h] as [number, number, number, number], dx: a.objectMove.dx, dy: a.objectMove.dy }] : []));
+    const objects = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && !a.objectMove ? [a] : []))
+      .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
+    const placements = placementsOn(annots);
+    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !shapeMoves.length && !placements.length) continue;
+    jobs.push({ page: page.index, rects, pictureRects, objects, textObjects, shapeMoves, placements });
+  }
+  return jobs;
+}
+
 /**
  * Identifies what a source's display copy should show, so a copy made earlier
  * can be told apart from one the marks have since made out of date. Empty when
- * nothing on that source has moved.
+ * nothing on that source has moved or been taken out.
  */
 export function placementSignature(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): string {
-  const jobs = sourcePlacements(doc, srcId);
+  const jobs = sourceJobs(doc, srcId);
   return jobs.length ? JSON.stringify(jobs) : '';
 }

@@ -76,7 +76,11 @@ check('the drag moves them', replace && replace.x > 100 && replace.y < 780, JSON
 check('the original words are taken out of the page with them', !!cover && cover.y > 770, JSON.stringify(cover));
 // the cover has to sit over the words they came from, or the page keeps
 // drawing them where they were and they read twice
-const holds = cover && cover.x <= 73 && cover.y <= 781 && cover.w > 60 && cover.h >= 18;
+// the run's own box is the glyphs' ink plus a hair for the descender, 16.5
+// points for 18-point type, so the cover is 17 tall. It was asserted at 18,
+// which no cover of this line could ever be: the check was measuring a round
+// number, not the words.
+const holds = cover && cover.x <= 73 && cover.y <= 781 && cover.w > 60 && cover.h >= 16;
 check('and the box that removes them covers the place they came from', holds, JSON.stringify(cover));
 
 // --- and it resizes: the end of the line sets how wide it is
