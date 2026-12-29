@@ -2863,11 +2863,17 @@ export class Editor extends EventTarget {
         this.selectMany(touched);
         break;
       }
-      case 'move':
-        if (drag.moved) {
+      case 'move': {
+        // The outline's last place. A press that comes back to within the
+        // distance that starts a move is a click that picks something, however
+        // far it wandered on the way: the file keeps what it had and no undo
+        // step is made, or a stray point of drift would sit in his undo list.
+        const landed = drag.target ?? drag.original;
+        const jiggled = drag.moved &&
+          Math.hypot(landed.x - drag.original.x, landed.y - drag.original.y) * this.viewer.scale < 3;
+        if (drag.moved && !jiggled) {
           // the one place the mark moves: the outline's last place, in a single
           // step, so one undo puts it back where it was
-          const landed = drag.target ?? drag.original;
           // a picture the page itself drew has no pixels of its own until the
           // mark needs them; they are cut from the page once, here, instead of
           // once a frame while it was dragged
@@ -2897,6 +2903,7 @@ export class Editor extends EventTarget {
         }
         this.clearMoveGhost();
         break;
+      }
       case 'turn':
         turnGuide.active = false;
         doc.commit();
