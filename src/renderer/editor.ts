@@ -1826,6 +1826,11 @@ export class Editor extends EventTarget {
     const annots = this.doc!.annots(view.ref.id);
     for (let i = annots.length - 1; i >= 0; i--) {
       const a = annots[i];
+      // a mark that takes an object out is scaffolding for the save, not
+      // something he put on the page: pressing the place a deleted object came
+      // from with Edit object drew a dashed box round empty page, which reads
+      // as the delete having failed
+      if (this.tool === 'object' && a.type === 'redact' && a.objectDelete) continue;
       if (filter && !filter(a)) continue;
       if (hitTest(a, ux, uy, this.tolerance())) return a;
     }
@@ -2154,7 +2159,12 @@ export class Editor extends EventTarget {
         // any other mark; the page's own pictures are only reached when there
         // is no mark over the point at all
         const hit = this.coveringMark(view, ux, uy);
-        if (hit && hit.type !== 'other') {
+        // a mark that takes an object out is scaffolding for the save, not a
+        // mark he made: pressing where a deleted object was selected it and
+        // drew a dashed box round empty page, which reads as the delete having
+        // failed
+        const scaffolding = !!hit && hit.type === 'redact' && 'objectDelete' in hit && !!(hit as { objectDelete?: true }).objectDelete;
+        if (hit && hit.type !== 'other' && !scaffolding) {
           this.select({ pageId, id: hit.id });
           // a redaction is a box that says what is under it is gone: the save
           // takes the content out, so dragging the box off it would show the
