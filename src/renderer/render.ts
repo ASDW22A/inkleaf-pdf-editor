@@ -459,10 +459,10 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Image
       // A box that removes words or a picture is not drawn: the page on screen
       // is rebuilt from the core's own redaction (projections.ts), so the
       // content is really gone and the page's background shows where it was.
-      // A filled shape is the exception: the core takes out glyphs and
-      // pictures, not painted paths, so a shape is still only covered and the
-      // fill has to be drawn here until it can be removed for real.
-      if (a.type === 'redact' && a.objectDelete && (a.objectKind === 'text' || a.objectKind === 'image')) break;
+      // A painted path is removed for real now too: the core drops the path
+      // whose box a delete names, so its box is not drawn over either. Left
+      // drawn, a box over the band he is carrying would wash the band out.
+      if (a.type === 'redact' && a.objectDelete && (a.objectKind === 'text' || a.objectKind === 'image' || a.objectKind === 'shape')) break;
       ctx.save();
       if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
       ctx.fillStyle = (a.type === 'redact' && a.objectDelete ? coverFill?.(a) : null) ?? a.color;
