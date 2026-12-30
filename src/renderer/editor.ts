@@ -873,6 +873,13 @@ export class Editor extends EventTarget {
     void this.scanObjects(view).then((objects) => {
       if (this.tool !== 'object') return;
       const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
+      // the box drawn before the scan landed was over an object after all: the
+      // pick wins, and the box goes without selecting anything
+      const box = this.drag;
+      if (hit && box?.kind === 'marquee' && box.view === view && !box.moved) {
+        box.el.remove();
+        this.drag = null;
+      }
       this.setObjectSelection(hit ? {
         pageId: view.ref.id, kind: hit.kind, box: this.whereItIs(view.ref.id, hit.box), unavailable: !!hit.unavailable, image: hit.image,
       } : null);
@@ -2413,10 +2420,13 @@ export class Editor extends EventTarget {
           return;
         }
         // nothing of the page's own under the pointer: draw a box and select
-        // what it catches when it comes up. Only when the scan is already in
-        // hand - a cold page keeps the old press, which picks nothing.
+        // what it catches when it comes up. A cold page draws the box too, and
+        // the scan that lands a moment later takes it back if it turns out
+        // something was under the press after all (see pickObject) - waiting
+        // for the scan first made the very first drag after choosing the tool
+        // do nothing at all.
         const known = this.objectCache.get(pageId);
-        if (known && !objectAt(known, ux, uy, this.objectFilter, this.tolerance())) {
+        if (!known || !objectAt(known, ux, uy, this.objectFilter, this.tolerance())) {
           this.setObjectSelections([]);
           startMarquee(view);
           return;
