@@ -460,14 +460,10 @@ export class Editor extends EventTarget {
     if (tool !== 'image' && tool !== 'sign') this.cancelPlacement();
     if (tool !== 'select') this.select(null);
     if (tool !== 'object' && this.objectSelection) this.setObjectSelection(null);
-    if (tool === 'object') {
-      this.objectCache.clear();
-      // read the page he is looking at straight away: a press before the scan
-      // lands draws a box, and a box that has already moved cannot turn back
-      // into a lift of what is under the press
-      const view = this.viewer.currentPageId ? this.viewer.views.get(this.viewer.currentPageId) : null;
-      if (view) void this.scanObjects(view);
-    }
+    // The list is read again when the press asks for it (pickObject), not here:
+    // a scan started before the page can be read comes back empty and is kept,
+    // and then a click on an object picks nothing at all.
+    if (tool === 'object') this.objectCache.clear();
     const wasLink = this.tool === 'link';
     this.tool = tool;
     // every link box shows while the Link tool is in hand: a link with no
