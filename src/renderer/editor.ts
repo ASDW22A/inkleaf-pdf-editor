@@ -460,7 +460,14 @@ export class Editor extends EventTarget {
     if (tool !== 'image' && tool !== 'sign') this.cancelPlacement();
     if (tool !== 'select') this.select(null);
     if (tool !== 'object' && this.objectSelection) this.setObjectSelection(null);
-    if (tool === 'object') this.objectCache.clear();
+    if (tool === 'object') {
+      this.objectCache.clear();
+      // read the page he is looking at straight away: a press before the scan
+      // lands draws a box, and a box that has already moved cannot turn back
+      // into a lift of what is under the press
+      const view = this.viewer.currentPageId ? this.viewer.views.get(this.viewer.currentPageId) : null;
+      if (view) void this.scanObjects(view);
+    }
     const wasLink = this.tool === 'link';
     this.tool = tool;
     // every link box shows while the Link tool is in hand: a link with no
@@ -819,6 +826,18 @@ export class Editor extends EventTarget {
       this.imageCache.set(pageId, { page, objects: images });
       return images;
     });
+  }
+
+  /**
+   * The page's objects changed under the tool: forget them, and read them
+   * again at once while the tool is in hand. A cold scan is what makes the
+   * next press draw a box instead of lifting what is under it.
+   */
+  private forgetObjects(pageId: string) {
+    this.objectCache.delete(pageId);
+    if (this.tool !== 'object') return;
+    const view = this.viewer.views.get(pageId);
+    if (view) void this.scanObjects(view);
   }
 
   private scanObjects(view: PageView): Promise<PageObject[]> {
@@ -1616,7 +1635,7 @@ export class Editor extends EventTarget {
     // a picture move on this object goes too: the object is gone from the file
     this.dropMovesFor(sel.pageId, sel.box);
     doc.commit();
-    this.objectCache.delete(sel.pageId);
+    this.forgetObjects(sel.pageId);
     this.setObjectSelections([]);
     return true;
   }
@@ -1631,7 +1650,7 @@ export class Editor extends EventTarget {
     for (const sel of this.objectSelections) {
       this.addObjectDeleteBoxes(sel);
       this.dropMovesFor(sel.pageId, sel.box);
-      this.objectCache.delete(sel.pageId);
+      this.forgetObjects(sel.pageId);
     }
     doc.commit();
     this.setObjectSelections([]);
@@ -1706,7 +1725,7 @@ export class Editor extends EventTarget {
     doc.addAnnot(sel.pageId, annot);
     this.dropMovesFor(sel.pageId, box);
     doc.commit();
-    this.objectCache.delete(sel.pageId);
+    this.forgetObjects(sel.pageId);
     this.setObjectSelection(null);
     this.setTool('select');
     this.select({ pageId: sel.pageId, id: annot.id });
