@@ -54,7 +54,7 @@ import type { Face } from './custom-fonts';
 import type { FontScript } from './script-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, textPad, tints } from './geometry';
 
-import { placementsOn } from './placement';
+import { deletesInFileBoxes, placementsOn } from './placement';
 import { decorMarks } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, DocInfo, FieldAnnot, InkStroke, MarkupAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -1063,13 +1063,17 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
       a.type === 'redact' && objectShape(a) && a.objectMove
         ? [{ box: [a.x, a.y, a.x + a.w, a.y + a.h] as [number, number, number, number], dx: a.objectMove.dx, dy: a.objectMove.dy }]
         : []);
-    const objects = annots.filter((a) => a.type === 'redact' && objectShape(a) && !a.objectMove)
+    const deletes = annots.filter((a) => a.type === 'redact' && objectShape(a) && !a.objectMove)
       .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
+    // a delete on a shape that has been moved names where the shape is now
+    const fixed = deletesInFileBoxes(deletes, shapeMoves);
+    const objects = fixed.objects;
+    const moves = fixed.shapeMoves;
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !shapeMoves.length && !placements.length) continue;
+    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !moves.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, objects, textObjects, shapeMoves, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, objects, textObjects, shapeMoves: moves, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
