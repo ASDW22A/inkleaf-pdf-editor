@@ -126,6 +126,8 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
     const picked = editor.objectSelection;
     return picked ? editor.objectSelectionFor(picked.pageId) : null;
   },
+  // a box catches several: each one gets its outline, wherever the object is now
+  objectSelections: () => editor.placedSelections(),
   afterRender: (view) => {
     void forms.layout(view);
     findBar.layout(view);

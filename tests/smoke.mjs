@@ -6849,12 +6849,13 @@ async function multiSelectTest() {
     const r = el.getBoundingClientRect();
     return { w: Math.round(r.width), h: Math.round(r.height) };
   });
-  check('a drag across the page draws no selection box', box === null, JSON.stringify(box));
+  check('a drag across the page draws a selection box', box !== null, JSON.stringify(box));
   await win.mouse.up();
   await win.waitForTimeout(400);
   const marqueed = await chosen();
-  check('and it selects nothing: a mark is picked by pressing the mark',
-    marqueed.length === 0, JSON.stringify(marqueed));
+  // the box (100,540 to 380,700) swallows the first two rectangles and stops
+  // short of the third: the drag that used to select nothing now selects
+  check('and it selects the marks the box touched', marqueed.length === 2, JSON.stringify(marqueed));
 
   // Ctrl+A takes everything on the page
   await win.keyboard.press('Escape');

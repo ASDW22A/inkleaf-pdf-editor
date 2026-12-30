@@ -253,7 +253,13 @@ export class Inspector {
 
     if (tool === 'object') {
       parts.push(this.section(msg('Show'), this.objectFilters()));
-      if (picked) {
+      // a box can catch several: the panel says how many and what kinds, and
+      // Delete takes the lot in one step
+      if (editor.objectSelections.length > 1) {
+        parts.push(this.section(msg('Objects'), this.objectManyFacts(editor.objectSelections)));
+        parts.push(this.section(msg('Actions'), h('div', { class: 'insp-actions' },
+          this.actionButton('trash-2', msg('Delete'), () => this.editor.deleteObjects(), { danger: true, hint: t('Del') }))));
+      } else if (picked) {
         parts.push(this.section(msg('Object'), this.objectFacts(picked)));
         parts.push(this.section(msg('Actions'), this.objectActions(picked)));
       }
@@ -730,6 +736,21 @@ export class Inspector {
     if (Math.abs(n.x - sel.box.x) > 0.5 || Math.abs(n.y - sel.box.y) > 0.5
       || Math.abs(n.w - sel.box.w) > 0.5 || Math.abs(n.h - sel.box.h) > 0.5) return null;
     return movedPicture(at) ? { x: at.x, y: at.y, w: at.w, h: at.h } : null;
+  }
+
+  /** What a box caught: how many objects, and how many of each kind. */
+  private objectManyFacts(list: readonly ObjectSelection[]) {
+    const counts = new Map<string, number>();
+    for (const s of list) counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
+    // one row per kind: the panel is narrow, and "15 x Text" cut off at the
+    // edge told nobody anything
+    const rows = [...counts.entries()].flatMap(([kind, n]) => [
+      h('dt', {}, t(OBJECT_NAMES[kind as keyof typeof OBJECT_NAMES])),
+      h('dd', {}, String(n)),
+    ]);
+    return h('dl', { class: 'facts' },
+      h('dt', {}, t('Picked')), h('dd', {}, String(list.length)),
+      ...rows);
   }
 
   private objectFacts(sel: ObjectSelection) {
