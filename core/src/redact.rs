@@ -191,6 +191,18 @@ fn same_area(a: [f64; 4], b: [f64; 4], tolerance: f64) -> bool {
     (0..4).all(|i| (a[i] - b[i]).abs() <= tolerance)
 }
 
+/// Whether a path's area lies inside the box picked for it. What he sees as one
+/// object is often more than one path: the band on page 110 is a tall rectangle
+/// with a shorter one of the same colour drawn inside its top, so taking out
+/// only the path whose box matched left the page looking untouched, and moving
+/// only that one left the other behind and looked like a copy. Everything drawn
+/// inside the picked box goes with it - pictures are not paths, so they are not
+/// touched here.
+fn inside(area: [f64; 4], box4: [f64; 4], tolerance: f64) -> bool {
+    let (a, b) = (normalised(area), normalised(box4));
+    a[0] >= b[0] - tolerance && a[1] >= b[1] - tolerance && a[2] <= b[2] + tolerance && a[3] <= b[3] + tolerance
+}
+
 /// How far apart two areas have to be before they count as two places. The
 /// survey and the walk work the area out from the same drawing, so they agree
 /// to the last bit; this is slack for a picture drawn through a matrix that
@@ -502,7 +514,7 @@ impl<'a> Redactor<'a> {
         // A shape he moved is the same path, drawn somewhere else: its own
         // operators stay exactly as they are, with a translation put round them,
         // so the colour, the edges and the file keep what they had.
-        if let Some(mv) = self.shape_moves.iter().find(|m| same_area(area, m.box4, OBJECT_TOLERANCE)) {
+        if let Some(mv) = self.shape_moves.iter().find(|m| inside(area, m.box4, OBJECT_TOLERANCE)) {
             let inv = invert(&self.path_ctm)?;
             // the shift as the path's own points see it: a vector takes the
             // linear part only, never the translation
@@ -519,7 +531,7 @@ impl<'a> Redactor<'a> {
         // box is the one picked, however much else is drawn inside it. This is
         // what lets the band above "Reconnect" go and leave the title, which is
         // its own text object printed on top of it.
-        if self.objects.iter().any(|o| same_area(area, [o.x0, o.y0, o.x1, o.y1], OBJECT_TOLERANCE)) {
+        if self.objects.iter().any(|o| inside(area, [o.x0, o.y0, o.x1, o.y1], OBJECT_TOLERANCE)) {
             self.report.removed_paths += 1;
             return Some(b"n".to_vec());
         }

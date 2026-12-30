@@ -765,12 +765,17 @@ export class Inspector {
       sel.kind === 'image' && !sel.unavailable
         ? h('dd', { class: 'facts-note' }, t('Replacing removes it and anything under it.'))
         : null,
-      // a shape is a drawing, not words or a picture: nothing the app can draw
-      // holds a vector path, so there is nothing to move it into. Say so rather
-      // than offering a drag that does nothing.
+      // a shape is a drawing, not words or a picture: it goes out of the file
+      // as its own path, and a move writes that same path translated, so both
+      // are offered. A shading is a fill, not a path, so it can be taken out
+      // but not carried anywhere - say so rather than offering a drag that
+      // does nothing.
       (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable ? h('dt', {}, t('Note')) : null,
-      (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable
-        ? h('dd', { class: 'facts-note' }, t('This is a drawing rather than words or a picture, so it can be picked and deleted but not moved.'))
+      sel.kind === 'shape' && !sel.unavailable
+        ? h('dd', { class: 'facts-note' }, t('This is a drawing rather than words or a picture: it can be picked, moved and deleted.'))
+        : null,
+      sel.kind === 'shading' && !sel.unavailable
+        ? h('dd', { class: 'facts-note' }, t('This is a fill rather than words or a picture, so it can be picked and deleted but not moved.'))
         : null);
   }
 
