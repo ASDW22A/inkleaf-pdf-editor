@@ -947,6 +947,15 @@ export class Editor extends EventTarget {
   private liftUnderPointer(view: PageView, ux: number, uy: number, pointerId: number) {
     const objects = this.objectCache.get(view.ref.id);
     const hit = objects ? objectAt(objects, ux, uy, this.objectFilter, this.tolerance()) : null;
+    // nothing under the press: the box stays a box, and this drag keeps drawing it
+    if (!hit) return;
+    // something is being lifted, so the box drawn on the press was over an
+    // object after all: it goes, and the object is what the drag is about
+    const box = this.drag;
+    if (box?.kind === 'marquee' && box.view === view) {
+      box.el.remove();
+      this.drag = null;
+    }
     if (hit?.kind === 'text') {
       this.liftTextObject(view, ux, uy, pointerId);
       return;
@@ -1105,6 +1114,14 @@ export class Editor extends EventTarget {
     if (!hit || hit.unavailable) {
       this.pick = null;
       return false;
+    }
+    // a box drawn on the press before the picture scan landed was over a
+    // picture after all: the picture wins and the box goes, or a drag on a
+    // picture would leave a selection box behind instead of moving it
+    const box = this.drag;
+    if (box?.kind === 'marquee' && box.view === view && !box.moved) {
+      box.el.remove();
+      this.drag = null;
     }
     const at = hit.box;
     // the picture as the page draws it, so the page can be drawn again
@@ -2428,6 +2445,11 @@ export class Editor extends EventTarget {
         const known = this.objectCache.get(pageId);
         if (!known || !objectAt(known, ux, uy, this.objectFilter, this.tolerance())) {
           this.setObjectSelections([]);
+          // the press can still turn out to be on something the scan has not
+          // reported yet: the lift keeps its chance, and it takes the box back
+          // the moment it lifts anything (see liftUnderPointer)
+          this.pick = { pointerId: e.pointerId, ux, uy };
+          this.liftOnMove = { view, pointerId: e.pointerId };
           startMarquee(view);
           return;
         }
@@ -2801,13 +2823,19 @@ export class Editor extends EventTarget {
     // something must not leave an undo step. The drag it starts carries the
     // press point, so this same move is the first movement of the picture.
     const lift = this.liftOnMove;
-    if (lift && !this.drag) {
+    // a box drawn on the press has not moved yet: what the scan reports under
+    // the press still gets its lift, and takes the box with it
+    const freshBox = this.drag?.kind === 'marquee' && !this.drag.moved;
+    if (lift && (!this.drag || freshBox)) {
       const pick = this.pick;
       if (!pick || pick.pointerId !== lift.pointerId || this.tool !== 'object') {
         this.liftOnMove = null;
       } else {
         const [mx, my] = this.viewer.toUser(lift.view, e.clientX, e.clientY);
         if (Math.hypot(mx - pick.ux, my - pick.uy) * this.viewer.scale >= 3) {
+          // the scan has to be in hand before anything can be lifted from it;
+          // until then the box keeps drawing and the lift keeps waiting
+          if (!this.objectCache.get(lift.view.ref.id)) return;
           this.liftOnMove = null;
           this.liftUnderPointer(lift.view, pick.ux, pick.uy, lift.pointerId);
           if (this.drag) this.onPointerMove(e);
