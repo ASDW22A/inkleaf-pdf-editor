@@ -20,7 +20,7 @@ import type { HiddenPicture } from './viewer';
 import { scanPageDrawn, scanPageObjects } from './object-scan';
 import type { PDFPageProxy } from './pdf';
 import type { PageObject } from './object-scan';
-import { objectAt, stepObject } from './object-tool';
+import { objectAt, stepObject, matching } from './object-tool';
 import type { ObjectFilter, ObjectSelection } from './object-tool';
 import { logCaught } from './debug-log';
 
@@ -168,6 +168,8 @@ export class Editor extends EventTarget {
   private selected: Selection[] = [];
   /** What the Edit object tool has picked, of the page's own PDF objects. */
   objectSelection: ObjectSelection | null = null;
+  /** Everything the Edit object tool has picked: a box can catch several. */
+  objectSelections: ObjectSelection[] = [];
   /** Which kinds of native object the Edit object tool can pick. */
   objectFilter: ObjectFilter = 'all';
   styles: ToolStyles = loadStyles();
@@ -720,11 +722,21 @@ export class Editor extends EventTarget {
   objectSelectionFor(pageId: string): ObjectSelection | null {
     const sel = this.objectSelection;
     if (!sel || sel.pageId !== pageId) return null;
+    return this.placedSelection(sel);
+  }
+
+  /** One picked object with its outline where the page draws it now. */
+  private placedSelection(sel: ObjectSelection): ObjectSelection {
     // The outline follows the picture, not the file: a picture that has been
     // moved is a mark of its own, and the box the page used to draw it in is
     // no longer where it is (see whereItIs).
-    const box = this.whereItIs(pageId, sel.box);
+    const box = this.whereItIs(sel.pageId, sel.box);
     return box === sel.box ? sel : { ...sel, box };
+  }
+
+  /** Every picked object, each with the outline it should be drawn with. */
+  placedSelections(): ObjectSelection[] {
+    return this.objectSelections.map((s) => this.placedSelection(s));
   }
 
   /** Narrows what the Edit object tool can pick (All / Text / Images / Shapes / Shading). */
@@ -733,6 +745,11 @@ export class Editor extends EventTarget {
     this.objectFilter = filter;
     this.setObjectSelection(null);
     this.dispatchEvent(new CustomEvent('objectfilter'));
+  }
+
+  private setObjectSelections(list: ObjectSelection[]) {
+    this.objectSelections = list;
+    this.setObjectSelection(list[list.length - 1] ?? null);
   }
 
   private setObjectSelection(selection: ObjectSelection | null) {
@@ -1571,6 +1588,36 @@ export class Editor extends EventTarget {
     const sel = this.objectSelection;
     const doc = this.doc;
     if (!sel || !doc) return false;
+    this.addObjectDeleteBoxes(sel);
+    // a picture move on this object goes too: the object is gone from the file
+    this.dropMovesFor(sel.pageId, sel.box);
+    doc.commit();
+    this.objectCache.delete(sel.pageId);
+    this.setObjectSelections([]);
+    return true;
+  }
+
+  /**
+   * Delete for everything a box caught: one box per object, and one undo step
+   * for the lot, so deleting ten lines of text is a single Ctrl+Z.
+   */
+  deleteObjects(): boolean {
+    const doc = this.doc;
+    if (!doc || !this.objectSelections.length) return false;
+    for (const sel of this.objectSelections) {
+      this.addObjectDeleteBoxes(sel);
+      this.dropMovesFor(sel.pageId, sel.box);
+      this.objectCache.delete(sel.pageId);
+    }
+    doc.commit();
+    this.setObjectSelections([]);
+    return true;
+  }
+
+  /** The delete boxes one picked object needs, added and not yet committed. */
+  private addObjectDeleteBoxes(sel: ObjectSelection) {
+    const doc = this.doc;
+    if (!doc) return;
     // a hair wider than the object: the box comes from the operator that drew
     // it, and the edge pixels can fall a fraction outside it, which would leave
     // a sliver of the deleted object behind. No wider than a hair, because the
@@ -1609,12 +1656,6 @@ export class Editor extends EventTarget {
         objectKind: sel.kind,
       });
     }
-    // a picture move on this object goes too: the object is gone from the file
-    this.dropMovesFor(sel.pageId, sel.box);
-    doc.commit();
-    this.objectCache.delete(sel.pageId);
-    this.setObjectSelection(null);
-    return true;
   }
 
   /**
@@ -2089,6 +2130,15 @@ export class Editor extends EventTarget {
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
     const pageId = view.ref.id;
     const capture = () => this.viewer.container.setPointerCapture(e.pointerId);
+    // A box drawn on the page: the press started on nothing the tool can pick,
+    // so it draws a selection box and what it catches is chosen on release.
+    const startMarquee = (v: PageView) => {
+      const el = document.createElement('div');
+      el.className = 'marquee';
+      v.overlay.append(el);
+      this.drag = { kind: 'marquee', view: v, start: [ux, uy], el, moved: false };
+      capture();
+    };
 
     const tool: Tool = penEraser ? 'eraser' : this.tool;
     switch (tool) {
@@ -2175,11 +2225,9 @@ export class Editor extends EventTarget {
           // on or beside the page's own words, select them to copy; anywhere
           // else, drag a marquee round the marks it touches
           else if (!liftedPicture && startTextSelect(e)) this.selectingText = true;
-          // A press on empty page area is a press on the page, and the page is
-          // not a thing that can be selected: it selects nothing, draws no
-          // selection box, and leaves Delete nothing to act on. Marks are
-          // picked by pressing them, not by dragging a box around them.
-          else if (!liftedPicture) this.select(null);
+          // anywhere else, a box: it catches his own marks that it touches,
+          // and an empty box catches nothing rather than the page
+          else if (!liftedPicture) { this.select(null); startMarquee(view); }
         }
         return;
       }
@@ -2362,6 +2410,15 @@ export class Editor extends EventTarget {
           if (hit.type === 'redact') return;
           this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
           capture();
+          return;
+        }
+        // nothing of the page's own under the pointer: draw a box and select
+        // what it catches when it comes up. Only when the scan is already in
+        // hand - a cold page keeps the old press, which picks nothing.
+        const known = this.objectCache.get(pageId);
+        if (known && !objectAt(known, ux, uy, this.objectFilter, this.tolerance())) {
+          this.setObjectSelections([]);
+          startMarquee(view);
           return;
         }
         // what the tool is for: pick the page's own picture. The lift into a
@@ -3047,10 +3104,29 @@ export class Editor extends EventTarget {
         break;
       case 'marquee': {
         drag.el.remove();
-        if (!drag.moved) break;
         const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
         const box = normBox(drag.start[0], drag.start[1], ux, uy);
-        // everything the marquee touched, not only what it swallowed
+        // a box that never travelled is a click: it clears what was selected
+        // and catches nothing, rather than selecting a hairline
+        if (box.w * this.viewer.scale < 4 && box.h * this.viewer.scale < 4) {
+          if (this.tool === 'object') this.setObjectSelections([]);
+          else this.select(null);
+          break;
+        }
+        if (this.tool === 'object') {
+          const objects = this.objectCache.get(pageId) ?? [];
+          // fully inside, never touching: the page itself is an object (a
+          // full-page white rectangle), and a box that only had to touch would
+          // select the page every time
+          const inside = (b: { x: number; y: number; w: number; h: number }): boolean =>
+            b.x >= box.x - 0.5 && b.y >= box.y - 0.5 && b.x + b.w <= box.x + box.w + 0.5 && b.y + b.h <= box.y + box.h + 0.5;
+          const caught = matching(objects, this.objectFilter).filter((o) => inside(o.box));
+          this.setObjectSelections(caught.map((o) => ({
+            pageId, kind: o.kind, box: this.whereItIs(pageId, o.box), unavailable: !!o.unavailable, image: o.image,
+          })));
+          break;
+        }
+        // his own marks: everything the box touched, not only what it swallowed
         const touched = doc.annots(pageId)
           .filter((a) => boxesMeet(annotBounds(a), box))
           .map((a) => ({ pageId, id: a.id }));
@@ -3457,7 +3533,8 @@ export class Editor extends EventTarget {
 
     if ((e.key === 'Delete' || e.key === 'Backspace') && (this.selection || this.objectSelection)) {
       e.preventDefault();
-      if (this.objectSelection) this.deleteObject();
+      if (this.objectSelections.length > 1) this.deleteObjects();
+      else if (this.objectSelection) this.deleteObject();
       else this.deleteSelected();
       return;
     }

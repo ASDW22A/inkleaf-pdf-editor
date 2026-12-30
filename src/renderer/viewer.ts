@@ -549,6 +549,8 @@ export interface ViewerHooks {
   handleSet(): HandleSet;
   /** The native PDF object the Edit object tool picked, if it is on this page. */
   objectSelection(): ObjectSelection | null;
+  /** Every object a box caught: one outline each. */
+  objectSelections?(): ObjectSelection[];
   /** Lets forms.ts lay out its fields after a page renders. */
   afterRender(view: PageView): void;
 }
@@ -1568,8 +1570,9 @@ export class Viewer extends EventTarget {
     // an object picked by the Edit object tool is drawn on this layer too, so
     // the layer is needed even on a page that carries no marks of ours
     const picked = live ? null : this.hooks.objectSelection();
-    const onThisPage = picked && picked.pageId === view.ref.id ? picked : null;
-    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || alsoChosen.length > 0 || !!onThisPage);
+    const pickedAll = live ? [] : (this.hooks.objectSelections?.() ?? (picked ? [picked] : []));
+    const onThisPage = pickedAll.filter((p) => p.pageId === view.ref.id);
+    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || alsoChosen.length > 0 || onThisPage.length > 0);
     if (!marks) return;
     const transform = view.deviceTransform;
     // a cover stands in for something the save takes out of the file, so it is
@@ -1585,7 +1588,8 @@ export class Viewer extends EventTarget {
       const a = doc.annots(view.ref.id).find((x) => x.id === id);
       if (a) drawSelection(marks, transform, a, view.pixelRatio, false);
     }
-    if (onThisPage) drawObjectSelection(marks, transform, onThisPage.box, view.pixelRatio, onThisPage.unavailable);
+    const many = onThisPage.length > 1;
+    for (const p of onThisPage) drawObjectSelection(marks, transform, p.box, view.pixelRatio, p.unavailable, !many);
   }
 
   /**

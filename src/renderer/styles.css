@@ -3695,13 +3695,15 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .find-note.warn { color: var(--danger); }
 
 /* Marquee (fork) ---------------------------------------------------------------
-   Drag on empty page space with Select and the box selects every mark it
-   touches. */
+   Drag on empty page space and the box draws as it goes: with Select it catches
+   his own marks, with Edit object the page's own objects, and the page itself
+   never counts (it is a full-page object, and only what is fully inside is
+   caught). */
 .marquee {
   position: absolute;
   z-index: 4;
-  border: 1.5px dashed var(--mark);
-  background: var(--mark-soft);
+  border: 1px solid var(--mark);
+  background: transparent;
   pointer-events: none !important;
 }
 
