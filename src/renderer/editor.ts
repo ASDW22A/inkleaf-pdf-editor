@@ -858,8 +858,23 @@ export class Editor extends EventTarget {
   private withoutDeleted(pageId: string, objects: PageObject[]): PageObject[] {
     const doc = this.doc;
     if (!doc) return objects;
-    const boxes = doc.annots(pageId).filter((a) => a.type === 'redact' && a.objectDelete) as unknown as
-      { x: number; y: number; w: number; h: number }[];
+    const covers = doc.annots(pageId).filter((a) => a.type === 'redact' && a.objectDelete) as unknown as
+      { x: number; y: number; w: number; h: number; objectMove?: { dx: number; dy: number } }[];
+    if (!covers.length) return objects;
+    // A shape he has moved is not where the file draws it any more: its cover
+    // carries the distance, and the object is at the new place from then on.
+    // Without this the old box is all that is left, it sits under its own cover,
+    // and the shape cannot be picked again until the file is saved and reopened.
+    const moves = covers.filter((a) => a.objectMove);
+    if (moves.length) {
+      const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+      objects = objects.map((o) => {
+        const m = moves.find((c) => near(c.x, o.box.x - 0.25) && near(c.y, o.box.y - 0.25)
+          && near(c.w, o.box.w + 0.5) && near(c.h, o.box.h + 0.5));
+        return m ? { ...o, box: { x: o.box.x + m.objectMove!.dx, y: o.box.y + m.objectMove!.dy, w: o.box.w, h: o.box.h } } : o;
+      });
+    }
+    const boxes = covers.filter((a) => !a.objectMove);
     if (!boxes.length) return objects;
     // the part of an object another picture covers is not on screen at all, so
     // it does not have to be under a delete box: the band runs behind the photo
@@ -960,7 +975,10 @@ export class Editor extends EventTarget {
    * it into (see the object panel's own words).
    */
   private liftUnderPointer(view: PageView, ux: number, uy: number, pointerId: number) {
-    const objects = this.objectCache.get(view.ref.id);
+    // the page's objects as the tool can still pick them: a shape he has moved
+    // is at its new place, not at the box the file draws it in
+    const raw = this.objectCache.get(view.ref.id);
+    const objects = raw ? this.withoutDeleted(view.ref.id, raw) : null;
     const hit = objects ? objectAt(objects, ux, uy, this.objectFilter, this.tolerance()) : null;
     // nothing under the press: the box stays a box, and this drag keeps drawing it
     if (!hit) return;
@@ -2457,7 +2475,8 @@ export class Editor extends EventTarget {
         // something was under the press after all (see pickObject) - waiting
         // for the scan first made the very first drag after choosing the tool
         // do nothing at all.
-        const known = this.objectCache.get(pageId);
+        const cached = this.objectCache.get(pageId);
+        const known = cached ? this.withoutDeleted(pageId, cached) : null;
         if (!known || !objectAt(known, ux, uy, this.objectFilter, this.tolerance())) {
           this.setObjectSelections([]);
           // the press can still turn out to be on something the scan has not
@@ -3218,6 +3237,10 @@ export class Editor extends EventTarget {
             this.forgetPictures(pageId);
             doc.commit();
             this.viewer.redraw([pageId]);
+            // the shape is not where the file had it any more: read the page
+            // again, after the redraw, or the next press finds it at its old
+            // box (under the move record) and picks the words lying there
+            this.forgetObjects(pageId);
             this.setObjectSelection(null);
             this.clearMoveGhost();
             break;

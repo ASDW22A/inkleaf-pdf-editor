@@ -35,6 +35,31 @@ export function movedPicture(a: ImageAnnot): boolean {
 }
 
 /** A page's moved pictures, in the shape the core takes (see core.ts RedactJob). */
+/**
+ * A delete box on a shape he has moved names the place the shape is at now; the
+ * file still has its path where it started. Give back the file's own box, and
+ * drop the move: a shape that is being taken out has nothing left to move.
+ * Without this the save looks for a path at the new place, finds none, and the
+ * shape stays in the file - a delete that did nothing.
+ */
+export function deletesInFileBoxes<T extends { x0: number; y0: number; x1: number; y1: number }>(
+  objects: T[],
+  shapeMoves: { box: [number, number, number, number]; dx: number; dy: number }[],
+): { objects: T[]; shapeMoves: { box: [number, number, number, number]; dx: number; dy: number }[] } {
+  if (!objects.length || !shapeMoves.length) return { objects, shapeMoves };
+  const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+  const used = new Set<number>();
+  const out = objects.map((o) => {
+    const i = shapeMoves.findIndex((m) => near(m.box[0] + m.dx, o.x0) && near(m.box[1] + m.dy, o.y0)
+      && near(m.box[2] + m.dx, o.x1) && near(m.box[3] + m.dy, o.y1));
+    if (i < 0) return o;
+    used.add(i);
+    const m = shapeMoves[i];
+    return { ...o, x0: m.box[0], y0: m.box[1], x1: m.box[2], y1: m.box[3] };
+  });
+  return { objects: out, shapeMoves: shapeMoves.filter((_, i) => !used.has(i)) };
+}
+
 export function placementsOn(annots: readonly Annot[]): Placement[] {
   const found: Placement[] = [];
   for (const a of annots) {
@@ -102,11 +127,15 @@ export function sourceJobs(doc: { pages: readonly PageRef[]; annots(pageId: stri
       .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
     const shapeMoves = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && a.objectMove
       ? [{ box: [a.x, a.y, a.x + a.w, a.y + a.h] as [number, number, number, number], dx: a.objectMove.dx, dy: a.objectMove.dy }] : []));
-    const objects = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && !a.objectMove ? [a] : []))
+    const deletes = annots.flatMap((a) => (a.type === 'redact' && objectShape(a) && !a.objectMove ? [a] : []))
       .map((a) => box(a as unknown as { x: number; y: number; w: number; h: number }));
+    // a delete on a shape that has been moved names where the shape is now
+    const fixed = deletesInFileBoxes(deletes, shapeMoves);
+    const objects = fixed.objects;
+    const moves = fixed.shapeMoves;
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !shapeMoves.length && !placements.length) continue;
-    jobs.push({ page: page.index, rects, pictureRects, objects, textObjects, shapeMoves, placements });
+    if (!rects.length && !pictureRects.length && !objects.length && !textObjects.length && !moves.length && !placements.length) continue;
+    jobs.push({ page: page.index, rects, pictureRects, objects, textObjects, shapeMoves: moves, placements });
   }
   return jobs;
 }
